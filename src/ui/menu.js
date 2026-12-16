@@ -85,7 +85,7 @@ export async function setupMenu(game) {
     try { rows = await listSaves(); } catch (err) { console.warn(err); }
     rows = rows.filter(r => !q || (r.name || '').toLowerCase().includes(q) || (r.mapTitle || '').toLowerCase().includes(q));
     saveList.innerHTML = '';
-    if (!rows.length) { saveList.appendChild(h('div', { class: 'empty-list', text: 'Сохранений пока нет. Сохраните партию из меню игры (кнопка «Меню» → «Сохранить»).' })); return; }
+    if (!rows.length) { saveList.appendChild(h('div', { class: 'empty-list', text: 'Сохранений пока нет. В игре нажмите «Сохранить».' })); return; }
     for (const r of rows) {
       const item = h('div', { class: 'vitem', style: { cursor: 'default' } },
         h('span', { class: 'vicon', text: '💾' }),
@@ -123,7 +123,7 @@ export async function setupMenu(game) {
         h('span', { class: 'vicon', text: '📜' }),
         h('span', { class: 'vgrow' },
           h('div', { class: 'vtitle', text: r.name }),
-          h('div', { class: 'vsub', text: `${r.mapTitle || r.mapId} · ход ${r.turn} · наций: ${r.nations} · групп: ${r.groups ?? 0} · dead: ${r.deadNations ?? 0} · ${fmtDate(r.savedAt)}` })),
+          h('div', { class: 'vsub', text: `${r.mapTitle || r.mapId} · ход ${r.turn} · наций: ${r.nations} · групп: ${r.groups ?? 0} · исчезнувших: ${r.deadNations ?? 0} · ${fmtDate(r.savedAt)}` })),
         h('span', { class: 'vactions' }));
       const load = h('button', { class: 'btn btn-sm btn-primary', text: 'Загрузить' });
       load.addEventListener('click', () => game.loadSaveRecord(r, 'scenario'));

@@ -164,6 +164,38 @@ export const getSave = (id) => dbGet('saves', id);
 export const getScenario = (id) => dbGet('scenarios', id);
 export const getCustomMap = (id) => dbGet('customs', id);
 
+// ------------------------------------------------------------ autosave (отдельно от ручных сохранений)
+const AUTOSAVE_ID = 'autosave';
+
+export function makeAutosaveRecord(world) {
+  return {
+    id: AUTOSAVE_ID,
+    savedAt: Date.now(),
+    turn: world.turnNumber,
+    mapTitle: world.mapTitle || world.mapId,
+    mapId: world.mapId,
+    nations: Object.keys(world.nations).length,
+    data: world.toJSON(),
+  };
+}
+
+export async function loadAutosave() {
+  try {
+    const rec = await dbGet('kv', AUTOSAVE_ID);
+    if (!rec || !rec.value || !rec.value.data) return null;
+    return rec.value;
+  } catch { return null; }
+}
+
+export async function writeAutosave(rec) {
+  try { await dbPut('kv', { id: AUTOSAVE_ID, value: rec }); return true; }
+  catch (err) { console.warn('Автосохранение не удалось:', err); return false; }
+}
+
+export async function clearAutosave() {
+  try { await dbDelete('kv', AUTOSAVE_ID); return true; } catch { return false; }
+}
+
 export function validateSaveData(obj) {
   if (!obj || typeof obj !== 'object') return { ok: false, error: 'Файл не содержит объект сохранения.' };
   const d = obj.data && obj.data.map ? obj.data : obj;

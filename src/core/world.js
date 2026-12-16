@@ -298,8 +298,41 @@ export class World {
     }
     this.selectedNationId = nation.id;
     this.turnNumber = 1;
-    this.drawOffer();
+    this.beginFirstDraw();
     return nation;
+  }
+
+  // Первый шаг партии: бесплатное рисование территории первой нации (по бюджету Medium Expand).
+  beginFirstDraw() {
+    const nation = this.selectedNation();
+    if (!nation) return false;
+    const budget = this.computeBudget(BALANCE.drawPower.expandMedium, nation);
+    this.turn = {
+      cardId: null, phase: 'active', budget, budgetMax: budget,
+      action: { kind: 'draw', mode: 'expand', free: false, firstNation: true },
+    };
+    this.freeDraw = false;
+    this._markSet = new Set();
+    this._prePlay = null;
+    this._freeDrawReturn = null;
+    return true;
+  }
+
+  isFirstDraw() {
+    return !!(this.turn && this.turn.action && this.turn.action.firstNation && (this.turn.phase === 'active' || this.turn.phase === 'done'));
+  }
+
+  finishFirstDraw() {
+    const action = this.turn.action;
+    if (!action || !action.firstNation) return false;
+    const nation = this.selectedNation();
+    if (!nation || nation.area <= 0) {
+      this.notify('Сначала нарисуйте территорию своей страны.', 'warn');
+      return false;
+    }
+    this._applyAutoCulture(nation);
+    this.drawOffer();
+    return true;
   }
 
   selectNation(id) {
@@ -497,6 +530,8 @@ export class World {
     this.turn = { cardId: null, phase: 'offer', budget: 0, budgetMax: 0, action: null };
     this._markSet = new Set();
     this.freeDraw = false;
+    this._prePlay = null;
+    this._freeDrawReturn = null;
     const entries = [];
     for (const c of CARDS) {
       if (!this.cardAvailable(c.id)) continue;
@@ -522,10 +557,65 @@ export class World {
     return this.computeBudget(base, this.selectedNation());
   }
 
+  // Снимок изменяемого состояния мира (для отмены разыгранной карты).
+  _captureSnapshot() {
+    return {
+      owner: new Uint16Array(this.owner),
+      nations: deepClone(this.nations),
+      deadNations: deepClone(this.deadNations),
+      origins: deepClone(this.origins),
+      faiths: deepClone(this.faiths),
+      groups: deepClone(this.groups),
+      forts: deepClone(this.forts),
+      markers: deepClone(this.markers),
+      nextIds: { ...this.nextIds },
+      selectedNationId: this.selectedNationId,
+      epoch: this.epoch,
+      turnNumber: this.turnNumber,
+      turn: deepClone(this.turn),
+      freeDraw: this.freeDraw,
+      rngS: this.rng.s,
+    };
+  }
+
+  _restoreSnapshot(s) {
+    this.owner.set(s.owner);
+    this.nations = deepClone(s.nations);
+    this.deadNations = deepClone(s.deadNations);
+    this.origins = deepClone(s.origins);
+    this.faiths = deepClone(s.faiths);
+    this.groups = deepClone(s.groups);
+    this.forts = deepClone(s.forts);
+    this.markers = deepClone(s.markers);
+    this.nextIds = { ...s.nextIds };
+    this.selectedNationId = s.selectedNationId;
+    this.epoch = s.epoch;
+    this.turnNumber = s.turnNumber;
+    this.turn = deepClone(s.turn);
+    this.freeDraw = s.freeDraw;
+    this.rng.s = s.rngS;
+    this._markSet = new Set(this.turn.action && this.turn.action.marked ? this.turn.action.marked : []);
+    this._stroke = null;
+    this._lastPaint = null;
+  }
+
+  canCancel() {
+    if (this.freeDraw || this.turn.phase === 'freedraw') return true;
+    if (this.turn.action && this.turn.action.firstNation) return false;
+    return !!this._prePlay && (this.turn.phase === 'active' || this.turn.phase === 'done');
+  }
+
   playCard() {
     if (this.turn.phase !== 'offer') return false;
     const def = this.cardDef();
     if (!def) return false;
+    const snapshot = this._captureSnapshot();
+    const ok = this._applyPlayedCard(def);
+    if (ok) this._prePlay = snapshot;
+    return ok;
+  }
+
+  _applyPlayedCard(def) {
     const nation = this.selectedNation();
     const kind = def.kind;
     switch (kind) {
@@ -641,6 +731,7 @@ export class World {
 
   finishTurn() {
     if (this.turn.phase !== 'done' && this.turn.phase !== 'active') return false;
+    if (this.turn.action && this.turn.action.firstNation) return this.finishFirstDraw();
     if (this.turn.action && this.turn.action.kind === 'split' && this.turn.action.marked.length && this.turn.phase === 'done') {
       // ничего не делаем: marked очистятся
     }
@@ -655,9 +746,11 @@ export class World {
   }
 
   refresh() {
-    // Пропуск карты / сброс застрявшего хода
+    // «Другая карта» — только до розыгрыша текущей карты.
+    if (this.turn.phase !== 'offer') return null;
     this._markSet = new Set();
     this.freeDraw = false;
+    this._prePlay = null;
     this.drawOffer();
     return this.turn.cardId;
   }
@@ -666,6 +759,8 @@ export class World {
     if (on) {
       const nation = this.selectedNation();
       if (!nation) { this.notify('Для Free Draw нужна хотя бы одна нация.', 'warn'); return false; }
+      // Запоминаем предложение карты, чтобы вернуться к той же карте после выхода.
+      this._freeDrawReturn = { turn: deepClone(this.turn) };
       this.freeDraw = true;
       this.turn.phase = 'freedraw';
       this.turn.action = { kind: 'draw', mode: 'expand', free: true };
@@ -675,15 +770,34 @@ export class World {
     }
     if (this.freeDraw) {
       this.freeDraw = false;
-      this.drawOffer();
+      this._markSet = new Set();
+      if (this._freeDrawReturn) {
+        this.turn = deepClone(this._freeDrawReturn.turn);
+        this._freeDrawReturn = null;
+      } else {
+        this.drawOffer();
+      }
+      return true;
     }
     return false;
   }
 
   cancelAction() {
     this._markSet = new Set();
-    if (this.freeDraw) { this.freeDraw = false; }
-    this.drawOffer();
+    this._stroke = null;
+    this._lastPaint = null;
+    // Выход из Free Draw: это не карта, откат не нужен — возвращаем то же предложение карты.
+    if (this.freeDraw || this.turn.phase === 'freedraw') {
+      this.activateFreeDraw(false);
+      return 'freedraw';
+    }
+    // Отмена разыгранной карты: возвращаем состояние мира и ту же карту.
+    if (this._prePlay && !(this.turn.action && this.turn.action.firstNation)) {
+      this._restoreSnapshot(this._prePlay);
+      this._prePlay = null;
+      return 'restored';
+    }
+    return 'none';
   }
 
   // ------------------------------------------------------------- painting
@@ -755,7 +869,11 @@ export class World {
       if (this.turn.budget <= 0.0001 || (painter && this.turn.budget < minCost - 1e-9)) {
         this.turn.budget = 0;
         this.turn.phase = 'done';
-        this.notify('Draw Power исчерпан — ход завершён.', 'info');
+        if (this.turn.action && this.turn.action.firstNation) {
+          this.notify('Запас кисти исчерпан — нажмите «Готово», чтобы получить первую карту.', 'info');
+        } else {
+          this.notify('Запас кисти исчерпан — ход завершён.', 'info');
+        }
       }
     }
     if (this.turn.action && this.turn.action.kind === 'split' && this.turn.action.marked.length && !this.turn.action._inited) {

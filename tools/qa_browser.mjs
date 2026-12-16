@@ -226,9 +226,9 @@ try {
     // кнопки Random Nation Name / Random Color
     let changedName = false, changedColor = false;
     for (let i = 0; i < 6 && !(changedName && changedColor); i++) {
-      await qa.clickModalButton('Random Nation Name');
+      await qa.clickModalButton('Случайное имя');
       if ((await page.eval(`document.querySelector('#modal-root input[type=text]').value`)) !== before.name) changedName = true;
-      await qa.clickModalButton('Random Color');
+      await qa.clickModalButton('Случайный цвет');
       if ((await page.eval(`document.querySelector('#modal-root input[type=color]').value`)) !== before.color) changedColor = true;
     }
     ok(changedName, 'Random Nation Name меняет имя');

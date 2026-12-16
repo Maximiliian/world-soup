@@ -12,6 +12,7 @@ import {
   validateName, makeSaveRecord, makeScenarioRecord, saveRecord, saveScenarioRecord,
   listSaves, listScenarios, deleteSave, deleteScenario, validateSaveData, downloadJSON,
   readJSONFile, pickFile, slugify, loadStoredSettings, persistSettings,
+  makeAutosaveRecord, loadAutosave, writeAutosave,
 } from './core/save.js';
 import { CanvasRenderer } from './render/canvasRenderer.js';
 import { AudioSystem } from './audio/audio.js';
@@ -59,6 +60,11 @@ class Game {
     this._touchInside = false; // аналог Ctrl на сенсорном экране: рисовать только внутри своей территории
     this.isTouch = false;
     this.mobile = null;
+    // Автосохранение (отдельная запись в IndexedDB, не в списке ручных сохранений)
+    this._autosaveInfo = null;
+    this._autosaveTimer = 0;
+    this._autosaveBusy = false;
+    this._autosaveAgain = false;
   }
 
   // ================================================================ boot
@@ -79,6 +85,7 @@ class Game {
       dpValue: $('#dp-value'), dpFill: $('#dp-fill'), btnEndAge: $('#btn-end-age'),
       cardName: $('#card-name'), cardDesc: $('#card-desc'), cardKicker: $('#card-info .card-kicker'),
       btnPlayCard: $('#btn-play-card'), btnRefresh: $('#btn-refresh'), btnEndTurn: $('#btn-end-turn'),
+      btnCancel: $('#btn-cancel'),
       selectedNationName: $('#selected-nation-name'),
       btnRandomNation: $('#btn-random-nation'), btnFreeDraw: $('#btn-free-draw'), btnMenu: $('#btn-menu'),
       chkNameOverlay: $('#chk-name-overlay'), chkBorders: $('#chk-borders'),
@@ -86,6 +93,7 @@ class Game {
     };
 
     await loadMapIndex();
+    this._autosaveInfo = await loadAutosave();
     this.menuUi = await setupMenu(this);
 
     // Рендерер (создаём сразу с пустым миром-заглушкой? создаём при старте партии)
@@ -94,6 +102,9 @@ class Game {
     this._bindCanvas();
     this._bindKeys();
     window.addEventListener('resize', () => { if (this.renderer) this.renderer.resize(); this.mobile?.scheduleLayout(); });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') this.flushAutosave(); });
+    window.addEventListener('pagehide', () => this.flushAutosave());
+    window.addEventListener('beforeunload', () => this.flushAutosave());
     this.mobile = setupMobile(this);
     // Хук для panels.renderInspector: мобильная оболочка дорисовывает кнопку сворачивания
     this.onInspectorRendered = () => this.mobile?.onInspectorRendered();
@@ -109,7 +120,7 @@ class Game {
       if (qs.get('map')) {
         const id = qs.get('map');
         const desc = (MAP_INDEX.find(m => m.id === id) || { id, title: id });
-        await this.startMapFromMenu({ ...desc, isCustom: false }, { skipFirstDialog: qs.get('quick') === '1' });
+        await this.startMapFromMenu({ ...desc, isCustom: false }, { skipFirstDialog: qs.get('quick') === '1', skipConfirm: true });
       }
     } catch { /* ignore */ }
   }
@@ -136,6 +147,80 @@ class Game {
       btn.addEventListener('click', () => { if (this.world) this.hideMenu(); });
       tabs.appendChild(btn);
     }
+    const cont = $('#btn-continue-game');
+    if (cont) cont.addEventListener('click', () => this.continueAutosave());
+    this._refreshContinueBtn();
+  }
+
+  _refreshContinueBtn() {
+    const box = $('#continue-box');
+    if (!box) return;
+    const info = this._autosaveInfo;
+    box.classList.toggle('hidden', !info);
+    const meta = $('#continue-meta');
+    if (meta && info) {
+      let when = '';
+      try { when = new Date(info.savedAt).toLocaleString('ru-RU'); } catch { /* ignore */ }
+      meta.textContent = `${info.mapTitle || info.mapId || 'Карта'} · ход ${info.turn || 1}${when ? ' · ' + when : ''}`;
+    }
+  }
+
+  // ================================================================ autosave
+  requestAutosave(delay = 350) {
+    if (!this.world) return;
+    if (this._autosaveTimer) clearTimeout(this._autosaveTimer);
+    this._autosaveTimer = setTimeout(() => { this._autosaveTimer = 0; this._writeAutosaveNow(); }, delay);
+  }
+
+  async _writeAutosaveNow() {
+    const w = this.world;
+    if (!w || !Object.keys(w.nations).length) return;
+    if (this._autosaveBusy) { this._autosaveAgain = true; return; }
+    this._autosaveBusy = true;
+    try {
+      const rec = makeAutosaveRecord(w);
+      const ok = await writeAutosave(rec);
+      if (ok) {
+        this._autosaveInfo = rec;
+        this._refreshContinueBtn();
+      }
+    } catch (err) { console.warn('Автосохранение:', err); }
+    this._autosaveBusy = false;
+    if (this._autosaveAgain) { this._autosaveAgain = false; this.requestAutosave(120); }
+  }
+
+  flushAutosave() {
+    if (this._autosaveTimer) { clearTimeout(this._autosaveTimer); this._autosaveTimer = 0; }
+    if (!this.world || !Object.keys(this.world.nations).length) return;
+    this._writeAutosaveNow();
+  }
+
+  async continueAutosave() {
+    let rec = this._autosaveInfo;
+    if (!rec) rec = await loadAutosave();
+    if (!rec || !rec.data) {
+      this._autosaveInfo = null;
+      this._refreshContinueBtn();
+      toast('Автосохранение не найдено.', 'warn');
+      return;
+    }
+    try {
+      showLoading('Загрузка автосохранения...', rec.mapTitle || '', 25);
+      await new Promise(r => setTimeout(r, 20));
+      const v = validateSaveData(rec.data);
+      if (!v.ok) { hideLoading(); toast('Автосохранение повреждено: ' + v.error, 'err', 5000); return; }
+      showLoading('Восстановление мира...', rec.mapTitle || '', 65);
+      await new Promise(r => setTimeout(r, 20));
+      const world = World.fromJSON(v.data, this.settings);
+      this.startWorld(world, { skipFirstDialog: true });
+      this.audio.play('turn');
+      toast(`Партия продолжена: ${rec.mapTitle || world.mapTitle || ''}, ход ${world.turnNumber}.`, 'ok');
+      hideLoading(120);
+    } catch (err) {
+      console.error(err);
+      hideLoading();
+      toast('Не удалось продолжить партию: ' + (err && err.message ? err.message : err), 'err', 5000);
+    }
   }
 
   showMenu() {
@@ -146,10 +231,12 @@ class Game {
     }
     const resume = $('#btn-resume-game');
     if (resume) resume.classList.toggle('hidden', !this.world);
+    this._refreshContinueBtn();
     this.mobile?.closeAll();
     this.mobile?.sync?.();
     if (this.renderer) this.renderer.stop();
     if (this.menuUi) this.menuUi.refreshAll();
+    if (this.world) this.flushAutosave();
   }
 
   hideMenu() {
@@ -171,6 +258,21 @@ class Game {
   async startMapFromMenu(desc, opts = {}) {
     if (!desc) return;
     if (document.pointerLockElement) document.exitPointerLock?.();
+    // Подтверждение перед заменой текущей партии / автосохранения.
+    if (!opts.skipConfirm) {
+      const hasActive = !!(this.world && Object.keys(this.world.nations).length > 0);
+      const hasAuto = !!(this._autosaveInfo || await loadAutosave());
+      if (hasActive || hasAuto) {
+        const ok = await confirmDialog(
+          'Начать новую партию?',
+          hasActive ? 'Текущая партия и автосохранение будут заменены новой игрой.' : 'Сохранённое автосохранение будет заменено новой игрой.',
+          { okText: 'Начать новую', cancelText: 'Остаться' },
+        );
+        if (!ok) return;
+      }
+      // Старое автосохранение остаётся до тех пор, пока в новой партии не появится первая нация:
+      // так его можно будет продолжить, если игрок передумает на экране создания страны.
+    }
     try {
       showLoading('Загрузка карты...', mapDisplayTitle(desc), 12);
       await new Promise(r => setTimeout(r, 20));
@@ -214,6 +316,10 @@ class Game {
       }
       this.renderer.invalidateAll();
       this.refreshUI();
+    }
+    if (Object.keys(world.nations).length) {
+      this._autosaveInfo = null;
+      this.requestAutosave(80);
     }
   }
 
@@ -305,19 +411,27 @@ class Game {
 
     // Карта хода
     const def = w.cardDef();
+    const firstDraw = w.isFirstDraw();
     const epochInfo = w.epoch ? BALANCE.ages[w.epoch] : null;
     if (this.el.cardKicker) {
       let kick = `Ход ${w.turnNumber} · Колода`;
-      if (w.freeDraw) kick = `Ход ${w.turnNumber} · Free Draw`;
+      if (firstDraw) kick = `Ход ${w.turnNumber} · Основание страны`;
+      else if (w.freeDraw) kick = `Ход ${w.turnNumber} · Свободное рисование`;
       else if (epochInfo) kick = `Ход ${w.turnNumber} · ${epochInfo.name}`;
       if (w.turn.action && w.turn.action.kind === 'migration' && w.turn.action.phase === 'erase') kick += ' · Migration: стирание';
       else if (w.turn.action && w.turn.action.kind === 'migration' && w.turn.action.phase === 'draw') kick += ' · Migration: рисование';
       this.el.cardKicker.textContent = kick;
-      if (epochInfo) this.el.cardKicker.style.color = epochInfo.color; else this.el.cardKicker.style.color = '';
+      if (epochInfo && !firstDraw) this.el.cardKicker.style.color = epochInfo.color; else this.el.cardKicker.style.color = '';
     }
-    if (this.el.cardName) this.el.cardName.textContent = def ? `${def.name} · ${def.ru}` : '—';
+    if (this.el.cardName) {
+      this.el.cardName.textContent = firstDraw
+        ? 'Нарисуйте свою страну'
+        : (def ? `${def.name} · ${def.ru}` : '—');
+    }
     if (this.el.cardDesc) {
-      let d = def ? def.desc : '';
+      let d = firstDraw
+        ? 'Свободный старт: нарисуйте территорию своей страны (запас кисти как у «Среднего расширения»). Затем нажмите «Готово» — откроется колода карт.'
+        : (def ? def.desc : '');
       if (w.turn.action && w.turn.action.kind === 'split' && phase === 'active') {
         d += ` Выделено клеток: ${w.turn.action.marked.length} / ${w.turn.action.limit}.`;
       }
@@ -337,7 +451,11 @@ class Game {
       let label = 'Разыграть карту';
       let enabled = false;
       let title = '';
-      if (phase === 'offer') {
+      if (firstDraw) {
+        enabled = !!(sel && sel.area > 0);
+        label = 'Готово';
+        title = enabled ? 'Закончить рисование и получить первую карту' : 'Сначала нарисуйте территорию страны';
+      } else if (phase === 'offer') {
         enabled = !!def && !w.freeDraw;
         title = 'Разыграть выпавшую карту';
       } else if (phase === 'active' && w.turn.action) {
@@ -352,19 +470,32 @@ class Game {
       playBtn.classList.toggle('hidden', false);
     }
     if (endBtn) {
-      const canEnd = phase === 'done' || (phase === 'active' && w.turn.action && !w.turn.action.free && (w.turn.action.kind !== 'draw' || !w.turn.action._mid));
-      // «Завершить ход» показываем всегда, когда ход уже не offer и не freedraw: игрок может закрыть незавершённую карту
-      endBtn.classList.toggle('hidden', !(phase === 'done' || (phase === 'active' && !w.freeDraw)));
-      endBtn.disabled = !(phase === 'done' || (phase === 'active' && !w.freeDraw));
+      // Во время первого рисования ход завершает кнопка «Готово», отдельный «Завершить» не нужен.
+      const showEnd = !firstDraw && (phase === 'done' || (phase === 'active' && !w.freeDraw));
+      endBtn.classList.toggle('hidden', !showEnd);
+      endBtn.disabled = !showEnd;
       endBtn.title = phase === 'done' ? 'Перейти к следующему ходу' : 'Завершить ход досрочно';
     }
     if (refreshBtn) {
-      refreshBtn.disabled = phase === 'freedraw';
-      refreshBtn.title = phase === 'offer' ? 'Пропустить карту (новая карта без завершения хода)' : 'Сбросить текущий ход и получить новую карту';
+      const canRefresh = phase === 'offer' && !firstDraw;
+      refreshBtn.classList.toggle('hidden', !canRefresh);
+      refreshBtn.disabled = !canRefresh;
+      refreshBtn.textContent = 'Другая карта';
+      refreshBtn.title = canRefresh ? 'Пропустить карту и получить другую (до розыгрыша)' : 'Другая карта доступна только до розыгрыша';
+    }
+    if (this.el.btnCancel) {
+      const canCancel = w.canCancel();
+      this.el.btnCancel.classList.toggle('hidden', !canCancel);
+      this.el.btnCancel.disabled = !canCancel;
+      const isFree = w.freeDraw || phase === 'freedraw';
+      this.el.btnCancel.textContent = isFree ? 'Выйти' : 'Отмена';
+      this.el.btnCancel.title = isFree ? 'Выйти из свободного рисования' : 'Отменить разыгранную карту и вернуть состояние до неё (Esc)';
     }
     if (this.el.btnFreeDraw) {
-      this.el.btnFreeDraw.textContent = w.freeDraw ? 'Free Draw: вкл' : 'Free Draw: выкл';
+      this.el.btnFreeDraw.textContent = w.freeDraw ? 'Свободное рисование: вкл' : 'Свободное рисование: выкл';
       this.el.btnFreeDraw.classList.toggle('active', !!w.freeDraw);
+      this.el.btnFreeDraw.disabled = firstDraw;
+      this.el.btnFreeDraw.title = firstDraw ? 'Сначала закончите рисование первой страны' : 'Бесконечное рисование без карт';
     }
 
     // Кисть / призрак / подсказка
@@ -423,10 +554,14 @@ class Game {
     const sel = w.selectedNation();
     const T = !!this.isTouch;
     let text = '';
-    if (w.freeDraw || phase === 'freedraw') {
+    if (w.isFirstDraw()) {
+      text = (sel && sel.area > 0)
+        ? (T ? 'Дорисуйте территорию пальцем или нажмите «Готово», чтобы получить первую карту.' : 'Дорисуйте территорию мышью или нажмите «Готово», чтобы получить первую карту.')
+        : (T ? 'Проведите пальцем и нарисуйте стартовую территорию своей страны.' : 'Зажмите ЛКМ и нарисуйте стартовую территорию своей страны.');
+    } else if (w.freeDraw || phase === 'freedraw') {
       text = T
-        ? 'Free Draw: рисуйте без ограничений бюджета. Нажмите «Выйти», чтобы вернуться к колоде.'
-        : 'Free Draw: рисуйте без ограничений бюджета. Нажмите «Free Draw» ещё раз, чтобы вернуться к колоде.';
+        ? 'Свободное рисование: рисуйте без ограничений запаса кисти. Нажмите «Выйти», чтобы вернуться к колоде.'
+        : 'Свободное рисование: рисуйте без ограничений запаса кисти. Нажмите «Свободное рисование» ещё раз, чтобы вернуться к колоде.';
     } else if (action && phase === 'active') {
       switch (action.kind) {
         case 'draw':
@@ -490,8 +625,8 @@ class Game {
     } else if (phase === 'offer') {
       if (this.settings.mechanics.tutorialMode) {
         text = T
-          ? 'Разыграйте карту хода или нажмите Refresh, чтобы пропустить её. Коснитесь нации на карте, чтобы открыть инспектор.'
-          : 'Разыграйте карту хода или нажмите Refresh, чтобы пропустить её. Клик по нации на карте открывает инспектор.';
+          ? 'Разыграйте карту хода или нажмите «Другая карта», чтобы пропустить её. Коснитесь нации на карте, чтобы открыть инспектор.'
+          : 'Разыграйте карту хода или нажмите «Другая карта», чтобы пропустить её. Клик по нации на карте открывает инспектор.';
       }
     }
     if (this.settings.mechanics.tutorialMode && !text) {
@@ -534,10 +669,10 @@ class Game {
         else {
           text += ` · ${BIOME_NAMES[b] || 'земля'}`;
           if (own === sel.id) text += ' · своя';
-          else if (w.freeDraw) text += ' · Free Draw';
+          else if (w.freeDraw) text += ' · свободное рисование';
           else {
             const cost = w.computeCellCost(idx, sel);
-            text += ` · ${cost.toFixed(1)} DP${own ? ' · чужая' : ''}`;
+            text += ` · ${cost.toFixed(1)} запаса${own ? ' · чужая' : ''}`;
           }
         }
       }
@@ -578,6 +713,7 @@ class Game {
     e.btnRefresh?.addEventListener('click', () => this.onRefresh());
     e.btnEndTurn?.addEventListener('click', () => this.onEndTurn());
     e.btnEndAge?.addEventListener('click', () => this.onEndAge());
+    e.btnCancel?.addEventListener('click', () => this.cancelCurrentAction());
     if (e.brushRange) {
       e.brushRange.min = String(BALANCE.brush.minRadius);
       e.brushRange.max = String(BALANCE.brush.maxRadius);
@@ -999,6 +1135,7 @@ class Game {
     }
     if (this.renderer) this.renderer._labelsDirty = true;
     this.refreshUI();
+    this.requestAutosave(500);
   }
 
   // Выбор цели для Union / Spread (клик мышью или тап).
@@ -1148,12 +1285,26 @@ class Game {
     const w = this.world;
     if (!w || !this.renderer) return;
     if (document.querySelector('.modal-backdrop')) return;
-    if (w.turn.phase === 'active' || w.freeDraw || w.turn.phase === 'freedraw') {
-      w.cancelAction();
-      this.renderer.invalidateAll({ borders: false, labels: true });
-      this.audio.play('click');
-      this.refreshUI();
-    }
+    const res = w.cancelAction();
+    if (res === 'none') return;
+    this.pendingSplitRevive = null;
+    this.renderer.invalidateAll({ borders: true, labels: true });
+    this.audio.play('click');
+    if (res === 'restored') toast('Карта отменена — состояние возвращено, карта осталась той же.', 'info', 2400);
+    this.refreshUI();
+    this.requestAutosave();
+  }
+
+  _cancelCardFromDialog() {
+    const w = this.world;
+    if (!w) return;
+    const res = w.cancelAction();
+    if (res === 'none') return;
+    this.pendingSplitRevive = null;
+    this.audio.play('click');
+    this.renderer?.invalidateAll({ borders: true, labels: true });
+    this.refreshUI();
+    this.requestAutosave();
   }
 
   // ================================================================ turn actions
@@ -1163,6 +1314,16 @@ class Game {
     this.audio.unlock();
     const phase = w.turn.phase;
     const action = w.turn.action;
+    // Первый шаг партии: кнопка «Готово» завершает рисование стартовой территории и открывает колоду.
+    if (w.isFirstDraw()) {
+      if (!w.finishTurn()) { this.audio.play('error'); this.drainNotices(); return; }
+      this.audio.play('card');
+      this.renderer.invalidateAll();
+      this.refreshUI();
+      this.requestAutosave();
+      toast('Территория готова — колода открыта. Разыграйте первую карту.', 'ok', 2800);
+      return;
+    }
     if (phase === 'active' && action) {
       if (action.kind === 'await_create') { this.openCreateNationDialog(); return; }
       if (action.kind === 'split' && action.marked.length > 0) { this.openSplitDialog(); return; }
@@ -1239,21 +1400,25 @@ class Game {
       }
     }
     this.refreshUI();
+    this.requestAutosave();
   }
 
   onRefresh() {
     const w = this.world;
     if (!w) return;
-    if (w.turn.phase === 'freedraw' || w.freeDraw) { toast('Выйдите из Free Draw, чтобы вернуться к колоде.', 'warn'); return; }
+    if (w.turn.phase === 'freedraw' || w.freeDraw) { toast('Сначала выйдите из свободного рисования.', 'warn'); return; }
+    if (w.turn.phase !== 'offer') { toast('«Другая карта» доступна только до розыгрыша карты.', 'warn'); return; }
     w.refresh();
     this.audio.play('click');
     this.renderer.invalidateAll({ borders: false, labels: true });
     this.refreshUI();
+    this.requestAutosave();
   }
 
   onEndTurn() {
     const w = this.world;
     if (!w) return;
+    if (w.isFirstDraw()) { this.onPlayCard(); return; }
     if (w.turn.phase === 'offer') {
       toast('Сначала разыграйте карту хода.', 'warn');
       return;
@@ -1267,6 +1432,7 @@ class Game {
     this.pendingSplitRevive = null;
     this.renderer.invalidateAll({ borders: true, labels: true });
     this.refreshUI();
+    this.requestAutosave();
   }
 
   onEndAge() {
@@ -1277,12 +1443,14 @@ class Game {
     w.notify(`Эпоха «${info ? info.name : ''}» завершена.`, 'info');
     this.audio.play('click');
     this.refreshUI();
+    this.requestAutosave();
   }
 
   onToggleFreeDraw() {
     const w = this.world;
     if (!w) return;
-    if (!w.selectedNation()) { toast('Для Free Draw нужна хотя бы одна нация.', 'warn'); this.audio.play('error'); return; }
+    if (w.isFirstDraw()) { toast('Сначала закончите рисование первой страны кнопкой «Готово».', 'warn'); this.audio.play('error'); return; }
+    if (!w.selectedNation()) { toast('Для свободного рисования нужна хотя бы одна нация.', 'warn'); this.audio.play('error'); return; }
     const next = !w.freeDraw;
     if (next) {
       if (w.turn.action && w.turn.action.kind === 'split' && w.turn.action.marked.length) {
@@ -1290,13 +1458,14 @@ class Game {
       }
       const ok = w.activateFreeDraw(true);
       if (!ok) { this.drainNotices(); return; }
-      toast('Free Draw включён: рисуйте без ограничений бюджета. Звук рисования в этом режиме отключён.', 'info', 3200);
+      toast('Свободное рисование включено: рисуйте без ограничений запаса кисти.', 'info', 3200);
     } else {
       w.activateFreeDraw(false);
     }
     this.audio.play('click');
     this.renderer.invalidateAll({ borders: true, labels: true });
     this.refreshUI();
+    this.requestAutosave();
   }
 
   // ================================================================ dialogs: first nation
@@ -1308,9 +1477,9 @@ class Game {
     body.appendChild(h('p', { class: 'muted', style: { margin: 0 }, text: 'Выберите имя, цвет и культуру первой нации — затем нарисуйте её территорию на карте.' }));
 
     const nameInp = h('input', { class: 'input grow', type: 'text', value: '', maxlength: 48, placeholder: 'Имя нации', autocomplete: 'off' });
-    const randNameBtn = h('button', { class: 'btn', type: 'button', text: 'Random Nation Name' });
-    const colorInp = h('input', { type: 'color', value: '', style: { width: '3.2em', height: '2em', padding: '0', border: '1px solid var(--line)', borderRadius: '6px', background: '#141b2e' } });
-    const randColorBtn = h('button', { class: 'btn', type: 'button', text: 'Random Color' });
+    const randNameBtn = h('button', { class: 'btn', type: 'button', text: 'Случайное имя' });
+    const colorInp = h('input', { type: 'color', value: '', style: { width: '3.2em', height: '2em', padding: '0', border: '1px solid var(--line)', borderRadius: '6px', background: 'transparent' } });
+    const randColorBtn = h('button', { class: 'btn', type: 'button', text: 'Случайный цвет' });
     const culSel = h('select', {}, [
       h('option', { value: 'auto', text: 'Авто (по региону)', selected: true }),
       ...CULTURES.map(c => h('option', { value: c.id, text: c.name })),
@@ -1330,7 +1499,7 @@ class Game {
       h('div', { class: 'form-row' }, h('label', { text: 'Имя' }), nameInp, randNameBtn),
       h('div', { class: 'form-row' }, h('label', { text: 'Цвет' }), colorInp, randColorBtn),
       h('div', { class: 'form-row' }, h('label', { text: 'Культура' }), culSel),
-      h('div', { class: 'small muted', text: 'Культура задаёт стиль случайных имён. «Авто (по региону)» подберёт культуру после того, как вы нарисуете территорию нации (10 культур: Anglo-Saxon, Latin, Mesopotamian, Chinese, Historical, Anglo-American, Mesoamerican, South Asian, Slavic, Mande).' }),
+      h('div', { class: 'small muted', text: 'Культура задаёт стиль случайных имён. «Авто» подберёт её по региону, когда вы нарисуете территорию.' }),
       errEl,
     );
 
@@ -1347,12 +1516,16 @@ class Game {
             cultureId: autoCul ? null : culSel.value,
             cultureAuto: autoCul, autoName: !nameTouched,
           });
-          if (this.settings.mechanics.tribalStart) toast('Tribal Start включён: первая нация — кочевое племя.', 'info');
+          if (this.settings.mechanics.tribalStart) toast('Кочевой старт включён: первая нация — племя.', 'info');
           this.inspector = { kind: 'nation', id: w.selectedNationId };
           this.audio.play('turn');
           this.renderer.invalidateAll();
           this.refreshUI();
           m.close(true);
+          // Первый шаг: приближаем камеру к будущей стране и подсказываем, что рисовать.
+          this.renderer.flyToNation(w.selectedNationId);
+          toast('Нарисуйте территорию страны на карте, затем нажмите «Готово».', 'info', 4200);
+          this.requestAutosave(150);
         },
       }],
     });
@@ -1423,12 +1596,7 @@ class Game {
       dismissible: false,
       buttons: [
         {
-          label: 'Отменить карту', onClick: (m) => {
-            w.cancelAction();
-            this.audio.play('click');
-            this.renderer.invalidateAll({ borders: false, labels: true });
-            this.refreshUI();
-          },
+          label: 'Отменить карту', onClick: (m) => { this._cancelCardFromDialog(); },
         },
         {
           label: 'Создать и рисовать', class: 'btn-primary',
@@ -1602,7 +1770,7 @@ class Game {
     openModal({
       title: 'Found Religion — основать религию', body, dismissible: false,
       buttons: [
-        { label: 'Отменить карту', onClick: (m) => { w.cancelAction(); this.audio.play('click'); this.refreshUI(); } },
+        { label: 'Отменить карту', onClick: (m) => { this._cancelCardFromDialog(); } },
         {
           label: 'Основать', class: 'btn-primary',
           onClick: (m) => {
@@ -1626,7 +1794,7 @@ class Game {
     if (!action || action.kind !== 'adopt_religion') return;
     const sel = w.selectedNation();
     const faiths = Object.values(w.faiths);
-    if (!faiths.length) { toast('В мире пока нет религий.', 'warn'); w.cancelAction(); this.refreshUI(); return; }
+    if (!faiths.length) { toast('В мире пока нет религий.', 'warn'); this._cancelCardFromDialog(); return; }
     const body = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '0.5em' } });
     body.appendChild(h('p', { class: 'muted', style: { margin: 0 }, text: `Нация «${sel ? sel.name : '—'}» примет одну из существующих религий.` }));
     const selEl = h('select', { class: 'grow' });
@@ -1636,7 +1804,7 @@ class Game {
     openModal({
       title: 'Adopt Religion — принять религию', body, dismissible: false,
       buttons: [
-        { label: 'Отменить карту', onClick: (m) => { w.cancelAction(); this.refreshUI(); } },
+        { label: 'Отменить карту', onClick: (m) => { this._cancelCardFromDialog(); } },
         {
           label: 'Принять', class: 'btn-primary',
           onClick: (m) => {
@@ -1675,7 +1843,7 @@ class Game {
     openModal({
       title: 'Diverge Origin — новое происхождение', body, dismissible: false,
       buttons: [
-        { label: 'Отменить карту', onClick: (m) => { w.cancelAction(); this.refreshUI(); } },
+        { label: 'Отменить карту', onClick: (m) => { this._cancelCardFromDialog(); } },
         {
           label: 'Выделить', class: 'btn-primary',
           onClick: (m) => {
@@ -1709,7 +1877,7 @@ class Game {
     openModal({
       title: 'Build Castle — построить форт', body, narrow: true, dismissible: false,
       buttons: [
-        { label: 'Отменить карту', onClick: (m) => { w.cancelAction(); this.refreshUI(); } },
+        { label: 'Отменить карту', onClick: (m) => { this._cancelCardFromDialog(); } },
         {
           label: 'Построить', class: 'btn-primary',
           onClick: (m) => {
@@ -1746,7 +1914,7 @@ class Game {
     openModal({
       title: 'Markers — поставить маркер', body, narrow: true, dismissible: false,
       buttons: [
-        { label: 'Отменить карту', onClick: (m) => { w.cancelAction(); this.refreshUI(); } },
+        { label: 'Отменить карту', onClick: (m) => { this._cancelCardFromDialog(); } },
         {
           label: 'Поставить', class: 'btn-primary',
           onClick: (m) => {

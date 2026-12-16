@@ -175,10 +175,12 @@ export function setupMobile(game) {
     const action = w.turn.action;
 
     // 1) Главная кнопка (то же действие, что «Разыграть карту» на десктопе)
-    const playEnabled = !!(e.btnPlayCard && !e.btnPlayCard.disabled && !e.btnPlayCard.classList.contains('hidden'));
+    const playShown = !!(e.btnPlayCard && !e.btnPlayCard.classList.contains('hidden'));
+    const playEnabled = playShown && !e.btnPlayCard.disabled;
     const playLabel = e.btnPlayCard ? e.btnPlayCard.textContent : 'Разыграть карту';
     if (mPlay) {
-      mPlay.classList.toggle('hidden', !playEnabled);
+      mPlay.classList.toggle('hidden', !playShown);
+      mPlay.disabled = !playEnabled;
       mPlay.textContent = playLabel || 'Разыграть карту';
       mPlay.title = e.btnPlayCard ? (e.btnPlayCard.title || '') : '';
     }
@@ -195,16 +197,20 @@ export function setupMobile(game) {
       mEnd.classList.toggle('m-grow', primary || !playEnabled);
     }
 
-    // 3) Обновление карты (в активной фазе прячем, чтобы не загромождать док)
-    const refreshDisabled = !!(e.btnRefresh && e.btnRefresh.disabled);
-    if (mRefresh) mRefresh.classList.toggle('hidden', refreshDisabled || phase === 'active');
+    // 3) «Другая карта» — только пока карта не разыграна (в активной фазе её заменяет «Отмена»)
+    const refreshHidden = !e.btnRefresh || !!(e.btnRefresh.disabled) || e.btnRefresh.classList.contains('hidden') || phase !== 'offer';
+    if (mRefresh) {
+      mRefresh.classList.toggle('hidden', refreshHidden);
+      if (e.btnRefresh && e.btnRefresh.textContent) mRefresh.textContent = e.btnRefresh.textContent;
+    }
 
-    // 4) Отмена действия (аналог Esc)
-    const canCancel = !!(action && (phase === 'active' || w.freeDraw || phase === 'freedraw'));
+    // 4) Отмена действия (аналог Esc / кнопки «Отмена» на ПК)
+    const canCancel = !!(e.btnCancel && !e.btnCancel.classList.contains('hidden') && !e.btnCancel.disabled);
     if (mCancel) {
       mCancel.classList.toggle('hidden', !canCancel);
-      mCancel.textContent = (w.freeDraw || phase === 'freedraw') ? 'Выйти' : 'Отмена';
-      mCancel.title = w.freeDraw ? 'Выйти из Free Draw' : 'Отменить текущую карту';
+      const isFree = (w.freeDraw || phase === 'freedraw');
+      mCancel.textContent = isFree ? 'Выйти' : 'Отмена';
+      mCancel.title = isFree ? 'Выйти из свободного рисования' : 'Отменить карту и вернуть состояние до неё';
     }
 
     // 5) Кисть (видна только когда есть что рисовать)

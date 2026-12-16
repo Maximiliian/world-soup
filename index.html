@@ -23,11 +23,11 @@
     <header id="topbar" class="hidden">
       <div id="dp-box" class="panel">
         <div class="dp-labels">
-          <span class="dp-title">Draw Power</span>
+          <span class="dp-title" title="Запас кисти: сколько территории можно нарисовать в этом ходу. Тратится на каждую новую клетку.">Запас кисти</span>
           <span id="dp-value" class="dp-value">0</span>
         </div>
         <div class="bar dp-bar"><div id="dp-fill" class="bar-fill"></div></div>
-        <button id="btn-end-age" class="btn btn-age hidden" title="Завершить текущую эпоху">End Age</button>
+        <button id="btn-end-age" class="btn btn-age hidden" title="Завершить текущую эпоху">Завершить эпоху</button>
       </div>
 
       <div id="turn-box" class="panel">
@@ -38,8 +38,9 @@
         </div>
         <div id="turn-actions" class="row gap">
           <button id="btn-play-card" class="btn btn-primary">Разыграть карту</button>
-          <button id="btn-refresh" class="btn" title="Пропустить карту / сбросить застрявший ход">Refresh</button>
+          <button id="btn-refresh" class="btn" title="Пропустить карту и получить другую (до розыгрыша)">Другая карта</button>
           <button id="btn-end-turn" class="btn btn-ghost hidden">Завершить ход</button>
+          <button id="btn-cancel" class="btn hidden" type="button" title="Отменить разыгранную карту и вернуть состояние до неё">Отмена</button>
         </div>
       </div>
 
@@ -49,8 +50,8 @@
           <span id="selected-nation-name">—</span>
         </div>
         <div class="row gap wrap">
-          <button id="btn-random-nation" class="btn" title="Случайная существующая нация">Random Nation</button>
-          <button id="btn-free-draw" class="btn" title="Бесконечное рисование без карт">Free Draw: выкл</button>
+          <button id="btn-random-nation" class="btn" title="Случайная существующая нация">Случайная нация</button>
+          <button id="btn-free-draw" class="btn" title="Бесконечное рисование без карт">Свободное рисование: выкл</button>
           <button id="btn-menu" class="btn btn-ghost" title="Меню игры и списки">Меню</button>
         </div>
         <label id="brush-ctl" class="brush-ctl hidden" title="Размер кисти: Ctrl + колесо мыши или клавиши [ и ]">
@@ -66,24 +67,24 @@
 
     <!-- Переключатель режимов карты (правый нижний угол) -->
     <div id="mode-switch" class="panel hidden" role="group" aria-label="Режим карты">
-      <button class="mode-btn" data-mode="political" style="--mode-color:#e05a5a" title="Political Mode — границы и цвета наций">Political</button>
-      <button class="mode-btn" data-mode="origin" style="--mode-color:#b07be0" title="Origin Mode — культурные группы">Origin</button>
-      <button class="mode-btn" data-mode="faith" style="--mode-color:#5aa7e0" title="Faith Mode — религии">Faith</button>
-      <button class="mode-btn" data-mode="fort" style="--mode-color:#e0a13a" title="Fort Mode — зоны защиты фортов">Fort</button>
-      <button class="mode-btn" data-mode="groups" style="--mode-color:#5ad18a" title="Groups Mode — группы и союзы">Groups</button>
+      <button class="mode-btn" data-mode="political" style="--mode-color:#e05a5a" title="Страны — границы и цвета наций">Страны</button>
+      <button class="mode-btn" data-mode="origin" style="--mode-color:#b07be0" title="Культуры — культурные группы">Культуры</button>
+      <button class="mode-btn" data-mode="faith" style="--mode-color:#5aa7e0" title="Религии">Религии</button>
+      <button class="mode-btn" data-mode="fort" style="--mode-color:#e0a13a" title="Форты — зоны защиты фортов">Форты</button>
+      <button class="mode-btn" data-mode="groups" style="--mode-color:#5ad18a" title="Группы и союзы">Группы</button>
     </div>
 
     <!-- Оверлеи -->
     <div id="overlay-toggles" class="panel hidden">
-      <label class="check"><input type="checkbox" id="chk-name-overlay"> Name Overlay</label>
-      <label class="check"><input type="checkbox" id="chk-borders" checked> Enable Borders</label>
+      <label class="check" title="Показывать названия наций на карте"><input type="checkbox" id="chk-name-overlay"> Названия</label>
+      <label class="check" title="Показывать границы между нациями"><input type="checkbox" id="chk-borders" checked> Границы</label>
     </div>
 
     <div id="side-buttons" class="hidden">
       <button class="btn btn-icon" data-panel="lists" title="Нации, происхождения, религии, группы">Списки</button>
-      <button class="btn btn-icon" data-panel="dead" title="Исчезнувшие нации">Dead Nations</button>
-      <button class="btn btn-icon" data-panel="notebook" title="Заметки">Notebook</button>
-      <button class="btn btn-icon" data-panel="leaderboard" title="Рейтинги">Leaderboard</button>
+      <button class="btn btn-icon" data-panel="dead" title="Исчезнувшие нации">Исчезнувшие</button>
+      <button class="btn btn-icon" data-panel="notebook" title="Заметки">Заметки</button>
+      <button class="btn btn-icon" data-panel="leaderboard" title="Рейтинг наций">Рейтинг</button>
       <button class="btn btn-icon" data-panel="settings" title="Настройки">Настройки</button>
       <button class="btn btn-icon" data-panel="saves" title="Сохранения и сценарии">Сохранить</button>
     </div>
@@ -98,6 +99,10 @@
           <h1>World Soup</h1>
           <p class="subtitle">Рисуйте границы империй на открытых картах мира</p>
           <p id="splash-text" class="splash"></p>
+        </div>
+        <div id="continue-box" class="continue-box hidden">
+          <button id="btn-continue-game" class="btn btn-primary btn-continue" type="button">Продолжить</button>
+          <span id="continue-meta" class="continue-meta"></span>
         </div>
         <div class="menu-tabs" role="tablist">
           <button class="tab active" data-tab="maps">Карты</button>
@@ -151,11 +156,11 @@
         <input id="m-brush-range" type="range" min="1" max="24" step="1" value="4" aria-label="Размер кисти">
         <span id="m-brush-val" class="m-brush-val">4</span>
         <button id="m-brush-inc" class="btn m-sq" type="button" title="Увеличить кисть" aria-label="Увеличить кисть">+</button>
-        <button id="m-inside" class="btn m-chip" type="button" title="Рисовать только внутри своей территории (как Ctrl на ПК)" aria-pressed="false">Своя</button>
+        <button id="m-inside" class="btn m-chip" type="button" title="Рисовать только внутри своей территории (как Ctrl на ПК)" aria-pressed="false">Только по своей земле</button>
       </div>
       <div class="m-row">
         <button id="m-play" class="btn btn-primary m-grow" type="button">Разыграть карту</button>
-        <button id="m-refresh" class="btn" type="button" title="Пропустить карту / сбросить ход">Refresh</button>
+        <button id="m-refresh" class="btn" type="button" title="Пропустить карту и получить другую (до розыгрыша)">Другая карта</button>
         <button id="m-end" class="btn hidden" type="button">Завершить ход</button>
         <button id="m-cancel" class="btn hidden" type="button" title="Отменить текущую карту">Отмена</button>
         <button id="m-more" class="btn" type="button" title="Нация, режимы карты, разделы" aria-label="Открыть меню действий">☰ Меню</button>

@@ -47,10 +47,31 @@ ok(typeof world.gridW === 'number' && world.gridW === 500 && world.gridH === 250
 const first = world.initFirstNation({ name: 'Testia', color: '#e05a5a', cultureId: CULTURES[0].id });
 ok(first && first.id === 1, 'first nation created');
 eq(world.selectedNationId, first.id, 'first nation selected');
-eq(world.turn.phase, 'offer', 'turn starts at offer');
-ok(!!CARD_MAP[world.turn.cardId], 'card offered: ' + world.turn.cardId);
+eq(world.turn.phase, 'active', 'turn starts with first-country drawing');
+ok(world.isFirstDraw(), 'first draw action is active');
+eq(world.turn.cardId, null, 'no card is offered before the first territory');
+near(world.turn.budgetMax, BALANCE.drawPower.expandMedium, 1e-6, 'first draw budget = Medium Expand');
+near(world.turn.budget, world.turn.budgetMax, 1e-6, 'first draw budget filled');
+eq(world.turnNumber, 1, 'turn number 1 during first draw');
+ok(!world.finishTurn(), 'cannot finish first draw without territory');
+eq(world.turn.phase, 'active', 'still drawing after empty finish attempt');
+ok(!!CARD_MAP['expand_medium'], 'medium expand card exists');
 ok(world.nations[first.id].originId in world.origins, 'origin created');
 ok(!!world.origins[first.nations ? 0 : first.originId], 'origin object present');
+{
+  // рисуем первую территорию и нажимаем «Готово» — только после этого приходит карта
+  const lands = landCells(world);
+  const c = world.cellCenter(lands[0]);
+  world.startStroke(c.x, c.y, 6, {});
+  world.endStroke();
+  ok(world.nations[first.id].area > 0, 'first territory drawn: ' + world.nations[first.id].area);
+  ok(world.turn.budget < world.turn.budgetMax, 'first draw spends budget');
+  ok(world.finishTurn(), 'finish first draw with territory');
+  eq(world.turn.phase, 'offer', 'deck starts after first draw');
+  ok(!!CARD_MAP[world.turn.cardId], 'card offered after first draw: ' + world.turn.cardId);
+  eq(world.turnNumber, 1, 'first card is turn 1');
+  ok(world.nations[first.id].area > 0, 'first card is given to a nation with territory');
+}
 
 // ============================================================ 2. traits / leaders
 section('traits / leader');
@@ -90,7 +111,7 @@ section('expand / draw power / cost');
   near(world.turn.budgetMax, base * BALANCE.traits.the_great.dp, 1e-6, 'budget = base * trait dp');
   near(world.turn.budget, world.turn.budgetMax, 1e-6, 'budget filled');
 
-  const lands = landCells(world);
+  const lands = landCells(world, i => world.owner[i] === 0);
   ok(lands.length > 1000, 'land cells found: ' + lands.length);
   const c = world.cellCenter(lands[0]);
   const beforeBudget = world.turn.budget;
@@ -527,6 +548,12 @@ section('epochs / card weights / offers');
   for (const k of Object.keys(s2.cards)) s2.cards[k] = 0;
   const w2 = new World(earth, s2, 9);
   w2.initFirstNation({ name: 'Z', color: '#00ff00' });
+  {
+    const c2 = w2.cellCenter(landCells(w2)[0]);
+    w2.startStroke(c2.x, c2.y, 6, {});
+    w2.endStroke();
+    w2.finishTurn();
+  }
   ok(!!w2.turn.cardId && !!w2.cardDef(), 'offer works with all zero weights: ' + w2.turn.cardId);
   // возрастные карты (age)
   world.finishTurn();
@@ -545,15 +572,46 @@ section('turn cycle helpers');
 {
   world.finishTurn();
   const tn = world.turnNumber;
-  world.turn.phase = 'offer'; world.turn.cardId = 'expand_small';
+  world.turn.phase = 'offer'; world.turn.cardId = 'expand_small'; world._prePlay = null;
   world.playCard();
   const card1 = world.turn.cardId;
-  world.refresh();
-  eq(world.turn.phase, 'offer', 'refresh returns to offer');
-  eq(world.freeDraw, false, 'refresh clears free draw');
-  world.turn.phase = 'offer'; world.turn.cardId = 'expand_small'; world.playCard();
+  eq(world.refresh(), null, 'refresh is unavailable after the card is played');
+  eq(world.turn.phase, 'active', 'refresh does not reset an active card');
+  eq(world.turn.cardId, card1, 'active card stays the same after rejected refresh');
   world.cancelAction();
   eq(world.turn.phase, 'offer', 'cancelAction returns to offer');
+  eq(world.turn.cardId, card1, 'cancelAction returns the same card');
+  // откат рисования: площади и запас возвращаются к состоянию до розыгрыша
+  world.turn.phase = 'offer'; world.turn.cardId = 'expand_small'; world._prePlay = null;
+  world.turn.budget = 0; world.turn.budgetMax = 0; world.turn.action = null;
+  world.playCard();
+  {
+    const nid = world.selectedNationId;
+    const area0 = world.nations[nid].area;
+    const offerBudget = 0;
+    const activeBudget = world.turn.budget;
+    ok(activeBudget > 0, 'play expand fills draw budget: ' + activeBudget);
+    const land = landCells(world, i => world.owner[i] === 0)[0];
+    const lp = world.cellCenter(land);
+    world.startStroke(lp.x, lp.y, 8, {});
+    world.endStroke();
+    ok(world.nations[nid].area > area0 && world.turn.budget < activeBudget, 'played expand changes area and budget');
+    world.cancelAction();
+    eq(world.nations[nid].area, area0, 'cancel restores nation area');
+    eq(world.turn.budget, offerBudget, 'cancel restores offer draw budget');
+    eq(world.turn.phase, 'offer', 'cancel returns to offer phase');
+    eq(world.turn.cardId, 'expand_small', 'cancel returns the same card');
+    eq(world.owner[land], 0, 'cancel restores owner grid');
+  }
+  // «Другая карта» до розыгрыша: refresh в фазе offer выдаёт новую карту
+  {
+    const before = world.turn.cardId;
+    let after = world.refresh();
+    let tries = 0;
+    while (after === before && tries++ < 5) after = world.refresh();
+    eq(world.turn.phase, 'offer', 'refresh keeps offer phase');
+    ok(!!world.cardDef(after), 'refresh offers a valid card: ' + after);
+  }
   eq(world.finishTurn(), false, 'finishTurn does not work during offer (card must be played or refreshed)');
   eq(world.turnNumber, tn, 'turn number unchanged on rejected finishTurn');
   world.turn.phase = 'offer'; world.turn.cardId = 'expand_small'; world.playCard();
@@ -644,6 +702,13 @@ section('custom map polygons / contours');
   const cw = new World(mapData, DEFAULT_SETTINGS(), 5);
   ok(cw.width === W && cw.height === H && cw.gridW === W, 'custom world loads');
   cw.initFirstNation({ name: 'Islandia', color: '#22aa55' });
+  ok(cw.isFirstDraw(), 'custom world starts with first draw');
+  {
+    const cc = cw.cellCenter(landCells(cw)[0]);
+    cw.startStroke(cc.x, cc.y, 6, {});
+    cw.endStroke();
+    ok(cw.finishTurn(), 'custom world finishes first draw');
+  }
   ok(!!cw.turn.cardId, 'custom world offers card');
 
   // полигоны официальных карт
@@ -719,6 +784,7 @@ section('v2: culture regions / organic chunks / fort radius');
   // --- органика: Disaster и Collapse
   const w = new World(JSON.parse(JSON.stringify(earth)), DEFAULT_SETTINGS(), 101);
   w.initFirstNation({ name: 'Victim', color: '#44aa66', cultureId: 'latin' });
+  w.drawOffer(); // сохраняем прежнюю последовательность ГПСЧ для теста кусков
   const vid = w.selectedNationId;
   // прямоугольник территории в Европе
   const gx0 = Math.floor((2.0 + 180) / 0.72), gy0 = Math.floor((90 - 47.0) / 0.72);
