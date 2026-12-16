@@ -1,0 +1,19 @@
+# Локальные ключи Vercel и секреты
+.vercel
+.env*
+
+# Сборка (создаётся `npm run build` и на Vercel)
+dist/
+
+# Тяжёлые исходники рельефа и производные геоданные (нужны только для пересборки карт)
+maps/raw/
+maps/derived/
+maps/SOURCES.md
+
+# Python-кэш инструментов подготовки карт
+tools/__pycache__/
+*.pyc
+
+# ОС и редакторы
+Thumbs.db
+.DS_Store

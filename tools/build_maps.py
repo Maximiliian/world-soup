@@ -1,0 +1,1046 @@
+#!/usr/bin/env python3
+"""T2/T3 (v2): convert open map sources into the unified game map layer format.
+
+Outputs maps/processed/<id>.json with:
+  * vector land contours (projected world coordinates, closed rings, evenodd holes)
+  * logical grid: biome per cell (digit string, 0 = water)
+  * visual terrain layer: maps/processed/<id>.terrain.png (2x world resolution)
+  * rivers / lakes vectors (Natural Earth 1:10m, equirect maps)
+  * metadata: bbox, grid size, region labels (lon/lat + projected x/y)
+
+Needs numpy + Pillow + tifffile + zarr + imagecodecs (offline only, see tools/terrain.py).
+Run:  python tools/build_maps.py [map_id ...]
+Raw inputs (maps/raw/): ne_50m_land.geojson, ETOPO_2022_v1_60s_N90W180_surface.tif,
+Beck_KG_V1_present_0p0083.tif, ne_10m_rivers_lake_centerlines.geojson, ne_10m_lakes.geojson
+(see maps/SOURCES.md). If ETOPO is missing, equirect maps fall back to a procedural biome look.
+"""
+from __future__ import annotations
+
+import array
+import json
+import math
+import struct
+import sys
+import time
+import zlib
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import terrain as tr  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+RAW = ROOT / "maps" / "raw"
+DERIVED = ROOT / "maps" / "derived"
+OUT = ROOT / "maps" / "processed"
+
+KG_PATH = RAW / "Beck_KG_V1_present_0p0083.tif"
+RIVERS_PATH = RAW / "ne_10m_rivers_lake_centerlines.geojson"
+LAKES_PATH = RAW / "ne_10m_lakes.geojson"
+MAX_RIVER_RANK = 7  # scalerank Natural Earth: 1 — самые крупные, 10 — ручьи (для 1000px карты не нужны)
+
+# Biome ids: 0 water, 1 plains, 2 forest, 3 desert, 4 mountains, 5 tundra/ice,
+# 6 jungle, 7 savanna, 8 taiga
+BIOME_NAMES = {
+    0: "water", 1: "plains", 2: "forest", 3: "desert", 4: "mountains",
+    5: "tundra", 6: "jungle", 7: "savanna", 8: "taiga",
+}
+
+MAP_SPECS = [
+    {"id": "earth", "title": "Earth", "source": "ne", "bbox": [-180, -90, 180, 90], "width": 1000, "seed": 11},
+    {"id": "flooded_earth", "title": "Flooded Earth +70m", "source": "etopo", "bbox": [-180, -90, 180, 90], "width": 1000, "seed": 23},
+    {"id": "afro_eurasia", "title": "Afro-Eurasia", "source": "ne", "bbox": [-25, -40, 150, 75], "width": 1000, "seed": 37},
+    {"id": "east_asia", "title": "East Asia", "source": "ne", "bbox": [95, 5, 150, 55], "width": 1000, "seed": 41},
+    {"id": "north_sea", "title": "North Sea", "source": "ne", "bbox": [-5, 49, 12, 62], "width": 1000, "seed": 53},
+    {"id": "pangea", "title": "Pangea", "source": "pangea", "width": 1000, "seed": 67},
+    {"id": "west_africa", "title": "West Africa", "source": "ne", "bbox": [-20, 0, 20, 30], "width": 1000, "seed": 71},
+    {"id": "north_america", "title": "North America", "source": "ne", "bbox": [-170, 5, -50, 75], "width": 1000, "seed": 83},
+]
+
+REGION_LABELS = {
+    "earth": [
+        ("North America", -100, 48), ("South America", -58, -12), ("Europe", 18, 50),
+        ("Africa", 20, 5), ("Asia", 95, 48), ("Australia", 134, -25), ("Antarctica", 0, -80),
+    ],
+    "flooded_earth": [
+        ("North America", -100, 48), ("South America", -58, -12), ("Europe", 18, 50),
+        ("Africa", 20, 5), ("Asia", 95, 48), ("Australia", 134, -25),
+    ],
+    "afro_eurasia": [
+        ("Europe", 15, 50), ("North Africa", 10, 28), ("West Africa", -5, 12),
+        ("Central Africa", 20, 0), ("East Africa", 38, 5), ("Southern Africa", 25, -25),
+        ("Middle East", 45, 28), ("Central Asia", 65, 42), ("South Asia", 78, 22),
+        ("East Asia", 110, 33), ("South-East Asia", 105, 14), ("Siberia", 100, 62),
+    ],
+    "east_asia": [
+        ("China", 105, 34), ("Japan", 138, 37), ("Korea", 127, 38),
+        ("Mongolia", 103, 46), ("Tibet", 88, 32), ("Vietnam", 106, 16),
+    ],
+    "north_sea": [
+        ("United Kingdom", -2, 54), ("Norway", 7, 61), ("Denmark", 9, 56),
+        ("Netherlands", 5, 52.3), ("Germany", 10, 51), ("France", 2, 49.5),
+    ],
+    "west_africa": [
+        ("Senegal", -14, 14), ("Mali", -4, 17), ("Nigeria", 8, 9),
+        ("Ghana", -1, 7), ("Niger", 9, 17), ("Guinea Coast", -5, 5),
+    ],
+    "north_america": [
+        ("Canada", -100, 58), ("United States", -98, 38), ("Mexico", -102, 23),
+        ("Alaska", -150, 64), ("Greenland", -42, 72), ("Central America", -88, 14),
+    ],
+    "pangea": [("Panthalassa", 500, 60), ("Tethys", 610, 470)],
+}
+
+
+def hash01(x, y, seed):
+    n = (x * 374761393 + y * 668265263 + seed * 1442695041) & 0xFFFFFFFF
+    n = (n ^ (n >> 13)) * 1274126177 & 0xFFFFFFFF
+    n = n ^ (n >> 16)
+    return (n & 0xFFFFFF) / float(0xFFFFFF)
+
+
+# ---------------------------------------------------------------- geometry
+
+def clip_ring_bbox(ring, bbox):
+    """Sutherland-Hodgman clipping of a closed/open ring to a lon/lat bbox."""
+    lon_min, lat_min, lon_max, lat_max = bbox
+
+    def clip(points, inside, intersect):
+        out = []
+        if not points:
+            return out
+        prev = points[-1]
+        prev_in = inside(prev)
+        for cur in points:
+            cur_in = inside(cur)
+            if cur_in:
+                if not prev_in:
+                    out.append(intersect(prev, cur))
+                out.append(cur)
+            elif prev_in:
+                out.append(intersect(prev, cur))
+            prev, prev_in = cur, cur_in
+        return out
+
+    def ix(lon):
+        return lambda p, q: (lon, p[1] + (q[1] - p[1]) * (lon - p[0]) / ((q[0] - p[0]) or 1e-12))
+
+    def iy(lat):
+        return lambda p, q: (p[0] + (q[0] - p[0]) * (lat - p[1]) / ((q[1] - p[1]) or 1e-12), lat)
+
+    pts = list(ring)
+    pts = clip(pts, lambda p: p[0] >= lon_min, ix(lon_min))
+    pts = clip(pts, lambda p: p[0] <= lon_max, ix(lon_max))
+    pts = clip(pts, lambda p: p[1] >= lat_min, iy(lat_min))
+    pts = clip(pts, lambda p: p[1] <= lat_max, iy(lat_max))
+    return pts
+
+
+def ring_area(pts):
+    s = 0.0
+    n = len(pts)
+    for i in range(n):
+        x1, y1 = pts[i]
+        x2, y2 = pts[(i + 1) % n]
+        s += x1 * y2 - x2 * y1
+    return abs(s) * 0.5
+
+
+def rdp_open(points, eps):
+    n = len(points)
+    if n < 3:
+        return points[:]
+    keep = [False] * n
+    keep[0] = keep[-1] = True
+    stack = [(0, n - 1)]
+    while stack:
+        i, j = stack.pop()
+        if j <= i + 1:
+            continue
+        ax, ay = points[i]
+        bx, by = points[j]
+        dx, dy = bx - ax, by - ay
+        den = dx * dx + dy * dy
+        max_d = -1.0
+        max_k = -1
+        for k in range(i + 1, j):
+            px, py = points[k]
+            if den == 0.0:
+                dd = math.hypot(px - ax, py - ay)
+            else:
+                dd = abs(dy * px - dx * py + bx * ay - by * ax) / math.sqrt(den)
+            if dd > max_d:
+                max_d, max_k = dd, k
+        if max_d > eps:
+            keep[max_k] = True
+            stack.append((i, max_k))
+            stack.append((max_k, j))
+    return [points[i] for i in range(n) if keep[i]]
+
+
+def simplify_ring(points, eps):
+    n = len(points)
+    if n < 8 or eps <= 0:
+        return points
+    ia = 0
+    ib = max(range(n), key=lambda i: (points[i][0] - points[ia][0]) ** 2 + (points[i][1] - points[ia][1]) ** 2)
+    ia = max(range(n), key=lambda i: (points[i][0] - points[ib][0]) ** 2 + (points[i][1] - points[ib][1]) ** 2)
+    if ia == ib:
+        return points
+    c1 = [points[(ia + k) % n] for k in range((ib - ia) % n + 1)]
+    c2 = [points[(ib + k) % n] for k in range((ia - ib) % n + 1)]
+    s1 = rdp_open(c1, eps)
+    s2 = rdp_open(c2, eps)
+    return s1[:-1] + s2[:-1]
+
+
+def point_in_ring(pt, ring):
+    x, y = pt
+    inside = False
+    n = len(ring)
+    j = n - 1
+    for i in range(n):
+        xi, yi = ring[i]
+        xj, yj = ring[j]
+        if (yi > y) != (yj > y):
+            if x < (xj - xi) * (y - yi) / (yj - yi) + xi:
+                inside = not inside
+        j = i
+    return inside
+
+
+# ---------------------------------------------------------------- biomes
+
+MOUNTAIN_BOXES = [
+    (-80, -64, -56, 12), (-128, -104, 25, 63), (68, 102, 25, 41), (4, 17, 43, 49),
+    (-12, 12, 27, 37), (54, 67, 50, 69), (32, 43, 4, 16), (41, 56, 24, 39),
+]
+
+SEA_NAMES = {"north_sea"}
+
+
+def biome_for(lon, lat, seed):
+    a = abs(lat)
+    r = hash01(int((lon + 180) * 4), int((lat + 90) * 4), seed)
+    if a > 71:
+        b = 5
+    elif a > 60:
+        b = 8 if r < 0.45 else 5
+    elif a > 48:
+        b = 2 if r < 0.65 else 1
+    elif a > 34:
+        b = 1 if r < 0.55 else (2 if r < 0.82 else 4)
+    elif a > 18:
+        b = 3 if r < 0.55 else 7
+    else:
+        b = 6 if r < 0.45 else 7
+    for lon0, lon1, lat0, lat1 in MOUNTAIN_BOXES:
+        if lon0 <= lon <= lon1 and lat0 <= lat <= lat1:
+            rr = hash01(int(lon * 2), int(lat * 2), seed + 7)
+            if rr < 0.55:
+                b = 4
+            elif rr < 0.75:
+                b = 1
+            break
+    return b
+
+
+def biome_pangea(nx, ny, seed):
+    """Pangea: dry belt in the middle, jungles near the equator, temperate poles."""
+    d = abs(ny - 0.52)
+    r = hash01(int(nx * 120), int(ny * 120), seed)
+    if d < 0.10:
+        return 3 if r < 0.6 else 7
+    if d < 0.22:
+        return 6 if r < 0.5 else 7
+    if d < 0.34:
+        return 2 if r < 0.6 else 1
+    if d < 0.42:
+        return 8 if r < 0.6 else 5
+    return 5
+
+
+# ---------------------------------------------------------------- ETOPO TIFF
+
+class EtopoTiff:
+    """Minimal decoder for the tiled float32 deflate ETOPO 2022 GeoTIFF."""
+
+    def __init__(self, path):
+        self.data = Path(path).read_bytes()
+        d = self.data
+        bo = "<" if d[:2] == b"II" else ">"
+        self.bo = bo
+        ifd = struct.unpack(bo + "I", d[4:8])[0]
+        n = struct.unpack(bo + "H", d[ifd:ifd + 2])[0]
+        typesz = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8}
+        tags = {}
+        for i in range(n):
+            e = d[ifd + 2 + i * 12: ifd + 2 + (i + 1) * 12]
+            tag, typ, cnt = struct.unpack(bo + "HHI", e[:8])
+            if tag not in (256, 257, 322, 323, 324, 325):
+                continue
+            total = typesz.get(typ, 1) * cnt
+            raw = e[8:8 + total] if total <= 4 else d[struct.unpack(bo + "I", e[8:12])[0]:struct.unpack(bo + "I", e[8:12])[0] + total]
+            if typ == 3:
+                vals = list(struct.unpack(bo + "H" * cnt, raw))
+            elif typ == 4:
+                vals = list(struct.unpack(bo + "I" * cnt, raw))
+            else:
+                vals = [int.from_bytes(raw[:typesz.get(typ, 1)], "big")]
+            tags[tag] = vals
+        self.width = tags[256][0]
+        self.height = tags[257][0]
+        self.tw = tags[322][0]
+        self.th = tags[323][0]
+        self.offsets = tags[324]
+        self.counts = tags[325]
+        self.tiles_x = (self.width + self.tw - 1) // self.tw
+        self.tiles_y = (self.height + self.th - 1) // self.th
+        self.cache = {}
+        self.order = []
+
+    def tile(self, tx, ty):
+        key = ty * self.tiles_x + tx
+        if key in self.cache:
+            return self.cache[key]
+        off = self.offsets[key]
+        cnt = self.counts[key]
+        raw = zlib.decompress(self.data[off:off + cnt])
+        arr = array.array("f")
+        arr.frombytes(raw)
+        if (self.bo == "<") != (sys.byteorder == "little"):
+            arr.byteswap()
+        if len(self.cache) >= 12:
+            old = self.order.pop(0)
+            self.cache.pop(old, None)
+        self.cache[key] = arr
+        self.order.append(key)
+        return arr
+
+    def sample_px(self, col, row):
+        tx, ty = col // self.tw, row // self.th
+        arr = self.tile(tx, ty)
+        lx, ly = col - tx * self.tw, row - ty * self.th
+        return arr[ly * self.tw + lx]
+
+    def sample_lonlat(self, lon, lat, n=3):
+        """Mean elevation over an n x n stencil around lon/lat (cell centre)."""
+        total = 0.0
+        valid = 0
+        for sy in range(n):
+            for sx in range(n):
+                fx = (sx + 0.5) / n
+                fy = (sy + 0.5) / n
+                lon_s = lon + (fx - 0.5) / 60.0 * n * 0.45
+                lat_s = lat + (fy - 0.5) / 60.0 * n * 0.45
+                col = int((lon_s + 180.0) * 60.0)
+                row = int((90.0 - lat_s) * 60.0)
+                col = 0 if col < 0 else (self.width - 1 if col >= self.width else col)
+                row = 0 if row < 0 else (self.height - 1 if row >= self.height else row)
+                v = self.sample_px(col, row)
+                if v > -90000:
+                    total += v
+                    valid += 1
+        return total / valid if valid else -99999.0
+
+
+# ---------------------------------------------------------------- build helpers
+
+def project_factory(spec, height):
+    lon_min, lat_min, lon_max, lat_max = spec["bbox"]
+    w = float(spec["width"])
+
+    def proj(lon, lat):
+        x = (lon - lon_min) / (lon_max - lon_min) * w
+        y = (lat_max - lat) / (lat_max - lat_min) * height
+        return x, y
+
+    return proj
+
+
+def lonlat_cell(spec, height, gx, gy, grid_w, grid_h):
+    lon_min, lat_min, lon_max, lat_max = spec["bbox"]
+    lon = lon_min + (gx + 0.5) / grid_w * (lon_max - lon_min)
+    lat = lat_max - (gy + 0.5) / grid_h * (lat_max - lat_min)
+    return lon, lat
+
+
+def rasterize_polygons(polygons, width, height, grid_w, grid_h):
+    """Even-odd scanline fill. polygons: list of [outer, hole...] in world coords.
+    Returns a bytearray grid (1 = land) of grid_w x grid_h."""
+    from collections import defaultdict
+    rows = defaultdict(list)
+    sx = grid_w / float(width)
+    sy = grid_h / float(height)
+    for rings in polygons:
+        for ring in rings:
+            n = len(ring)
+            if n < 3:
+                continue
+            for i in range(n):
+                x1, y1 = ring[i]
+                x2, y2 = ring[(i + 1) % n]
+                gx1, gy1 = x1 * sx, y1 * sy
+                gx2, gy2 = x2 * sx, y2 * sy
+                if gy1 == gy2:
+                    continue
+                lo, hi = (gy1, gy2) if gy1 < gy2 else (gy2, gy1)
+                r0 = max(0, int(math.ceil(lo - 0.5)))
+                r1 = min(grid_h - 1, int(math.ceil(hi - 0.5)) - 1)
+                inv = (gx2 - gx1) / (gy2 - gy1)
+                for r in range(r0, r1 + 1):
+                    cy = r + 0.5
+                    if cy < lo or cy >= hi:
+                        continue
+                    rows[r].append(gx1 + (cy - gy1) * inv)
+    land = bytearray(grid_w * grid_h)
+    for r, xs in rows.items():
+        xs.sort()
+        base = r * grid_w
+        for k in range(0, len(xs) - 1, 2):
+            a = max(0, int(math.ceil(xs[k] - 0.5)))
+            b = min(grid_w - 1, int(math.floor(xs[k + 1] - 0.5)))
+            for gx in range(a, b + 1):
+                land[base + gx] ^= 1
+    return land
+
+
+# ---------------------------------------------------------------- water vectors (T5)
+
+def clip_segment_bbox(p, q, bbox):
+    """Liang-Barsky: отрезок p-q по bbox lon/lat. Возвращает (a, b) или None."""
+    lon_min, lat_min, lon_max, lat_max = bbox
+    x0, y0 = p
+    x1, y1 = q
+    dx, dy = x1 - x0, y1 - y0
+    t0, t1 = 0.0, 1.0
+    for pp, qq in ((-dx, x0 - lon_min), (dx, lon_max - x0), (-dy, y0 - lat_min), (dy, lat_max - y0)):
+        if pp == 0.0:
+            if qq < 0.0:
+                return None
+        else:
+            r = qq / pp
+            if pp < 0.0:
+                if r > t1:
+                    return None
+                if r > t0:
+                    t0 = r
+            else:
+                if r < t0:
+                    return None
+                if r < t1:
+                    t1 = r
+    return (x0 + t0 * dx, y0 + t0 * dy), (x0 + t1 * dx, y0 + t1 * dy)
+
+
+def clip_polyline_bbox(pts, bbox):
+    parts, cur = [], []
+    for i in range(len(pts) - 1):
+        seg = clip_segment_bbox(pts[i], pts[i + 1], bbox)
+        if seg is None:
+            if len(cur) >= 2:
+                parts.append(cur)
+            cur = []
+            continue
+        a, b = seg
+        if cur and abs(cur[-1][0] - a[0]) < 1e-9 and abs(cur[-1][1] - a[1]) < 1e-9:
+            cur.append(b)
+        else:
+            if len(cur) >= 2:
+                parts.append(cur)
+            cur = [a, b]
+    if len(cur) >= 2:
+        parts.append(cur)
+    return parts
+
+
+def build_water_vectors(spec, proj, rivers_feats, lakes_feats):
+    """Реки (осевые линии) и озёра Natural Earth 1:10m в мировых координатах карты."""
+    bbox = spec["bbox"]
+    rivers = []
+    for f in (rivers_feats or []):
+        geom = f.get("geometry")
+        if not geom:
+            continue
+        pr = f.get("properties") or {}
+        rank = pr.get("scalerank")
+        rank = 9 if rank is None else int(rank)
+        if rank > MAX_RIVER_RANK:
+            continue
+        cla = pr.get("featurecla") or ""
+        gt = geom.get("type")
+        if gt == "LineString":
+            lines = [geom["coordinates"]]
+        elif gt == "MultiLineString":
+            lines = geom["coordinates"]
+        else:
+            continue
+        for line in lines:
+            for part in clip_polyline_bbox(line, bbox):
+                pts = [proj(lon, lat) for lon, lat in part]
+                pts = rdp_open(pts, 0.4)
+                flat = []
+                for x, y in pts:
+                    rx, ry = round(x, 1), round(y, 1)
+                    if flat and abs(flat[-2] - rx) < 0.05 and abs(flat[-1] - ry) < 0.05:
+                        continue
+                    flat.extend([rx, ry])
+                if len(flat) >= 4:
+                    rivers.append({"r": rank, "l": 1 if "Centerline" in cla else 0, "p": flat})
+    lakes = []
+    for f in (lakes_feats or []):
+        geom = f.get("geometry")
+        if not geom:
+            continue
+        gt = geom.get("type")
+        if gt == "Polygon":
+            polys = [geom["coordinates"]]
+        elif gt == "MultiPolygon":
+            polys = geom["coordinates"]
+        else:
+            continue
+        for poly in polys:
+            rings_out = []
+            for ri, ring in enumerate(poly):
+                c = clip_ring_bbox(ring, bbox)
+                if len(c) < 3:
+                    continue
+                pts = [proj(lon, lat) for lon, lat in c]
+                pts = simplify_ring(pts, 0.4)
+                flat = []
+                for x, y in pts:
+                    flat.extend([round(x, 1), round(y, 1)])
+                if len(flat) < 6:
+                    continue
+                ar = ring_area([(flat[i], flat[i + 1]) for i in range(0, len(flat), 2)])
+                if ri == 0 and ar < 1.0:
+                    continue
+                if ri > 0 and ar < 0.4:
+                    continue
+                rings_out.append(flat)
+            if rings_out:
+                lakes.append(rings_out)
+    return rivers, lakes
+
+
+# ---------------------------------------------------------------- terrain (T1/T3/T4)
+
+def terrain_dims(width, height):
+    return int(round(width * 2)), int(round(height * 2))
+
+
+def raster_land_hi(polygons, width, height, RW, RH):
+    buf = rasterize_polygons(polygons, width, height, RW, RH)
+    return np.frombuffer(bytes(buf), dtype=np.uint8).reshape(RH, RW).astype(bool)
+
+
+def _finalize_grid(biome_grid, cell_land, polygons, width, height, gw, gh):
+    forced = tr.ensure_polygon_cells(cell_land, polygons, width, height, gw, gh)
+    if forced:
+        for gy, gx in zip(*np.nonzero(cell_land)):
+            idx = gy * gw + gx
+            if biome_grid[idx] == 0:
+                biome_grid[idx] = 1
+    return forced
+
+
+def equirect_terrain(spec, width, height, polygons, kg, elev, rivers_feats=None, lakes_feats=None):
+    """PNG-подложка рельефа + логическая сетка + векторы рек/озёр для карт с bbox (equirect)."""
+    lon_min, lat_min, lon_max, lat_max = spec["bbox"]
+    RW, RH = terrain_dims(width, height)
+    lon_line = lon_min + (np.arange(RW) + 0.5) / RW * (lon_max - lon_min)
+    lat_line = lat_max - (np.arange(RH) + 0.5) / RH * (lat_max - lat_min)
+    lat2 = np.broadcast_to(lat_line[:, None], (RH, RW)).astype(np.float32)
+    lat_abs = np.abs(lat2)
+    kg_arr = kg.sample(np.broadcast_to(lon_line[None, :], (RH, RW)), lat2)
+    biome_px = tr.fill_water_biome(tr.kg_biome(kg_arr), lat_abs)
+    biome_px = tr.biome_override_mountains(biome_px, elev, kg_arr)
+    dx_m = (lon_max - lon_min) / RW * 111320.0 * np.maximum(0.05, np.cos(np.radians(lat2)))
+    dy_m = (lat_max - lat_min) / RH * 111320.0
+    EXAG = 0.5  # вертикальное усиление для выразительной отмывки
+    rgb = tr.render_rgb(elev, biome_px, kg_arr, lat_abs,
+                        (dx_m * EXAG).astype(np.float32), np.float32(dy_m * EXAG), spec["seed"])
+    land_hi = raster_land_hi(polygons, width, height, RW, RH)
+    # океан (вне векторного контура) заливаем цветом моря — подложка режется по контуру,
+    # и на сглаженном крае берега не будет ореола чужого цвета
+    rgb[~land_hi] = tr.OCEAN_RGB
+    terrain_name = f"{spec['id']}.terrain.png"
+    tr.save_png(rgb, OUT / terrain_name)
+
+    gw = min(512, max(64, round(width / 2)))
+    gh = max(64, round(height / 2))
+    biome_grid, cell_land, _ = tr.logical_grid(land_hi, biome_px, elev, gh, gw)
+    forced = _finalize_grid(biome_grid, cell_land, polygons, width, height, gw, gh)
+    proj = project_factory(spec, height)
+    rivers, lakes = build_water_vectors(spec, proj, rivers_feats, lakes_feats)
+    extra = {
+        "terrain": {"src": terrain_name, "w": RW, "h": RH},
+        "rivers": rivers, "lakes": lakes,
+    }
+    print(f"  terrain {RW}x{RH}, rivers {len(rivers)}, lakes {len(lakes)}, forced cells {forced}", flush=True)
+    return biome_grid, gw, gh, extra
+
+
+def pangea_terrain(spec, width, height, polygons):
+    """Процедурный рельеф и биомы Пангеи (нет ETOPO/KG для 250 млн лет назад)."""
+    RW, RH = terrain_dims(width, height)
+    land_hi = raster_land_hi(polygons, width, height, RW, RH)
+    elev, _inland = tr.procedural_pangea(land_hi, spec["seed"])
+    ny = ((np.arange(RH) + 0.5) / RH).astype(np.float32)[:, None]
+    d = np.abs(ny - 0.52) * np.ones((1, RW), dtype=np.float32)
+    r = 0.78 * tr.value_noise((RH, RW), max(24, RW // 40), spec["seed"]) + \
+        0.22 * tr.value_noise((RH, RW), max(8, RW // 160), spec["seed"] + 2)
+    biome_px = np.where(d < 0.10, np.where(r < 0.6, 3, 7),
+               np.where(d < 0.22, np.where(r < 0.5, 6, 7),
+               np.where(d < 0.34, np.where(r < 0.6, 2, 1),
+               np.where(d < 0.42, np.where(r < 0.6, 8, 5), 5)))).astype(np.uint8)
+    kg_fake = np.ones((RH, RW), dtype=np.uint8)
+    biome_px = tr.biome_override_mountains(biome_px, elev, kg_fake, thresh=1400.0)
+    lat_abs = (d * 170.0).astype(np.float32)
+    rgb = tr.render_rgb(elev, biome_px, kg_fake, lat_abs, np.float32(5000.0), np.float32(5000.0), spec["seed"])
+    rgb[~land_hi] = tr.OCEAN_RGB
+    terrain_name = f"{spec['id']}.terrain.png"
+    tr.save_png(rgb, OUT / terrain_name)
+    grid_w = 500
+    grid_h = round(grid_w * height / width)
+    biome_grid, cell_land, _ = tr.logical_grid(land_hi, biome_px, elev, grid_h, grid_w)
+    forced = _finalize_grid(biome_grid, cell_land, polygons, width, height, grid_w, grid_h)
+    print(f"  pangea terrain {RW}x{RH}, forced cells {forced}", flush=True)
+    extra = {"terrain": {"src": terrain_name, "w": RW, "h": RH}, "rivers": [], "lakes": []}
+    return biome_grid, grid_w, grid_h, extra
+
+
+def build_ne_map(spec, ne_features, feature_bboxes, etopo=None, kg=None, rivers_feats=None, lakes_feats=None):
+    lon_min, lat_min, lon_max, lat_max = spec["bbox"]
+    aspect = (lon_max - lon_min) / (lat_max - lat_min)
+    width = float(spec["width"])
+    height = round(width / aspect, 2)
+    proj = project_factory(spec, height)
+
+    # clip polygons to bbox in lon/lat, then project
+    clipped = []
+    for feature, fb in zip(ne_features, feature_bboxes):
+        if fb[2] < lon_min or fb[0] > lon_max or fb[3] < lat_min or fb[1] > lat_max:
+            continue
+        geom = feature["geometry"]
+        polys = [geom["coordinates"]] if geom["type"] == "Polygon" else geom["coordinates"]
+        for poly in polys:
+            rings_out = []
+            for ri, ring in enumerate(poly):
+                c = clip_ring_bbox(ring, spec["bbox"])
+                if len(c) < 3:
+                    continue
+                if ri == 0 and ring_area(c) < 1e-4:
+                    continue
+                projected = [proj(lon, lat) for lon, lat in c]
+                projected = simplify_ring(projected, 0.45)
+                projected = [(round(x, 1), round(y, 1)) for x, y in projected]
+                if len(projected) >= 3:
+                    rings_out.append(projected)
+            if rings_out:
+                clipped.append(rings_out)
+
+    RW, RH = terrain_dims(width, height)
+    if etopo is not None and kg is not None:
+        lon_line = lon_min + (np.arange(RW) + 0.5) / RW * (lon_max - lon_min)
+        lat_line = lat_max - (np.arange(RH) + 0.5) / RH * (lat_max - lat_min)
+        t0 = time.time()
+        elev = etopo.sample_grid(lon_line, lat_line)
+        print(f"  etopo sampled ({time.time() - t0:.1f}s)", flush=True)
+        biomes, grid_w, grid_h, extra = equirect_terrain(spec, width, height, clipped, kg, elev, rivers_feats, lakes_feats)
+        return assemble_map(spec, width, height, grid_w, grid_h, biomes, clipped, proj, extra)
+
+    # fallback без ETOPO/KG: старая процедурная сетка биомов
+    grid_w = min(512, max(64, round(width / 2)))
+    grid_h = max(64, round(height / 2))
+    land = rasterize_polygons(clipped, width, height, grid_w, grid_h)
+    biomes = bytearray(grid_w * grid_h)
+    seed = spec["seed"]
+    for gy in range(grid_h):
+        lat = lat_max - (gy + 0.5) / grid_h * (lat_max - lat_min)
+        base = gy * grid_w
+        for gx in range(grid_w):
+            if land[base + gx]:
+                lon = lon_min + (gx + 0.5) / grid_w * (lon_max - lon_min)
+                biomes[base + gx] = biome_for(lon, lat, seed)
+    return assemble_map(spec, width, height, grid_w, grid_h, biomes, clipped, proj)
+
+
+def build_pangea_map(spec):
+    pg = json.loads((DERIVED / "pangea_land.geojson").read_text(encoding="utf-8"))
+    width = float(pg["pangea"]["width"])
+    height = float(pg["pangea"]["height"])
+    polygons = []
+    for feature in pg["features"]:
+        rings = [[(round(x, 1), round(y, 1)) for x, y in ring[:-1]] for ring in feature["geometry"]["coordinates"]]
+        if rings and len(rings[0]) >= 3:
+            polygons.append(rings)
+
+    biomes, grid_w, grid_h, extra = pangea_terrain(spec, width, height, polygons)
+    spec2 = dict(spec)
+    spec2["bbox"] = [0, 0, width, height]
+    return assemble_map(spec2, width, height, grid_w, grid_h, biomes, polygons, None, extra)
+
+
+def build_flooded_map(spec, etopo, kg, rivers_feats=None, lakes_feats=None):
+    """Flooded Earth +70m: downsample ETOPO 2022 (60") to a 1000x500 elevation field,
+    threshold at 70 m, extract smooth contour + logical biome grid."""
+    import numpy as np
+    lon_min, lat_min, lon_max, lat_max = spec["bbox"]
+    aspect = (lon_max - lon_min) / (lat_max - lat_min)
+    width = float(spec["width"])
+    height = round(width / aspect, 2)
+    proj = project_factory(spec, height)
+    hw, hh = int(width), int(round(height))
+    t0 = time.time()
+
+    et = etopo
+    W, H = et.W, et.H
+    SUB = 4  # sub-samples per world pixel side
+    SW, SH = hw * SUB, hh * SUB
+    # позиции суб-выборок в пикселях ETOPO (ближайший пиксель)
+    col_idx = np.minimum(W - 1, ((np.arange(SW) + 0.5) * (W / SW)).astype(np.int32))
+    rows_idx = np.minimum(H - 1, ((np.arange(SH) + 0.5) * (H / SH)).astype(np.int32))
+    samples = np.empty((SH, SW), dtype=np.float32)
+    for r0 in range(0, SH, 200):
+        r1 = min(SH, r0 + 200)
+        et.sample_nearest(rows_idx[r0:r1], col_idx, samples[r0:r1])
+        if (r0 // 200) % 2 == 0:
+            print(f"  etopo rows {r1}/{SH} ({time.time() - t0:.1f}s)", flush=True)
+
+    # NoData (-99999) и мусорные значения заменяем глубоким океаном, чтобы не портить сглаживание
+    samples = np.where((samples > -9500) & np.isfinite(samples), samples, np.float32(-12000.0))
+    # 4x4 sub-samples -> world pixel mean elevation; smooth with a small box blur
+    elev = samples.reshape(hh, SUB, hw, SUB).mean(axis=(1, 3))
+    pad = np.pad(elev, 1, mode="edge")
+    smooth = (pad[:-2, :-2] + pad[:-2, 1:-1] + pad[:-2, 2:] + pad[1:-1, :-2] + 2 * pad[1:-1, 1:-1] +
+              pad[1:-1, 2:] + pad[2:, :-2] + pad[2:, 1:-1] + pad[2:, 2:]) / 10.0
+    land_np = (smooth > 70.0)
+    land_np &= (smooth > -9000)
+    # поле высот для визуального слоя terrain (разрешение 2x мира = 2000x1000)
+    elev_t = samples.reshape(hh * 2, 2, hw * 2, 2).mean(axis=(1, 3)).astype(np.float32)
+    del samples
+    print(f"  elevation field ready ({time.time() - t0:.1f}s), land fraction {land_np.mean():.4f}", flush=True)
+
+    # marching squares iso 70 on the smoothed field (sub-pixel intersections).
+    # Поле окружается рамкой воды (ниже iso), чтобы контуры, упирающиеся в край карты
+    # (Антарктида, материки у границы региональных карт), замыкались по рамке, а не рвались.
+    iso = 70.0
+    f = np.full((hh + 2, hw + 2), -12000.0, dtype=np.float32)
+    f[1:-1, 1:-1] = smooth
+    hh1, hw1 = hh + 1, hw + 1
+    a = f[:-1, :-1]
+    b = f[:-1, 1:]
+    c = f[1:, 1:]
+    d = f[1:, :-1]
+    ha, hb, hc, hd = a >= iso, b >= iso, c >= iso, d >= iso
+    case = (ha.astype(np.int32) | (hb.astype(np.int32) << 1) | (hc.astype(np.int32) << 2) | (hd.astype(np.int32) << 3))
+    ys, xs = np.nonzero((case != 0) & (case != 15))
+    segs = []
+    for y, x in zip(ys.tolist(), xs.tolist()):
+        ca = int(case[y, x])
+        va, vb, vc, vd = float(f[y, x]), float(f[y, x + 1]), float(f[y + 1, x + 1]), float(f[y + 1, x])
+        T = R = B = L = None
+        if ((ca & 1) != 0) != ((ca & 2) != 0):
+            T = (x + 0.5 + (iso - va) / (vb - va), float(y))
+        if ((ca & 2) != 0) != ((ca & 4) != 0):
+            R = (float(x + 1), y + 0.5 + (iso - vb) / (vc - vb))
+        if ((ca & 8) != 0) != ((ca & 4) != 0):
+            B = (x + 0.5 + (iso - vd) / (vc - vd), float(y + 1))
+        if ((ca & 1) != 0) != ((ca & 8) != 0):
+            L = (float(x), y + 0.5 + (iso - va) / (vd - va))
+        pairs = ()
+        if ca == 1:
+            pairs = ((L, T),)
+        elif ca == 2:
+            pairs = ((T, R),)
+        elif ca == 3:
+            pairs = ((L, R),)
+        elif ca == 4:
+            pairs = ((R, B),)
+        elif ca == 5:
+            pairs = ((T, R), (L, B)) if (va + vb + vc + vd) * 0.25 >= iso else ((L, T), (R, B))
+        elif ca == 6:
+            pairs = ((T, B),)
+        elif ca == 7:
+            pairs = ((L, B),)
+        elif ca == 8:
+            pairs = ((B, L),)
+        elif ca == 9:
+            pairs = ((T, B),)
+        elif ca == 10:
+            pairs = ((L, T), (R, B)) if (va + vb + vc + vd) * 0.25 >= iso else ((T, R), (L, B))
+        elif ca == 11:
+            pairs = ((R, B),)
+        elif ca == 12:
+            pairs = ((L, R),)
+        elif ca == 13:
+            pairs = ((T, R),)
+        else:
+            pairs = ((T, L),)
+        for p, q in pairs:
+            if p is not None and q is not None:
+                segs.append((p, q))
+
+    loops = stitch_loops(segs)
+    sx, sy = width / hw, height / hh
+    polygons = []
+    frame = (0.0, 0.0, float(width), float(height))
+    for pts in loops:
+        # индексы поля с паддингом: узел p соответствует мировому (p - 0.5) * шаг
+        pts = [((x - 0.5) * sx, (y - 0.5) * sy) for x, y in pts]
+        if ring_area(pts) < 1.2:
+            continue
+        pts = simplify_ring(pts, 0.7)
+        for _ in range(2):  # Chaikin smoothing
+            new = []
+            n2 = len(pts)
+            for i in range(n2):
+                ax, ay = pts[i]
+                bx, by = pts[(i + 1) % n2]
+                new.append((0.75 * ax + 0.25 * bx, 0.75 * ay + 0.25 * by))
+                new.append((0.25 * ax + 0.75 * bx, 0.25 * ay + 0.75 * by))
+            pts = new
+        pts = clip_ring_bbox(pts, frame)
+        pts = [(round(x, 1), round(y, 1)) for x, y in pts]
+        if len(pts) >= 3 and ring_area(pts) >= 1.0:
+            polygons.append([pts])
+
+    print(f"  flooded contours done ({time.time() - t0:.1f}s): {len(polygons)} polygons", flush=True)
+    biomes, grid_w, grid_h, extra = equirect_terrain(spec, width, height, polygons, kg, elev_t, rivers_feats, lakes_feats)
+    return assemble_map(spec, width, height, grid_w, grid_h, biomes, polygons, proj, extra)
+
+
+def stitch_loops(segments):
+    from collections import defaultdict
+    def key(p):
+        return (round(p[0], 4), round(p[1], 4))
+    adj = defaultdict(list)
+    for i, (p, q) in enumerate(segments):
+        adj[key(p)].append((i, q))
+        adj[key(q)].append((i, p))
+    used = [False] * len(segments)
+    loops = []
+    for si in range(len(segments)):
+        if used[si]:
+            continue
+        p0, p1 = segments[si]
+        used[si] = True
+        sk = key(p0)
+        pts = [p0]
+        cur = p1
+        while True:
+            pts.append(cur)
+            if key(cur) == sk:
+                pts.pop()
+                break
+            nxt = None
+            for j, other in adj[key(cur)]:
+                if not used[j]:
+                    nxt = (j, other)
+                    break
+            if nxt is None:
+                break
+            j, other = nxt
+            used[j] = True
+            cur = other
+        if len(pts) >= 3:
+            loops.append(pts)
+    return loops
+
+
+def assemble_map(spec, width, height, grid_w, grid_h, biomes, polygons, proj, extra=None):
+    labels = []
+    if proj is not None:
+        for name, lon, lat in REGION_LABELS.get(spec["id"], []):
+            x, y = proj(lon, lat)
+            labels.append({"name": name, "lon": lon, "lat": lat, "x": round(x, 1), "y": round(y, 1)})
+    else:
+        for name, x, y in REGION_LABELS.get(spec["id"], []):
+            labels.append({"name": name, "x": x, "y": y})
+    vertices = sum(len(ring) for poly in polygons for ring in poly)
+    land_cells = sum(1 for b in biomes if b)
+    data = {
+        "id": spec["id"],
+        "title": spec["title"],
+        "width": width,
+        "height": height,
+        "projection": "equirect" if spec["source"] in ("ne", "etopo") else "local",
+        "bbox": spec["bbox"],
+        "gridW": grid_w,
+        "gridH": grid_h,
+        "biomes": bytes(48 + b for b in biomes).decode("ascii"),
+        "biomeNames": {str(k): v for k, v in BIOME_NAMES.items()},
+        "landFraction": round(land_cells / float(grid_w * grid_h), 4),
+        "polygons": polygons,
+        "labels": labels,
+        "stats": {"polygons": len(polygons), "vertices": vertices, "landCells": land_cells},
+    }
+    if extra:
+        for k, v in extra.items():
+            if v is not None:
+                data[k] = v
+        if "rivers" in data or "lakes" in data:
+            data["stats"]["rivers"] = len(data.get("rivers") or [])
+            data["stats"]["lakes"] = len(data.get("lakes") or [])
+    return data
+
+
+def feature_bboxes(features):
+    out = []
+    for feature in features:
+        geom = feature["geometry"]
+        polys = [geom["coordinates"]] if geom["type"] == "Polygon" else geom["coordinates"]
+        mnx = mny = 1e9
+        mxx = mxy = -1e9
+        for poly in polys:
+            for ring in poly:
+                for lon, lat in ring:
+                    if lon < mnx:
+                        mnx = lon
+                    if lon > mxx:
+                        mxx = lon
+                    if lat < mny:
+                        mny = lat
+                    if lat > mxy:
+                        mxy = lat
+        out.append((mnx, mny, mxx, mxy))
+    return out
+
+
+def main():
+    OUT.mkdir(parents=True, exist_ok=True)
+    ne = json.loads((RAW / "ne_50m_land.geojson").read_text(encoding="utf-8"))["features"]
+    ne_boxes = feature_bboxes(ne)
+    etopo_path = RAW / "ETOPO_2022_v1_60s_N90W180_surface.tif"
+    only = set(sys.argv[1:])
+    need_eq = [s for s in MAP_SPECS if (not only or s["id"] in only) and s["source"] in ("ne", "etopo")]
+    etopo = None
+    kg = None
+    if need_eq and etopo_path.exists():
+        print("opening ETOPO...", flush=True)
+        etopo = tr.EtopoReader(etopo_path)
+        if KG_PATH.exists():
+            print("opening Koppen-Geiger...", flush=True)
+            kg = tr.KgReader(KG_PATH)
+        else:
+            print("WARN: Koppen-Geiger raster missing, biomes fall back to latitude bands", flush=True)
+    elif need_eq:
+        print("WARN: ETOPO missing, equirect maps fall back to procedural biomes", flush=True)
+    rivers_feats = json.loads(RIVERS_PATH.read_text(encoding="utf-8"))["features"] if RIVERS_PATH.exists() else []
+    lakes_feats = json.loads(LAKES_PATH.read_text(encoding="utf-8"))["features"] if LAKES_PATH.exists() else []
+    built = set()
+    for spec in MAP_SPECS:
+        if only and spec["id"] not in only:
+            continue
+        t0 = time.time()
+        if spec["source"] == "ne":
+            data = build_ne_map(spec, ne, ne_boxes, etopo, kg, rivers_feats, lakes_feats)
+        elif spec["source"] == "pangea":
+            data = build_pangea_map(spec)
+        elif spec["source"] == "etopo":
+            if etopo is None:
+                print("SKIP flooded_earth: missing", etopo_path)
+                continue
+            data = build_flooded_map(spec, etopo, kg, rivers_feats, lakes_feats)
+        else:
+            continue
+        path = OUT / f"{spec['id']}.json"
+        path.write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
+        print(f"{spec['id']}: {data['width']}x{data['height']} grid {data['gridW']}x{data['gridH']} "
+              f"land {data['landFraction']:.3f} polys {data['stats']['polygons']} verts {data['stats']['vertices']} "
+              f"rivers {len(data.get('rivers') or [])} lakes {len(data.get('lakes') or [])} "
+              f"size {path.stat().st_size // 1024} KB in {time.time() - t0:.1f}s", flush=True)
+        built.add(spec["id"])
+    write_index(built)
+
+
+INDEX_META = {
+    "earth": {
+        "titleRu": "Земля",
+        "desc": "Весь мир: рельеф и климатические биомы 2× разрешения, реки и озёра, 8 биомов, 500×250 логических клеток.",
+        "source": "Natural Earth 1:50m (PD) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "flooded_earth": {
+        "titleRu": "Затопленная Земля +70 м",
+        "desc": "Земля после подъёма океана на 70 метров: рельеф, биомы, Антарктида до края карты (NOAA ETOPO 2022, CC0).",
+        "source": "NOAA ETOPO 2022 (CC0-1.0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "afro_eurasia": {
+        "titleRu": "Афро-Евразия",
+        "desc": "Старый Свет с подписями регионов: Европа, Африка, Азия; рельеф, реки и озёра.",
+        "source": "Natural Earth 1:50m (PD) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "east_asia": {
+        "titleRu": "Восточная Азия",
+        "desc": "Китай, Корея, Япония, Монголия, Тибет и Индокитай крупным планом; рельеф, реки и озёра.",
+        "source": "Natural Earth 1:50m (PD) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "north_sea": {
+        "titleRu": "Северное море",
+        "desc": "Британия, Скандинавия и побережье Северного моря; рельеф, реки и озёра.",
+        "source": "Natural Earth 1:50m (PD) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "west_africa": {
+        "titleRu": "Западная Африка",
+        "desc": "Западная Африка: Сахель, Гвинейский берег, Нигер; рельеф, реки и озёра.",
+        "source": "Natural Earth 1:50m (PD) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "north_america": {
+        "titleRu": "Северная Америка",
+        "desc": "Канада, США, Мексика, Аляска и Гренландия; рельеф, реки и озёра.",
+        "source": "Natural Earth 1:50m (PD) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "pangea": {
+        "titleRu": "Пангея",
+        "desc": "Суперконтинент с Панталассой и Тетисом (собственный сглаженный контур, процедурный рельеф).",
+        "source": "собственный контур по CC0-растру",
+    },
+}
+
+
+def write_index(built):
+    """Обновить maps/processed/index.json по фактически собранным картам."""
+    index_path = OUT / "index.json"
+    prev = {}
+    if index_path.exists():
+        try:
+            for e in json.loads(index_path.read_text(encoding="utf-8")).get("maps", []):
+                prev[e["id"]] = e
+        except Exception:
+            prev = {}
+    items = []
+    for spec in MAP_SPECS:
+        mid = spec["id"]
+        jpath = OUT / f"{mid}.json"
+        if not jpath.exists():
+            continue
+        prev_entry = prev.get(mid, {})
+        if mid not in built and prev_entry and prev_entry.get("version") == 2:
+            items.append(prev_entry)
+            continue
+        d = json.loads(jpath.read_text(encoding="utf-8"))
+        meta = INDEX_META.get(mid, {})
+        st = d.get("stats", {})
+        ter = d.get("terrain") or {}
+        items.append({
+            "id": mid,
+            "version": 2,
+            "title": spec["title"],
+            "titleRu": meta.get("titleRu", spec["title"]),
+            "desc": meta.get("desc", ""),
+            "width": d["width"],
+            "height": d["height"],
+            "source": meta.get("source", ""),
+            "terrain": ter.get("src") or "",
+            "rivers": len(d.get("rivers") or []),
+            "lakes": len(d.get("lakes") or []),
+            "polygons": st.get("polygons", 0),
+        })
+    index_path.write_text(json.dumps({"version": 2, "maps": items}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"index.json: {len(items)} maps", flush=True)
+
+
+if __name__ == "__main__":
+    main()

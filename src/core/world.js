@@ -1,0 +1,1426 @@
+// Модель мира World Soup: нации, территории, колода карт, религии, группы, форты.
+import { BALANCE, DEFAULT_SETTINGS } from '../config/balance.js';
+import {
+  CULTURES, CARDS, CARD_MAP, TRAITS, TRAIT_MAP, RANDOM_COLORS, FORT_NAMES, MARKER_NAMES,
+  GROUP_STATES, MIGRATION_CARD, LEADER_NAMES, LANGUAGES_FOR_NAMES,
+} from '../config/content.js';
+import { RNG, clamp, randomSeed } from './rng.js';
+import { hexToRgb, rgbToHex, hslToRgb, rgbToHsl, randomVividColor } from './colors.js';
+import { cultureForCells, cultureForCellIndex } from './cultures.js';
+
+function bytesToB64(bytes) {
+  if (typeof btoa === 'function') {
+    let s = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      s += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(s);
+  }
+  return Buffer.from(bytes).toString('base64');
+}
+function b64ToBytes(b64) {
+  if (typeof atob === 'function') {
+    const s = atob(b64);
+    const out = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+    return out;
+  }
+  return new Uint8Array(Buffer.from(b64, 'base64'));
+}
+function deepClone(o) { return JSON.parse(JSON.stringify(o)); }
+
+export class World {
+  constructor(mapData, settings = null, seed = randomSeed()) {
+    this.rng = new RNG(seed);
+    this.seed = seed;
+    this.settings = settings || DEFAULT_SETTINGS();
+    this.loadMap(mapData);
+
+    this.nations = {};
+    this.deadNations = [];
+    this.origins = {};
+    this.faiths = {};
+    this.groups = {};
+    this.forts = [];
+    this.markers = [];
+    this.nextIds = { nation: 1, origin: 1, faith: 1, group: 1, fort: 1, marker: 1 };
+
+    this.owner = new Uint16Array(this.gridW * this.gridH);
+    this.selectedNationId = null;
+    this.epoch = null;
+    this.freeDraw = false;
+    this.turnNumber = 1;
+    this.turn = { cardId: null, phase: 'offer', budget: 0, budgetMax: 0, action: null };
+    this.notices = [];
+    this._markSet = new Set();
+    this._stroke = null;
+    this._demandRecalc = true;
+  }
+
+  loadMap(mapData) {
+    this.map = mapData;
+    this.mapId = mapData.id;
+    this.mapTitle = mapData.title;
+    this.width = mapData.width;
+    this.height = mapData.height;
+    this.gridW = mapData.gridW;
+    this.gridH = mapData.gridH;
+    this.polygons = mapData.polygons || [];
+    this.labels = mapData.labels || [];
+    this.projection = mapData.projection || 'local';
+    this.bbox = mapData.bbox || null;
+    this.terrain = mapData.terrain || null;
+    this.rivers = mapData.rivers || [];
+    this.lakes = mapData.lakes || [];
+    this.assetBase = mapData.assetBase || '';
+    const n = this.gridW * this.gridH;
+    this.biomes = new Uint8Array(n);
+    const s = mapData.biomes || '';
+    for (let i = 0; i < n; i++) this.biomes[i] = (s.charCodeAt(i) || 48) - 48;
+    this.land = new Uint8Array(n);
+    for (let i = 0; i < n; i++) this.land[i] = this.biomes[i] > 0 ? 1 : 0;
+    this.cellW = this.width / this.gridW;
+    this.cellH = this.height / this.gridH;
+  }
+
+  // ------------------------------------------------------------- notifications
+  notify(text, kind = 'info') {
+    this.notices.push({ text, kind, turn: this.turnNumber });
+    if (this.notices.length > 60) this.notices.shift();
+  }
+
+  // ------------------------------------------------------------- grid helpers
+  cellOfWorld(wx, wy) {
+    const gx = Math.floor(wx / this.cellW);
+    const gy = Math.floor(wy / this.cellH);
+    if (gx < 0 || gy < 0 || gx >= this.gridW || gy >= this.gridH) return -1;
+    return gy * this.gridW + gx;
+  }
+  cellCenter(idx) {
+    const gy = (idx / this.gridW) | 0;
+    const gx = idx - gy * this.gridW;
+    return { x: (gx + 0.5) * this.cellW, y: (gy + 0.5) * this.cellH };
+  }
+  ownerAtWorld(wx, wy) {
+    const idx = this.cellOfWorld(wx, wy);
+    return idx < 0 ? 0 : this.owner[idx];
+  }
+  get activeNationIds() {
+    return Object.keys(this.nations).map(Number);
+  }
+  getNation(id) { return this.nations[id] || null; }
+  selectedNation() { return this.nations[this.selectedNationId] || null; }
+
+  // ------------------------------------------------------------- names & colors
+  randomColor() {
+    const used = [];
+    for (const n of Object.values(this.nations)) used.push(rgbToHsl(...hexToRgb(n.color))[0]);
+    for (const o of Object.values(this.origins)) used.push(rgbToHsl(...hexToRgb(o.color))[0]);
+    return randomVividColor(this.rng, used).hex;
+  }
+
+  randomNationName(cultureId = null, excludeName = null) {
+    const taken = new Set();
+    for (const n of Object.values(this.nations)) {
+      if (n.name && n.name !== excludeName) taken.add(n.name.toLowerCase());
+    }
+    for (const d of this.deadNations) {
+      if (d.name && d.name !== excludeName) taken.add(d.name.toLowerCase());
+    }
+    const cultures = cultureId ? CULTURES.filter(c => c.id === cultureId) : CULTURES;
+    for (let tries = 0; tries < 80; tries++) {
+      const cul = this.rng.pick(cultures);
+      let base = this.rng.pick(cul.names);
+      if (!taken.has(base.toLowerCase())) return { name: base, cultureId: cul.id };
+      const variants = ['New ' + base, base + ' II', base + ' III', 'Greater ' + base, 'Little ' + base];
+      const v = this.rng.pick(variants);
+      if (!taken.has(v.toLowerCase())) return { name: v, cultureId: cul.id };
+    }
+    return { name: this.rng.pick(this.rng.pick(CULTURES).names) + ' ' + this.rng.int(2, 99), cultureId: cultureId || CULTURES[0].id };
+  }
+
+  randomLeaderName() {
+    return this.rng.pick(LEADER_NAMES);
+  }
+
+  randomFortName() {
+    const lang = this.rng.pick(LANGUAGES_FOR_NAMES);
+    const list = FORT_NAMES[lang];
+    const base = this.rng.pick(list);
+    const taken = new Set(this.forts.map(f => f.name));
+    if (!taken.has(base)) return base;
+    return base + ' ' + this.rng.pick(['Keep', 'Hall', 'Hold', 'Gate', 'Watch']);
+  }
+
+  randomMarkerName() {
+    const base = this.rng.pick(MARKER_NAMES);
+    const taken = new Set(this.markers.map(m => m.name));
+    if (!taken.has(base)) return base;
+    return base + ' ' + this.rng.int(2, 99);
+  }
+
+  // ------------------------------------------------------------- culture by region (v2)
+  _cultureForCells(cells) {
+    return cultureForCells(this, cells);
+  }
+
+  cultureAtCell(idx) {
+    return cultureForCellIndex(this, idx);
+  }
+
+  // Авто-культура: после первой нарисованной территории пересчитать Origin (и имя, если не правили вручную).
+  _applyAutoCulture(nation) {
+    if (!nation || !nation.autoCulture) return false;
+    const owner = this.owner;
+    const cells = [];
+    for (let i = 0; i < owner.length; i++) if (owner[i] === nation.id) cells.push(i);
+    delete nation.autoCulture;
+    const autoName = !!nation.autoName;
+    delete nation.autoName;
+    if (!cells.length) return false;
+    const culture = cultureForCells(this, cells);
+    if (!culture) return false; // local-карта или регион вне таблицы — остаётся случайная культура
+    const cul = CULTURES.find(c => c.id === culture);
+    if (!cul) return false;
+    const origin = this.origins[nation.originId];
+    if (origin && origin.cultureId !== culture) {
+      const old = CULTURES.find(c => c.id === origin.cultureId);
+      if (!old || origin.name === old.name) origin.name = cul.name;
+      if (!old || origin.color === old.color) origin.color = cul.color;
+      origin.cultureId = culture;
+    }
+    if (autoName) {
+      const nm = this.randomNationName(culture, nation.name);
+      nation.name = nm.name;
+    }
+    return true;
+  }
+
+  // ------------------------------------------------------------- origins / faiths / leaders
+  createOrigin({ cultureId = null, name = null, color = null } = {}) {
+    const cul = CULTURES.find(c => c.id === cultureId) || this.rng.pick(CULTURES);
+    const id = this.nextIds.origin++;
+    let finalName = name || cul.name;
+    const used = new Set(Object.values(this.origins).map(o => o.name.toLowerCase()));
+    if (!name) {
+      let k = 2;
+      while (used.has(finalName.toLowerCase())) finalName = `${cul.name} ${['II', 'III', 'IV', 'V', 'VI'][Math.min(4, k - 2)]}`, k++;
+    }
+    const origin = { id, name: finalName, color: color || cul.color, cultureId: cul.id, notes: '' };
+    this.origins[id] = origin;
+    return origin;
+  }
+
+  createFaith({ name, color, foundedBy = null }) {
+    const id = this.nextIds.faith++;
+    const faith = { id, name: name || 'Faith ' + id, color: color || '#d6c16a', foundedBy, notes: '' };
+    this.faiths[id] = faith;
+    return faith;
+  }
+
+  randomFaithName() {
+    const parts1 = ['Order of', 'Church of', 'Way of', 'Path of', 'Cult of', 'Light of', 'Circle of', 'Children of'];
+    const parts2 = ['the Sun', 'the Moon', 'the Flame', 'the Deep', 'the Storm', 'the Ancestors', 'the Dawn', 'the Mountain', 'the River', 'the Stars'];
+    const taken = new Set(Object.values(this.faiths).map(f => f.name));
+    for (let i = 0; i < 30; i++) {
+      const n = this.rng.pick(parts1) + ' ' + this.rng.pick(parts2);
+      if (!taken.has(n)) return n;
+    }
+    return this.rng.pick(parts1) + ' Eternity ' + this.rng.int(2, 99);
+  }
+
+  randomFaithColor() {
+    const [r, g, b] = hslToRgb(this.rng.next() * 360, 0.55, 0.62);
+    return rgbToHex(r, g, b);
+  }
+
+  generateTraits() {
+    const w = { ...this.settings.traits };
+    const special = ['useless', 'coward'];
+    const normal = TRAITS.filter(t => !special.includes(t.id));
+    const normalSum = normal.reduce((s, t) => s + (w[t.id] || 0), 0);
+    const age = this.epoch ? BALANCE.ages[this.epoch] : null;
+    const entries = [];
+    if (normalSum <= 0) {
+      // Useless / Coward выпадают, если все остальные слайдеры на 0
+      const u = Math.max(0, w.useless || 0) + 1;
+      const c = Math.max(0, w.coward || 0) + 1;
+      entries.push({ key: 'useless', weight: u });
+      if ((w.coward || 0) > 0 || (w.useless || 0) === 0) entries.push({ key: 'coward', weight: c });
+    } else {
+      for (const t of normal) {
+        let weight = w[t.id] || 0;
+        if (age && age.traitW && age.traitW[t.id]) weight *= age.traitW[t.id];
+        entries.push({ key: t.id, weight });
+      }
+    }
+    const picked = this.rng.weighted(entries) || 'useless';
+    return [picked];
+  }
+
+  generateLeader() {
+    return { name: this.randomLeaderName(), traits: this.generateTraits(), yearsInPower: 0, areaGained: 0 };
+  }
+
+  // ------------------------------------------------------------- nations
+  createNation({ name, color, originId, faithId = null, isTribe = false, noFoundReligion = false, notes = '' }) {
+    const id = this.nextIds.nation++;
+    const origin = originId && this.origins[originId] ? originId : this.createOrigin().id;
+    const nation = {
+      id,
+      name: name || this.randomNationName().name,
+      color: color || this.randomColor(),
+      originId: origin,
+      faithId: faithId || null,
+      groupId: null,
+      leader: this.generateLeader(),
+      isTribe: !!isTribe,
+      noFoundReligion: !!noFoundReligion,
+      notes: notes || '',
+      area: 0,
+    };
+    this.nations[id] = nation;
+    return nation;
+  }
+
+  initFirstNation({ name = null, color = null, cultureId = null, cultureAuto = false, autoName = false } = {}) {
+    const cul = CULTURES.find(c => c.id === cultureId) || this.rng.pick(CULTURES);
+    const origin = this.createOrigin({ cultureId: cul.id });
+    const nm = name || this.randomNationName(cul.id).name;
+    const nation = this.createNation({
+      name: nm, color: color || this.randomColor(), originId: origin.id,
+      isTribe: !!this.settings.mechanics.tribalStart,
+    });
+    if (cultureAuto) {
+      nation.autoCulture = true;
+      if (autoName) nation.autoName = true;
+    }
+    this.selectedNationId = nation.id;
+    this.turnNumber = 1;
+    this.drawOffer();
+    return nation;
+  }
+
+  selectNation(id) {
+    if (this.nations[id]) this.selectedNationId = id;
+    return this.selectedNation();
+  }
+
+  randomNation() {
+    const ids = this.activeNationIds;
+    if (!ids.length) return null;
+    const pick = this.rng.pick(ids);
+    this.selectedNationId = pick;
+    return this.nations[pick];
+  }
+
+  killNation(id, { keepCells = false } = {}) {
+    const nation = this.nations[id];
+    if (!nation) return;
+    // запоминаем центр территории для Dead Nations (камера при возрождении)
+    let sx = 0, sy = 0, cnt = 0;
+    for (let i = 0; i < this.owner.length; i++) {
+      if (this.owner[i] !== id) continue;
+      const gy = (i / this.gridW) | 0;
+      sx += ((i - gy * this.gridW) + 0.5) * this.cellW;
+      sy += (gy + 0.5) * this.cellH;
+      cnt++;
+    }
+    const lastCenter = cnt ? { x: sx / cnt, y: sy / cnt } : null;
+    if (!keepCells) {
+      for (let i = 0; i < this.owner.length; i++) if (this.owner[i] === id) this.owner[i] = 0;
+      nation.area = 0;
+    }
+    // удаляем из групп
+    for (const g of Object.values(this.groups)) {
+      const k = g.members.indexOf(id);
+      if (k >= 0) g.members.splice(k, 1);
+    }
+    // форты исчезнувшей нации разрушаются
+    const before = this.forts.length;
+    this.forts = this.forts.filter(f => f.nationId !== id);
+    if (this.forts.length !== before) this.notify(`Форты нации ${nation.name} разрушены вместе с нацией.`, 'warn');
+    this.deadNations.push({
+      name: nation.name, color: nation.color, originId: nation.originId, faithId: nation.faithId,
+      isTribe: nation.isTribe, noFoundReligion: nation.noFoundReligion, notes: nation.notes,
+      leader: nation.leader, area: 0, diedTurn: this.turnNumber, lastCenter,
+    });
+    this.notify(`Нация ${nation.name} исчезла и попала в Dead Nations.`, 'warn');
+    delete this.nations[id];
+    if (this.selectedNationId === id) {
+      const ids = this.activeNationIds;
+      this.selectedNationId = ids.length ? this.rng.pick(ids) : null;
+    }
+  }
+
+  deleteNation(id) {
+    if (!this.nations[id]) return;
+    const nation = this.nations[id];
+    // стираем клетки
+    for (let i = 0; i < this.owner.length; i++) if (this.owner[i] === id) this.owner[i] = 0;
+    nation.area = 0;
+    this.notify(`Нация ${nation.name} удалена.`, 'warn');
+    this.killNation(id);
+    if (this.turn.action && this.turn.action.kind !== 'mark') {
+      if (!this.nations[this.selectedNationId]) { this.cancelAction(); }
+    }
+  }
+
+  reviveNation(deadIndex, { color = null, name = null } = {}) {
+    const dead = this.deadNations[deadIndex];
+    if (!dead) return null;
+    this.deadNations.splice(deadIndex, 1);
+    // следы в группах и вера могли исчезнуть — проверяем
+    if (dead.originId && !this.origins[dead.originId]) dead.originId = this.createOrigin().id;
+    if (dead.faithId && !this.faiths[dead.faithId]) dead.faithId = null;
+    const nation = this.createNation({
+      name: name || dead.name, color: color || dead.color, originId: dead.originId, faithId: dead.faithId,
+      isTribe: dead.isTribe, noFoundReligion: dead.noFoundReligion, notes: dead.notes,
+    });
+    if (dead.lastCenter) nation.lastCenter = { ...dead.lastCenter };
+    this.notify(`Нация ${nation.name} возрождена из Dead Nations.`, 'ok');
+    return nation;
+  }
+
+  // ------------------------------------------------------------- costs & budget
+  computeBudget(baseBudget, nation) {
+    if (!nation) return baseBudget;
+    const trait = BALANCE.traits[nation.leader.traits[0]] || BALANCE.traits.useless;
+    let budget = baseBudget * (trait.dp || 1);
+    if (baseBudget !== Infinity) {
+      const group = nation.groupId ? this.groups[nation.groupId] : null;
+      if (group && group.state === 'alliance' && group.members.length > 1) {
+        const per = BALANCE.drawPower.alliancePerMember + (trait.allianceBonus || 0);
+        const factor = clamp(1 + per * (group.members.length - 1), 1, BALANCE.drawPower.allianceCap);
+        budget *= factor;
+      }
+    }
+    return budget;
+  }
+
+  fortCostMult(wx, wy, painterId) {
+    let count = 0;
+    for (const f of this.forts) {
+      if (f.nationId === painterId) continue; // свои форты не мешают
+      const dx = wx - f.x, dy = wy - f.y;
+      if (dx * dx + dy * dy <= f.radius * f.radius) count++;
+    }
+    if (!count) return 1;
+    return 1 + Math.min(BALANCE.cost.fortCap, BALANCE.cost.fortPerFort * count);
+  }
+
+  // Минимально возможная стоимость одной клетки для нации (без учёта фортов — они только дороже).
+  _minCellCost(painter) {
+    const trait = BALANCE.traits[painter?.leader?.traits?.[0]] || BALANCE.traits.useless;
+    const traitMin = Math.min(
+      (trait.cost && trait.cost.unclaimed) || 1,
+      (trait.cost && trait.cost.foreign) || 1,
+    );
+    let biomeMin = Infinity;
+    for (const k of Object.keys(BALANCE.biomeCost)) biomeMin = Math.min(biomeMin, BALANCE.biomeCost[k]);
+    if (!Number.isFinite(biomeMin)) biomeMin = 1;
+    return BALANCE.drawPower.baseCostPerCell * traitMin * biomeMin;
+  }
+
+  computeCellCost(idx, painter) {
+    const biome = this.biomes[idx];
+    if (!biome) return Infinity;
+    const old = this.owner[idx];
+    const state = old === 0 ? 'unclaimed' : 'foreign';
+    let mult = state === 'unclaimed' ? BALANCE.cost.unclaimed : BALANCE.cost.foreign;
+    const trait = BALANCE.traits[painter.leader.traits[0]] || BALANCE.traits.useless;
+    mult *= (trait.cost && trait.cost[state]) || 1;
+    mult *= BALANCE.biomeCost[biome] || 1;
+    const c = this.cellCenter(idx);
+    mult *= this.fortCostMult(c.x, c.y, painter.id);
+    return BALANCE.drawPower.baseCostPerCell * mult;
+  }
+
+  // ------------------------------------------------------------- turn & deck
+  cardDef(cardId = this.turn.cardId) {
+    if (cardId === 'migration') return MIGRATION_CARD;
+    return CARD_MAP[cardId] || null;
+  }
+
+  cardAvailable(cardId) {
+    const nation = this.selectedNation();
+    const kind = CARD_MAP[cardId]?.kind;
+    if (!kind) return false;
+    switch (kind) {
+      case 'expand':
+      case 'split':
+      case 'new_leader':
+      case 'build_castle':
+      case 'marker':
+      case 'diverge_origin':
+      case 'disaster':
+        if (kind === 'disaster') return this.activeNationIds.length > 0;
+        return !!nation;
+      case 'union':
+        return !!nation && this.activeNationIds.some(id => id !== nation.id);
+      case 'new_nation':
+      case 'new_tribe':
+      case 'age':
+        return true;
+      case 'settle_tribe':
+        return !!nation && nation.isTribe;
+      case 'found_religion': {
+        if (!nation || nation.noFoundReligion) return false;
+        const limit = this.settings.mechanics.limitFounding;
+        if (limit > 0 && Object.keys(this.faiths).length >= limit) return false;
+        return true;
+      }
+      case 'adopt_religion':
+        return !!nation && Object.keys(this.faiths).length > 0;
+      case 'spread_religion':
+        return !!nation && !!nation.faithId &&
+          this.activeNationIds.some(id => id !== nation.id && this.nations[id].faithId !== nation.faithId);
+      default:
+        return false;
+    }
+  }
+
+  cardWeight(cardId) {
+    let w = this.settings.cards[cardId] || 0;
+    if (w <= 0) return 0;
+    const nation = this.selectedNation();
+    if (this.epoch && BALANCE.ages[this.epoch].cardW[cardId]) w *= BALANCE.ages[this.epoch].cardW[cardId];
+    if (nation) {
+      const trait = BALANCE.traits[nation.leader.traits[0]];
+      if (trait && trait.cardW && trait.cardW[cardId]) w *= trait.cardW[cardId];
+    }
+    return w;
+  }
+
+  drawOffer() {
+    this.turn = { cardId: null, phase: 'offer', budget: 0, budgetMax: 0, action: null };
+    this._markSet = new Set();
+    this.freeDraw = false;
+    const entries = [];
+    for (const c of CARDS) {
+      if (!this.cardAvailable(c.id)) continue;
+      const w = this.cardWeight(c.id);
+      if (w > 0) entries.push({ key: c.id, weight: w });
+    }
+    let picked = entries.length ? this.rng.weighted(entries) : null;
+    if (!picked) {
+      picked = 'expand_small';
+      if (!this.cardAvailable('expand_small')) picked = 'new_nation';
+    }
+    // Племя и Expand: с шансом Migration Chance выпадает Migration
+    const nation = this.selectedNation();
+    const def = CARD_MAP[picked];
+    if (def && def.kind === 'expand' && nation && nation.isTribe) {
+      if (this.rng.next() < this.settings.mechanics.migrationChance) picked = 'migration';
+    }
+    this.turn.cardId = picked;
+    return picked;
+  }
+
+  computeDrawBudget(base) {
+    return this.computeBudget(base, this.selectedNation());
+  }
+
+  playCard() {
+    if (this.turn.phase !== 'offer') return false;
+    const def = this.cardDef();
+    if (!def) return false;
+    const nation = this.selectedNation();
+    const kind = def.kind;
+    switch (kind) {
+      case 'expand': {
+        if (!nation) { this.notify('Сначала выберите нацию.', 'warn'); return false; }
+        const budget = this.computeDrawBudget(def.budget || BALANCE.drawPower.expandSmall);
+        this.turn.phase = 'active';
+        this.turn.budgetMax = budget;
+        this.turn.budget = budget;
+        this.turn.action = { kind: 'draw', mode: 'expand', free: false };
+        return true;
+      }
+      case 'split': {
+        if (!nation) { this.notify('Сначала выберите нацию.', 'warn'); return false; }
+        const trait = nation.leader.traits[0];
+        if (trait === 'divisive') {
+          this.collapseNation(nation.id, this.settings.mechanics.collapseCount);
+          this.turn.phase = 'done';
+          return true;
+        }
+        const limit = Math.max(1, Math.floor(nation.area * (def.share || 0.5)));
+        this.turn.phase = 'active';
+        this.turn.action = { kind: 'split', mode: 'mark', marked: [], limit };
+        this._markSet = new Set();
+        return true;
+      }
+      case 'union':
+      case 'spread_religion': {
+        if (!nation) return false;
+        if (kind === 'union' && !this.activeNationIds.some(id => id !== nation.id)) {
+          this.notify('Нет другой нации для унии.', 'warn');
+          return false;
+        }
+        if (kind === 'spread_religion' && !nation.faithId) {
+          this.notify('У выбранной нации нет религии.', 'warn');
+          return false;
+        }
+        this.turn.phase = 'active';
+        this.turn.action = { kind: kind === 'union' ? 'union' : 'spread', mode: 'pick' };
+        return true;
+      }
+      case 'settle_tribe': {
+        if (!nation || !nation.isTribe) { this.notify('Выбранная нация не является племенем.', 'warn'); return false; }
+        this.settleTribe();
+        this.turn.phase = 'done';
+        return true;
+      }
+      case 'new_leader': {
+        if (!nation) return false;
+        this.newLeader(nation.id);
+        this.turn.phase = 'done';
+        return true;
+      }
+      case 'disaster': {
+        this.disaster();
+        this.turn.phase = 'done';
+        return true;
+      }
+      case 'age': {
+        this.epoch = def.age;
+        this.notify(`Началась ${BALANCE.ages[def.age].ru}.`, 'ok');
+        this.turn.phase = 'done';
+        return true;
+      }
+      case 'new_nation':
+      case 'new_tribe': {
+        this.turn.phase = 'active';
+        this.turn.action = { kind: 'await_create', mode: 'await_create', cardKind: kind };
+        return true;
+      }
+      case 'migration': {
+        // 2 фазы: сначала стираем часть территории племени (mode 'erase'),
+        // после отпускания ЛКМ endStroke переводит в фазу рисования (mode 'expand').
+        if (!nation) { this.notify('Сначала выберите племя.', 'warn'); return false; }
+        this.turn.phase = 'active';
+        this.turn.budget = 0;
+        this.turn.budgetMax = 0;
+        this.turn.action = { kind: 'migration', mode: 'erase', phase: 'erase', erased: 0, areaBefore: nation.area };
+        return true;
+      }
+      case 'build_castle':
+      case 'marker': {
+        if (kind === 'build_castle' && !nation) { this.notify('Сначала выберите нацию.', 'warn'); return false; }
+        this.turn.phase = 'active';
+        this.turn.action = { kind: kind === 'build_castle' ? 'place_fort' : 'place_marker', mode: 'place' };
+        return true;
+      }
+      case 'found_religion':
+      case 'adopt_religion':
+      case 'diverge_origin': {
+        if (!nation) return false;
+        this.turn.phase = 'active';
+        this.turn.action = { kind, mode: 'modal' };
+        return true;
+      }
+      default:
+        return false;
+    }
+  }
+
+  // Вызывается после того, как игрок создал нацию по карте New Nation / New Tribe / Migration-племя.
+  beginNationDrawing(nationId, baseBudget) {
+    const nation = this.nations[nationId];
+    if (!nation) return false;
+    this.selectedNationId = nationId;
+    const budget = this.computeBudget(baseBudget, nation);
+    this.turn.phase = 'active';
+    this.turn.budgetMax = budget;
+    this.turn.budget = budget;
+    this.turn.action = { kind: 'draw', mode: 'expand', free: false };
+    return true;
+  }
+
+  finishTurn() {
+    if (this.turn.phase !== 'done' && this.turn.phase !== 'active') return false;
+    if (this.turn.action && this.turn.action.kind === 'split' && this.turn.action.marked.length && this.turn.phase === 'done') {
+      // ничего не делаем: marked очистятся
+    }
+    if (this.turn.phase === 'active' && !this.freeDraw) {
+      // незавершённую карту можно закрыть кнопкой «Завершить ход»
+    }
+    this.turnNumber++;
+    this.freeDraw = false;
+    this._markSet = new Set();
+    this.drawOffer();
+    return true;
+  }
+
+  refresh() {
+    // Пропуск карты / сброс застрявшего хода
+    this._markSet = new Set();
+    this.freeDraw = false;
+    this.drawOffer();
+    return this.turn.cardId;
+  }
+
+  activateFreeDraw(on) {
+    if (on) {
+      const nation = this.selectedNation();
+      if (!nation) { this.notify('Для Free Draw нужна хотя бы одна нация.', 'warn'); return false; }
+      this.freeDraw = true;
+      this.turn.phase = 'freedraw';
+      this.turn.action = { kind: 'draw', mode: 'expand', free: true };
+      this.turn.budget = Infinity;
+      this.turn.budgetMax = Infinity;
+      return true;
+    }
+    if (this.freeDraw) {
+      this.freeDraw = false;
+      this.drawOffer();
+    }
+    return false;
+  }
+
+  cancelAction() {
+    this._markSet = new Set();
+    if (this.freeDraw) { this.freeDraw = false; }
+    this.drawOffer();
+  }
+
+  // ------------------------------------------------------------- painting
+  startStroke(wx, wy, radiusWorld, mods = {}) {
+    this._stroke = { capturedForts: new Set(), depletedNotified: false };
+    return this.paintAt(wx, wy, radiusWorld, mods);
+  }
+
+  continueStroke(wx, wy, radiusWorld, mods = {}) {
+    if (!this._stroke) return { changed: 0 };
+    const prev = this._lastPaint;
+    if (!prev) return this.paintAt(wx, wy, radiusWorld, mods);
+    const dx = wx - prev.x, dy = wy - prev.y;
+    const dist = Math.hypot(dx, dy);
+    const step = Math.max(1.5, radiusWorld * 0.35);
+    const n = Math.max(1, Math.ceil(dist / step));
+    let res = { changed: 0 };
+    for (let i = 1; i <= n; i++) {
+      res = this.paintAt(prev.x + (dx * i) / n, prev.y + (dy * i) / n, radiusWorld, mods);
+    }
+    return res;
+  }
+
+  endStroke() {
+    if (!this._stroke) return;
+    // шанс разрушения фортов при захвате
+    const action = this.turn.action;
+    const painterId = this.selectedNationId;
+    if (this._stroke.capturedForts.size) {
+      const chance = this.settings.mechanics.destroyFortsChance;
+      const destroyed = [];
+      for (const fid of this._stroke.capturedForts) {
+        const fort = this.forts.find(f => f.id === fid);
+        if (!fort) continue;
+        const idx = this.cellOfWorld(fort.x, fort.y);
+        if (idx >= 0 && this.owner[idx] === painterId && fort.nationId !== painterId) {
+          if (this.rng.next() < chance) destroyed.push(fid);
+        }
+      }
+      if (destroyed.length) {
+        const names = this.forts.filter(f => destroyed.includes(f.id)).map(f => f.name);
+        this.forts = this.forts.filter(f => !destroyed.includes(f.id));
+        this.notify(`Захват разрушил форты: ${names.join(', ')}.`, 'warn');
+      }
+    }
+    this._stroke = null;
+    this._lastPaint = null;
+    // Migration: конец фазы стирания → переход к фазе рисования на новом месте
+    if (this.turn.phase === 'active' && action && action.kind === 'migration' && action.phase === 'erase') {
+      if (action.erased > 0) {
+        const nation = this.selectedNation();
+        const budget = this.computeBudget(BALANCE.drawPower.migration, nation);
+        action.phase = 'draw';
+        action.mode = 'expand';
+        this.turn.budgetMax = budget;
+        this.turn.budget = budget;
+        this.notify(`Племя ${nation ? nation.name : ''} снялось с места (стёрто ${action.erased} клеток). Теперь нарисуйте территорию в новом месте.`, 'info');
+      } else {
+        this.notify('Сотрите часть территории племени кистью, затем отпустите кнопку.', 'info');
+      }
+      return;
+    }
+    // если бюджет закончился (или его остатка уже не хватит даже на самую дешёвую клетку) — ход завершён
+    // (для Expand и для 2-й фазы Migration)
+    const spendKind = this.turn.action && (this.turn.action.kind === 'draw' || (this.turn.action.kind === 'migration' && this.turn.action.phase === 'draw'));
+    if (this.turn.phase === 'active' && spendKind && !this.turn.action.free) {
+      const painter = this.selectedNation();
+      const minCost = painter ? this._minCellCost(painter) : 0;
+      if (this.turn.budget <= 0.0001 || (painter && this.turn.budget < minCost - 1e-9)) {
+        this.turn.budget = 0;
+        this.turn.phase = 'done';
+        this.notify('Draw Power исчерпан — ход завершён.', 'info');
+      }
+    }
+    if (this.turn.action && this.turn.action.kind === 'split' && this.turn.action.marked.length && !this.turn.action._inited) {
+      // ничего
+    }
+  }
+
+  paintAt(wx, wy, radiusWorld, mods = {}) {
+    const action = this.turn.action;
+    if (!action) return { changed: 0 };
+    if (action.mode !== 'expand' && action.mode !== 'mark' && action.mode !== 'erase') return { changed: 0 };
+    const painter = this.selectedNation();
+    if (!painter) return { changed: 0 };
+    const { gridW, gridH, cellW, cellH, owner, biomes } = this;
+    const rCellsX = Math.ceil(radiusWorld / cellW) + 1;
+    const rCellsY = Math.ceil(radiusWorld / cellH) + 1;
+    const cgx = Math.floor(wx / cellW), cgy = Math.floor(wy / cellH);
+    const cells = [];
+    for (let gy = Math.max(0, cgy - rCellsY); gy <= Math.min(gridH - 1, cgy + rCellsY); gy++) {
+      for (let gx = Math.max(0, cgx - rCellsX); gx <= Math.min(gridW - 1, cgx + rCellsX); gx++) {
+        const x = (gx + 0.5) * cellW - wx, y = (gy + 0.5) * cellH - wy;
+        const d2 = x * x + y * y;
+        if (d2 <= radiusWorld * radiusWorld) cells.push([d2, gy * gridW + gx]);
+      }
+    }
+    cells.sort((a, b) => a[0] - b[0]);
+    let changed = 0;
+    let depleted = false;
+    this._lastPaint = { x: wx, y: wy };
+    const ctrl = !!mods.ctrl;
+    const mode = action.mode;
+    const bypass = !!mods.bypass; // Free Draw без ограничений стоимости
+
+    for (const [, idx] of cells) {
+      const old = owner[idx];
+      const biome = biomes[idx];
+      if (!biome) continue;
+      if (ctrl && old !== painter.id) continue;
+
+      if (mode === 'mark') {
+        if (action.kind !== 'split') continue;
+        if (old !== painter.id || this._markSet.has(idx)) continue;
+        if (action.marked.length >= action.limit) {
+          if (!this._stroke.depletedNotified) {
+            this.notify(`Можно выделить не больше ${action.limit} клеток (лимит карты).`, 'warn');
+            this._stroke.depletedNotified = true;
+          }
+          break;
+        }
+        this._markSet.add(idx);
+        action.marked.push(idx);
+        changed++;
+        continue;
+      }
+      if (mode === 'erase') {
+        if (action.kind !== 'migration') continue;
+        if (old !== painter.id) continue;
+        if (painter.area <= 1) continue;
+        owner[idx] = 0;
+        painter.area--;
+        if (action.kind === 'migration') action.erased = (action.erased || 0) + 1;
+        changed++;
+        continue;
+      }
+      // mode === 'expand'
+      if (old === painter.id) continue;
+      // Crisis: расширяться можно только в участников своей кризисной группы (ничейная земля тоже запрещена)
+      {
+        const myGroup = painter.groupId ? this.groups[painter.groupId] : null;
+        if (myGroup && myGroup.state === 'crisis') {
+          const otherN = old !== 0 ? this.nations[old] : null;
+          const og = otherN && otherN.groupId ? this.groups[otherN.groupId] : null;
+          if (!og || og.id !== myGroup.id) continue;
+        }
+      }
+      // проверки групп
+      if (old !== 0) {
+        const other = this.nations[old];
+        if (other) {
+          const myGroup = painter.groupId ? this.groups[painter.groupId] : null;
+          const otherGroup = other.groupId ? this.groups[other.groupId] : null;
+          if (myGroup && otherGroup && myGroup.id === otherGroup.id) {
+            if (myGroup.state === 'alliance') continue; // нельзя расширяться в союзников
+          }
+          if (myGroup && myGroup.state === 'crisis') {
+            if (!otherGroup || otherGroup.id !== myGroup.id) continue; // только внутри участников кризиса
+          }
+          if (!this._canCapture(painter, other)) continue;
+        }
+      }
+      const cost = bypass ? 0 : this.computeCellCost(idx, painter);
+      if (!bypass && this.turn.budget < cost - 1e-9) {
+        depleted = true;
+        break;
+      }
+      // применяем
+      if (old !== 0 && this.nations[old]) {
+        this.nations[old].area--;
+      }
+      owner[idx] = painter.id;
+      painter.area++;
+      if (action.mode === 'expand') painter.leader.areaGained = (painter.leader.areaGained || 0) + 1;
+      if (!bypass) this.turn.budget -= cost;
+      changed++;
+      if (old !== 0) {
+        // фиксируем форты, которые могут быть разрушены
+        for (const f of this.forts) {
+          if (f.nationId !== painter.id && (old === f.nationId || owner[idx] === old)) {
+            const fc = this.cellOfWorld(f.x, f.y);
+            if (fc === idx) this._stroke.capturedForts.add(f.id);
+          }
+        }
+        const other = this.nations[old];
+        if (other && other.area <= 0) {
+          this.killNation(old);
+        }
+      }
+    }
+    if (changed > 0 && painter.autoCulture) this._applyAutoCulture(painter);
+    if (depleted && !this._stroke.depletedNotified) {
+      this.notify('Draw Power исчерпан — отпустите кнопку, ход завершится.', 'warn');
+      this._stroke.depletedNotified = true;
+    }
+    return { changed, depleted };
+  }
+
+  _canCapture(painter, other) {
+    return painter.id !== other.id;
+  }
+
+  // Завершение ручного Split: создать нацию из помеченных клеток
+  completeSplit({ name = null, color = null, originMode = 'same', cultureId = null, cultureAuto = false, reviveIndex = -1 } = {}) {
+    const action = this.turn.action;
+    if (!action || action.kind !== 'split') return null;
+    const parent = this.selectedNation();
+    if (!parent) return null;
+    const marked = action.marked.slice();
+    if (!marked.length) { this.notify('Ничего не выделено: зажмите ЛКМ и закрасьте часть территории нации.', 'warn'); return null; }
+    let nation = null;
+    if (reviveIndex >= 0) {
+      nation = this.reviveNation(reviveIndex);
+      if (!nation) return null;
+      if (color) nation.color = color;
+    } else {
+      let originId = parent.originId;
+      if (originMode === 'new' || originMode === 'culture') {
+        let cid = cultureId || null;
+        if (!cid) cid = cultureForCells(this, marked) || null; // авто по региону (fallback — случайная)
+        originId = this.createOrigin({ cultureId: cid }).id;
+      }
+      const origin = this.origins[originId];
+      const nm = name || this.randomNationName(origin ? origin.cultureId : null).name;
+      const cl = color || this.randomColor();
+      nation = this.createNation({ name: nm, color: cl, originId, faithId: parent.faithId });
+    }
+    for (const idx of marked) {
+      if (this.owner[idx] !== parent.id) continue;
+      this.owner[idx] = nation.id;
+      parent.area--;
+      nation.area++;
+    }
+    action.marked = [];
+    this._markSet = new Set();
+    this.selectedNationId = nation.id;
+    this.notify(`Новая нация ${nation.name} выделена из ${parent.name}.`, 'ok');
+    this.turn.phase = 'done';
+    return nation;
+  }
+
+  // Collapse: серия случайных расколов нации
+  collapseNation(nationId, count = 3) {
+    const nation = this.nations[nationId];
+    if (!nation) return [];
+    const made = [];
+    const times = Math.max(1, count | 0);
+    this.notify(`Раскол! Лидер ${nation.name} с чертой Divisive запускает Collapse (${times} расколов).`, 'warn');
+    for (let k = 0; k < times; k++) {
+      const cur = this.nations[nationId];
+      if (!cur || cur.area < 8) break;
+      const frac = 0.18 + this.rng.next() * 0.14;
+      // Кусок, который откалывается, не должен разрезать оставшуюся территорию на несколько частей.
+      const chunk = this.randomChunk(nationId, Math.max(3, Math.floor(cur.area * frac)), 3, { keepRemainderConnected: true });
+      if (!chunk.length) break;
+      const culId = cultureForCells(this, chunk) || this.rng.pick(CULTURES).id;
+      const origin = this.createOrigin({ cultureId: culId });
+      const nm = this.randomNationName(culId);
+      const child = this.createNation({
+        name: nm.name, color: this.randomColor(), originId: origin.id, faithId: cur.faithId,
+      });
+      for (const idx of chunk) {
+        if (this.owner[idx] !== cur.id) continue;
+        this.owner[idx] = child.id;
+        cur.area--;
+        child.area++;
+      }
+      made.push(child);
+      this.notify(`В результате Collapse откололась нация ${child.name}.`, 'warn');
+    }
+    this.lastCollapse = { parentId: nation.id, ids: made.map(n => n.id) };
+    return made;
+  }
+
+  // Органический связный кусок территории нации (Disaster / Collapse):
+  // рост от случайной граничной клетки по приоритету «близости к центру» с шумовой
+  // лопастной границей и анизотропией; результат связный и ровно из maxCells клеток.
+  // opts.keepRemainderConnected — браковать куски, разделяющие остаток нации на изолированные части
+  // (с повторами и, при необходимости, с уменьшением куска).
+  randomChunk(nationId, maxCells, minCells = 1, opts = null) {
+    const { owner, gridW, gridH } = this;
+    const inNation = new Set();
+    for (let i = 0; i < owner.length; i++) if (owner[i] === nationId) inNation.add(i);
+    if (!inNation.size) return [];
+    const all = Array.from(inNation);
+    if (Math.floor(maxCells) >= inNation.size) return all.length >= minCells ? all : [];
+    // крупнейшая связная компонента территории — кусок растёт только в ней
+    const comp = new Map();
+    let bestComp = -1, bestSize = 0, compId = 0;
+    for (const seed of all) {
+      if (comp.has(seed)) continue;
+      let size = 0;
+      const q = [seed];
+      comp.set(seed, compId);
+      while (q.length) {
+        const cur = q.pop();
+        size++;
+        const gy = (cur / gridW) | 0, gx = cur - gy * gridW;
+        if (gx > 0 && inNation.has(cur - 1) && !comp.has(cur - 1)) { comp.set(cur - 1, compId); q.push(cur - 1); }
+        if (gx < gridW - 1 && inNation.has(cur + 1) && !comp.has(cur + 1)) { comp.set(cur + 1, compId); q.push(cur + 1); }
+        if (gy > 0 && inNation.has(cur - gridW) && !comp.has(cur - gridW)) { comp.set(cur - gridW, compId); q.push(cur - gridW); }
+        if (gy < gridH - 1 && inNation.has(cur + gridW) && !comp.has(cur + gridW)) { comp.set(cur + gridW, compId); q.push(cur + gridW); }
+      }
+      if (size > bestSize) { bestSize = size; bestComp = compId; }
+      compId++;
+    }
+    const inMain = new Set();
+    for (const [idx, c] of comp) if (c === bestComp) inMain.add(idx);
+    const keepRest = !!(opts && opts.keepRemainderConnected);
+    const minWant = Math.max(1, Math.floor(minCells));
+    const scales = keepRest ? [1, 0.65, 0.4] : [1];
+    const border = [];
+    for (const idx of inMain) {
+      const gy = (idx / gridW) | 0, gx = idx - gy * gridW;
+      if ((gx > 0 && owner[idx - 1] !== nationId) || (gx < gridW - 1 && owner[idx + 1] !== nationId) ||
+          (gy > 0 && owner[idx - gridW] !== nationId) || (gy < gridH - 1 && owner[idx + gridW] !== nationId)) border.push(idx);
+    }
+    const starts = border.length ? border : Array.from(inMain);
+    const maxAttempts = keepRest ? 10 : 4;
+    for (const scale of scales) {
+    const want = Math.max(1, Math.min(Math.floor(maxCells * scale), inMain.size));
+    if (keepRest && want < minWant) continue;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const start = this.rng.pick(starts);
+      const cx = (start % gridW) + 0.5, cy = ((start / gridW) | 0) + 0.5;
+      const asp = 1 + this.rng.next() * 0.55;
+      const rot = this.rng.next() * Math.PI;
+      const cr = Math.cos(rot), sr = Math.sin(rot);
+      const p1 = this.rng.next() * Math.PI * 2, p2 = this.rng.next() * Math.PI * 2, p3 = this.rng.next() * Math.PI * 2;
+      const a1 = 0.10 + this.rng.next() * 0.12, a2 = 0.06 + this.rng.next() * 0.09, a3 = 0.03 + this.rng.next() * 0.04;
+      const score = (idx) => {
+        const gy = (idx / gridW) | 0, gx = idx - gy * gridW;
+        const dx = gx + 0.5 - cx, dy = gy + 0.5 - cy;
+        const u = dx * cr + dy * sr;
+        const v = (-dx * sr + dy * cr) / asp;
+        const d = Math.sqrt(u * u + v * v);
+        const th = Math.atan2(v, u);
+        const f = 1 + a1 * Math.sin(2 * th + p1) + a2 * Math.sin(3 * th + p2) + a3 * Math.sin(5 * th + p3);
+        return d / Math.max(0.35, f);
+      };
+      // двоичная куча [score, idx]
+      const heap = [];
+      const push = (s, idx) => {
+        heap.push([s, idx]);
+        let k = heap.length - 1;
+        while (k > 0) {
+          const par = (k - 1) >> 1;
+          if (heap[par][0] <= heap[k][0]) break;
+          const tmp = heap[par]; heap[par] = heap[k]; heap[k] = tmp; k = par;
+        }
+      };
+      const pop = () => {
+        const top = heap[0];
+        const last = heap.pop();
+        if (heap.length) {
+          heap[0] = last;
+          let k = 0;
+          for (;;) {
+            const l = k * 2 + 1, r = l + 1;
+            let m = k;
+            if (l < heap.length && heap[l][0] < heap[m][0]) m = l;
+            if (r < heap.length && heap[r][0] < heap[m][0]) m = r;
+            if (m === k) break;
+            const tmp = heap[m]; heap[m] = heap[k]; heap[k] = tmp; k = m;
+          }
+        }
+        return top;
+      };
+      const seen = new Set([start]);
+      const addNb = (cur) => {
+        const gy = (cur / gridW) | 0, gx = cur - gy * gridW;
+        const nb = [];
+        if (gx > 0) nb.push(cur - 1);
+        if (gx < gridW - 1) nb.push(cur + 1);
+        if (gy > 0) nb.push(cur - gridW);
+        if (gy < gridH - 1) nb.push(cur + gridW);
+        for (const n of nb) {
+          if (seen.has(n) || !inMain.has(n)) continue;
+          seen.add(n);
+          push(score(n), n);
+        }
+      };
+      const out = [start];
+      addNb(start);
+      while (heap.length && out.length < want) {
+        const idx = pop()[1];
+        out.push(idx);
+        if (out.length < want) addNb(idx);
+      }
+      if (out.length >= Math.max(1, minCells)) {
+        if (!keepRest || this._chunkKeepsRestConnected(inMain, out)) return out;
+      }
+    }
+    }
+    return [];
+  }
+
+  // Связен ли остаток inMain после изъятия куска chunk (в 4-связности по клеткам сетки).
+  _chunkKeepsRestConnected(inMain, chunk) {
+    const removed = new Set(chunk);
+    const rest = inMain.size - removed.size;
+    if (rest <= 1) return true;
+    let start = -1;
+    for (const c of inMain) if (!removed.has(c)) { start = c; break; }
+    if (start < 0) return true;
+    const gw = this.gridW;
+    const seen = new Set([start]);
+    const q = [start];
+    while (q.length) {
+      const cur = q.pop();
+      const gy = (cur / gw) | 0, gx = cur - gy * gw;
+      if (gx > 0) { const n = cur - 1; if (inMain.has(n) && !removed.has(n) && !seen.has(n)) { seen.add(n); q.push(n); } }
+      if (gx < gw - 1) { const n = cur + 1; if (inMain.has(n) && !removed.has(n) && !seen.has(n)) { seen.add(n); q.push(n); } }
+      if (gy > 0) { const n = cur - gw; if (inMain.has(n) && !removed.has(n) && !seen.has(n)) { seen.add(n); q.push(n); } }
+      if (gy < this.gridH - 1) { const n = cur + gw; if (inMain.has(n) && !removed.has(n) && !seen.has(n)) { seen.add(n); q.push(n); } }
+    }
+    return seen.size === rest;
+  }
+
+  // ------------------------------------------------------------- instant effects
+  newLeader(nationId = this.selectedNationId) {
+    const nation = this.nations[nationId];
+    if (!nation) return null;
+    if (nation.leader) nation.leader.yearsInPower += 1;
+    nation.leader = this.generateLeader();
+    const t = TRAIT_MAP[nation.leader.traits[0]];
+    this.notify(`Новый лидер ${nation.name}: ${nation.leader.name} (${t ? t.name : '—'}).`, 'info');
+    return nation.leader;
+  }
+
+  settleTribe() {
+    const nation = this.selectedNation();
+    if (!nation || !nation.isTribe) return false;
+    nation.isTribe = false;
+    this.notify(`Племя ${nation.name} осело и стало обычной нацией.`, 'ok');
+    return true;
+  }
+
+  disaster() {
+    const ids = this.activeNationIds.filter(id => this.nations[id].area > 0);
+    if (!ids.length) return null;
+    const total = ids.reduce((s, id) => s + this.nations[id].area, 0);
+    let r = this.rng.next() * total, victimId = ids[0];
+    for (const id of ids) { r -= this.nations[id].area; if (r <= 0) { victimId = id; break; } }
+    const victim = this.nations[victimId];
+    const min = Math.max(1, this.settings.mechanics.disasterMin | 0);
+    const max = Math.max(min, this.settings.mechanics.disasterMax | 0);
+    const want = this.rng.int(min, max);
+    const maxErase = Math.max(0, Math.floor(victim.area * 0.8));
+    const count = Math.min(want, maxErase);
+    if (count <= 0) { this.notify('Катастрофе нечего уничтожить.', 'info'); return null; }
+    const chunk = this.randomChunk(victimId, count, 1);
+    let sx = 0, sy = 0;
+    for (const idx of chunk) {
+      const gy = (idx / this.gridW) | 0, gx = idx - gy * this.gridW;
+      sx += (gx + 0.5) * this.cellW;
+      sy += (gy + 0.5) * this.cellH;
+      if (this.owner[idx] === victimId) this.owner[idx] = 0;
+    }
+    victim.area -= chunk.length;
+    this.notify(`Катастрофа обрушилась на ${victim.name}: стёрто ${chunk.length} клеток территории.`, 'warn');
+    if (victim.area <= 0) this.killNation(victimId);
+    const cx = chunk.length ? sx / chunk.length : null;
+    const cy = chunk.length ? sy / chunk.length : null;
+    this.lastDisaster = { nationId: victimId, erased: chunk.length, cx, cy };
+    return { nationId: victimId, erased: chunk.length };
+  }
+
+  foundReligion(name, color) {
+    const nation = this.selectedNation();
+    if (!nation) return null;
+    if (nation.noFoundReligion) { this.notify(`${nation.name} запрещено основывать религию.`, 'warn'); return null; }
+    const limit = this.settings.mechanics.limitFounding;
+    if (limit > 0 && Object.keys(this.faiths).length >= limit) {
+      this.notify(`Достигнут лимит числа религий (Limit Founding = ${limit}).`, 'warn');
+      return null;
+    }
+    const faith = this.createFaith({ name: name || this.randomFaithName(), color: color || this.randomFaithColor(), foundedBy: nation.id });
+    nation.faithId = faith.id;
+    this.notify(`${nation.name} основала религию «${faith.name}».`, 'ok');
+    this.turn.phase = 'done';
+    return faith;
+  }
+
+  adoptReligion(faithId, nationId = this.selectedNationId) {
+    const nation = this.nations[nationId];
+    const faith = this.faiths[faithId];
+    if (!nation || !faith) return false;
+    nation.faithId = faith.id;
+    this.notify(`${nation.name} приняла религию «${faith.name}».`, 'ok');
+    this.turn.phase = 'done';
+    return true;
+  }
+
+  resolveSpread(targetId) {
+    const nation = this.selectedNation();
+    const target = this.nations[targetId];
+    if (!nation || !target || target.id === nation.id) return false;
+    if (!nation.faithId || !this.faiths[nation.faithId]) { this.notify('У выбранной нации нет религии.', 'warn'); return false; }
+    const faith = this.faiths[nation.faithId];
+    if (target.faithId === faith.id) { this.notify(`${target.name} уже исповедует «${faith.name}».`, 'info'); return false; }
+    target.faithId = faith.id;
+    this.notify(`Религия «${faith.name}» распространена на ${target.name}.`, 'ok');
+    this.turn.phase = 'done';
+    return true;
+  }
+
+  divergeOrigin(name, color) {
+    const nation = this.selectedNation();
+    if (!nation) return null;
+    const origin = this.createOrigin({ cultureId: this.rng.pick(CULTURES).id, name: name || null, color: color || null });
+    nation.originId = origin.id;
+    this.notify(`${nation.name} выделила новую культурную группу: ${origin.name}.`, 'ok');
+    this.turn.phase = 'done';
+    return origin;
+  }
+
+  resolveUnion(targetId) {
+    const into = this.selectedNation();
+    const target = this.nations[targetId];
+    if (!into || !target || target.id === into.id) return false;
+    const { owner } = this;
+    for (let i = 0; i < owner.length; i++) {
+      if (owner[i] === target.id) { owner[i] = into.id; }
+    }
+    into.area += target.area;
+    target.area = 0;
+    // форты и вера переходят к поглотившей нации
+    for (const f of this.forts) if (f.nationId === target.id) f.nationId = into.id;
+    const oldFortsFilter = this.forts.length;
+    // killNation удалит форты этой нации — поэтому временно меняем nationId (уже сделано)
+    this.notify(`${into.name} аннексировала ${target.name}!`, 'ok');
+    this.killNation(target.id);
+    this.turn.phase = 'done';
+    return true;
+  }
+
+  // ------------------------------------------------------------- forts & markers
+  // Глобальный радиус фортов из настроек (живо применяется ко всем фортам).
+  applyFortRadius() {
+    const r = Number(this.settings && this.settings.mechanics ? this.settings.mechanics.fortRadius : NaN);
+    if (!Number.isFinite(r) || r <= 0) return;
+    for (const f of this.forts) f.radius = r;
+  }
+
+  placeFort(x, y, name = null) {
+    const nation = this.selectedNation();
+    const idx = this.cellOfWorld(x, y);
+    if (idx < 0 || !this.biomes[idx]) { this.notify('Форт можно поставить только на суше.', 'warn'); return null; }
+    const fort = {
+      id: this.nextIds.fort++, name: name || this.randomFortName(), x, y,
+      radius: this.settings.mechanics.fortRadius, nationId: nation ? nation.id : 0, notes: '',
+    };
+    this.forts.push(fort);
+    this.notify(`Построен форт «${fort.name}».`, 'ok');
+    if (this.turn.action && this.turn.action.kind === 'place_fort') this.turn.phase = 'done';
+    return fort;
+  }
+
+  removeFort(id) {
+    const before = this.forts.length;
+    this.forts = this.forts.filter(f => f.id !== id);
+    return this.forts.length !== before;
+  }
+
+  placeMarker(x, y, name = null, icon = null) {
+    const marker = {
+      id: this.nextIds.marker++, name: name || this.randomMarkerName(), x, y,
+      icon: icon || '★', notes: '',
+    };
+    this.markers.push(marker);
+    this.notify(`Поставлен маркер «${marker.name}».`, 'info');
+    if (this.turn.action && this.turn.action.kind === 'place_marker') this.turn.phase = 'done';
+    return marker;
+  }
+
+  removeMarker(id) {
+    const before = this.markers.length;
+    this.markers = this.markers.filter(m => m.id !== id);
+    return this.markers.length !== before;
+  }
+
+  // ------------------------------------------------------------- groups / notes
+  createGroup({ name, color = null, state = 'neutral', members = [] } = {}) {
+    const id = this.nextIds.group++;
+    const group = {
+      id, name: name || `Group ${id}`, color: color || this.randomColor(), state,
+      members: [], notes: '',
+    };
+    for (const mid of members) {
+      const n = this.nations[mid];
+      if (n) { n.groupId = id; group.members.push(mid); }
+    }
+    this.groups[id] = group;
+    return group;
+  }
+
+  addToGroup(groupId, nationId) {
+    const g = this.groups[groupId], n = this.nations[nationId];
+    if (!g || !n) return false;
+    if (n.groupId && n.groupId !== groupId) this.removeFromGroup(n.groupId, nationId);
+    if (!g.members.includes(nationId)) g.members.push(nationId);
+    n.groupId = groupId;
+    return true;
+  }
+
+  removeFromGroup(groupId, nationId) {
+    const g = this.groups[groupId];
+    const n = this.nations[nationId];
+    if (g) g.members = g.members.filter(m => m !== nationId);
+    if (n && n.groupId === groupId) n.groupId = null;
+    return true;
+  }
+
+  deleteGroup(groupId) {
+    const g = this.groups[groupId];
+    if (!g) return false;
+    for (const mid of g.members) {
+      const n = this.nations[mid];
+      if (n && n.groupId === groupId) n.groupId = null;
+    }
+    delete this.groups[groupId];
+    return true;
+  }
+
+  setGroupState(groupId, state) {
+    const g = this.groups[groupId];
+    if (g && GROUP_STATES[state]) { g.state = state; return true; }
+    return false;
+  }
+
+  setNote(kind, id, text) {
+    switch (kind) {
+      case 'nation': { const n = this.nations[id]; if (n) n.notes = text; break; }
+      case 'origin': { const o = this.origins[id]; if (o) o.notes = text; break; }
+      case 'faith': { const f = this.faiths[id]; if (f) f.notes = text; break; }
+      case 'group': { const g = this.groups[id]; if (g) g.notes = text; break; }
+      case 'fort': { const f = this.forts.find(x => x.id === id); if (f) f.notes = text; break; }
+      case 'marker': { const m = this.markers.find(x => x.id === id); if (m) m.notes = text; break; }
+    }
+  }
+
+  // ------------------------------------------------------------- leaderboard
+  leaderboard(kind) {
+    const rows = [];
+    const areaOfNation = (n) => n.area || 0;
+    if (kind === 'nations') {
+      for (const n of Object.values(this.nations)) {
+        rows.push({ id: n.id, name: n.name, color: n.color, area: areaOfNation(n), members: 1, isTribe: n.isTribe, detail: n.leader.name });
+      }
+    } else if (kind === 'origins') {
+      for (const o of Object.values(this.origins)) {
+        const list = Object.values(this.nations).filter(n => n.originId === o.id);
+        rows.push({ id: o.id, name: o.name, color: o.color, area: list.reduce((s, n) => s + n.area, 0), members: list.length, detail: list.length ? 'наций: ' + list.length : 'нет наций' });
+      }
+    } else if (kind === 'faiths') {
+      for (const f of Object.values(this.faiths)) {
+        const list = Object.values(this.nations).filter(n => n.faithId === f.id);
+        rows.push({ id: f.id, name: f.name, color: f.color, area: list.reduce((s, n) => s + n.area, 0), members: list.length, detail: list.length ? 'наций: ' + list.length : 'нет наций' });
+      }
+    } else if (kind === 'groups') {
+      for (const g of Object.values(this.groups)) {
+        const list = g.members.map(m => this.nations[m]).filter(Boolean);
+        rows.push({ id: g.id, name: g.name, color: g.color, area: list.reduce((s, n) => s + n.area, 0), members: list.length, detail: GROUP_STATES[g.state].name });
+      }
+    }
+    rows.sort((a, b) => b.area - a.area || b.members - a.members || a.name.localeCompare(b.name));
+    return rows;
+  }
+
+  // ------------------------------------------------------------- serialization
+  toJSON() {
+    return {
+      version: 1,
+      seed: this.seed,
+      map: {
+        id: this.mapId, title: this.mapTitle, width: this.width, height: this.height,
+        gridW: this.gridW, gridH: this.gridH, biomes: this.map.biomes,
+        polygons: this.polygons, labels: this.labels, projection: this.projection, bbox: this.bbox,
+        terrain: this.terrain, rivers: this.rivers, lakes: this.lakes, assetBase: this.assetBase,
+      },
+      ownerB64: bytesToB64(new Uint8Array(this.owner.buffer)),
+      nations: deepClone(this.nations),
+      deadNations: deepClone(this.deadNations),
+      origins: deepClone(this.origins),
+      faiths: deepClone(this.faiths),
+      groups: deepClone(this.groups),
+      forts: deepClone(this.forts),
+      markers: deepClone(this.markers),
+      nextIds: { ...this.nextIds },
+      selectedNationId: this.selectedNationId,
+      epoch: this.epoch,
+      turnNumber: this.turnNumber,
+      turn: {
+        cardId: this.turn.cardId, phase: this.turn.phase,
+        budget: this.turn.budget === Infinity ? null : this.turn.budget,
+        budgetMax: this.turn.budgetMax === Infinity ? null : this.turn.budgetMax,
+        action: this.turn.action ? deepClone(this.turn.action) : null,
+      },
+      freeDraw: this.freeDraw,
+    };
+  }
+
+  static fromJSON(obj, settings = null) {
+    const w = new World(obj.map, settings || DEFAULT_SETTINGS(), obj.seed || 1);
+    const ownerBytes = b64ToBytes(obj.ownerB64);
+    w.owner = new Uint16Array(ownerBytes.buffer, ownerBytes.byteOffset, ownerBytes.byteLength / 2).slice();
+    w.nations = deepClone(obj.nations || {});
+    w.deadNations = deepClone(obj.deadNations || []);
+    w.origins = deepClone(obj.origins || {});
+    w.faiths = deepClone(obj.faiths || {});
+    w.groups = deepClone(obj.groups || {});
+    w.forts = deepClone(obj.forts || []);
+    // Миграция старых сейвов: радиус фортов теперь глобальный из настроек (дефолт 32 вместо 55).
+    for (const f of w.forts) {
+      if (!Number.isFinite(f.radius) || f.radius === 55) f.radius = w.settings.mechanics.fortRadius;
+    }
+    w.markers = deepClone(obj.markers || []);
+    w.nextIds = { ...obj.nextIds };
+    w.selectedNationId = obj.selectedNationId ?? null;
+    w.epoch = obj.epoch ?? null;
+    w.turnNumber = obj.turnNumber || 1;
+    w.turn = {
+      cardId: obj.turn?.cardId ?? null,
+      phase: obj.turn?.phase || 'offer',
+      budget: obj.turn?.budget == null ? (obj.turn?.phase === 'freedraw' ? Infinity : 0) : obj.turn.budget,
+      budgetMax: obj.turn?.budgetMax == null ? (obj.turn?.phase === 'freedraw' ? Infinity : 0) : obj.turn.budgetMax,
+      action: obj.turn?.action ? deepClone(obj.turn.action) : null,
+    };
+    w.freeDraw = !!obj.freeDraw;
+    w._markSet = new Set(w.turn.action?.marked || []);
+    // Пересчёт площадей (защита от рассинхрона)
+    for (const n of Object.values(w.nations)) n.area = 0;
+    for (let i = 0; i < w.owner.length; i++) {
+      const id = w.owner[i];
+      if (id && w.nations[id]) w.nations[id].area++;
+    }
+    return w;
+  }
+}

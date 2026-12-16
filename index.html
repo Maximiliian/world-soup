@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f1526">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="World Soup">
+  <title>World Soup</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles/main.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%231e3e68'/%3E%3Cpath d='M4 14 Q10 8 16 13 T28 12' fill='none' stroke='%239cbf6a' stroke-width='3'/%3E%3C/svg%3E">
+</head>
+<body>
+  <div id="app" data-ui-scale="1">
+    <!-- Игровое поле -->
+    <canvas id="map-canvas" aria-label="Карта мира"></canvas>
+
+    <!-- Верхняя панель: Draw Power, карта хода, быстрые кнопки -->
+    <header id="topbar" class="hidden">
+      <div id="dp-box" class="panel">
+        <div class="dp-labels">
+          <span class="dp-title">Draw Power</span>
+          <span id="dp-value" class="dp-value">0</span>
+        </div>
+        <div class="bar dp-bar"><div id="dp-fill" class="bar-fill"></div></div>
+        <button id="btn-end-age" class="btn btn-age hidden" title="Завершить текущую эпоху">End Age</button>
+      </div>
+
+      <div id="turn-box" class="panel">
+        <div id="card-info">
+          <div class="card-kicker">Колода</div>
+          <div id="card-name" class="card-name">—</div>
+          <div id="card-desc" class="card-desc"></div>
+        </div>
+        <div id="turn-actions" class="row gap">
+          <button id="btn-play-card" class="btn btn-primary">Разыграть карту</button>
+          <button id="btn-refresh" class="btn" title="Пропустить карту / сбросить застрявший ход">Refresh</button>
+          <button id="btn-end-turn" class="btn btn-ghost hidden">Завершить ход</button>
+        </div>
+      </div>
+
+      <div id="nation-quick" class="panel">
+        <div id="selected-nation-line" class="nation-line">
+          <span class="kicker">Выбранная нация</span>
+          <span id="selected-nation-name">—</span>
+        </div>
+        <div class="row gap wrap">
+          <button id="btn-random-nation" class="btn" title="Случайная существующая нация">Random Nation</button>
+          <button id="btn-free-draw" class="btn" title="Бесконечное рисование без карт">Free Draw: выкл</button>
+          <button id="btn-menu" class="btn btn-ghost" title="Меню игры и списки">Меню</button>
+        </div>
+        <label id="brush-ctl" class="brush-ctl hidden" title="Размер кисти: Ctrl + колесо мыши или клавиши [ и ]">
+          <span class="kicker">Кисть</span>
+          <input id="brush-range" type="range" min="1" max="24" step="1" value="4" aria-label="Размер кисти">
+          <span id="brush-value" class="brush-val">4</span>
+        </label>
+      </div>
+    </header>
+
+    <!-- Правая панель-инспектор -->
+    <aside id="inspector" class="panel hidden" aria-live="polite"></aside>
+
+    <!-- Переключатель режимов карты (правый нижний угол) -->
+    <div id="mode-switch" class="panel hidden" role="group" aria-label="Режим карты">
+      <button class="mode-btn" data-mode="political" style="--mode-color:#e05a5a" title="Political Mode — границы и цвета наций">Political</button>
+      <button class="mode-btn" data-mode="origin" style="--mode-color:#b07be0" title="Origin Mode — культурные группы">Origin</button>
+      <button class="mode-btn" data-mode="faith" style="--mode-color:#5aa7e0" title="Faith Mode — религии">Faith</button>
+      <button class="mode-btn" data-mode="fort" style="--mode-color:#e0a13a" title="Fort Mode — зоны защиты фортов">Fort</button>
+      <button class="mode-btn" data-mode="groups" style="--mode-color:#5ad18a" title="Groups Mode — группы и союзы">Groups</button>
+    </div>
+
+    <!-- Оверлеи -->
+    <div id="overlay-toggles" class="panel hidden">
+      <label class="check"><input type="checkbox" id="chk-name-overlay"> Name Overlay</label>
+      <label class="check"><input type="checkbox" id="chk-borders" checked> Enable Borders</label>
+    </div>
+
+    <div id="side-buttons" class="hidden">
+      <button class="btn btn-icon" data-panel="lists" title="Нации, происхождения, религии, группы">Списки</button>
+      <button class="btn btn-icon" data-panel="dead" title="Исчезнувшие нации">Dead Nations</button>
+      <button class="btn btn-icon" data-panel="notebook" title="Заметки">Notebook</button>
+      <button class="btn btn-icon" data-panel="leaderboard" title="Рейтинги">Leaderboard</button>
+      <button class="btn btn-icon" data-panel="settings" title="Настройки">Настройки</button>
+      <button class="btn btn-icon" data-panel="saves" title="Сохранения и сценарии">Сохранить</button>
+    </div>
+
+    <div id="hint" class="hidden"></div>
+    <div id="draw-cursor-hint" class="hidden"></div>
+
+    <!-- Главное меню -->
+    <main id="menu" class="overlay-screen">
+      <div class="menu-card">
+        <div class="menu-head">
+          <h1>World Soup</h1>
+          <p class="subtitle">Рисуйте границы империй на открытых картах мира</p>
+          <p id="splash-text" class="splash"></p>
+        </div>
+        <div class="menu-tabs" role="tablist">
+          <button class="tab active" data-tab="maps">Карты</button>
+          <button class="tab" data-tab="saves">Сохранения</button>
+          <button class="tab" data-tab="scenarios">Сценарии</button>
+          <button class="tab" data-tab="maker">Map Maker</button>
+        </div>
+        <div id="menu-body">
+          <section class="tab-pane active" data-pane="maps">
+            <input id="map-search" class="input" type="search" placeholder="Поиск карт..." autocomplete="off">
+            <div id="map-list" class="vlist"></div>
+          </section>
+          <section class="tab-pane" data-pane="saves">
+            <div class="row gap">
+              <input id="save-search" class="input" type="search" placeholder="Поиск сохранений..." autocomplete="off">
+            </div>
+            <div id="save-list" class="vlist"></div>
+          </section>
+          <section class="tab-pane" data-pane="scenarios">
+            <div class="row gap">
+              <input id="scenario-search" class="input" type="search" placeholder="Поиск сценариев..." autocomplete="off">
+            </div>
+            <div id="scenario-list" class="vlist"></div>
+          </section>
+          <section class="tab-pane" data-pane="maker">
+            <p class="muted">Создавайте свои карты размером от 100 до 1000 px: биомы, ластик воды, заливка, Undo/Redo.</p>
+            <div class="row gap">
+              <button id="btn-open-maker" class="btn btn-primary">Открыть Map Maker</button>
+            </div>
+            <input id="custom-map-search" class="input" type="search" placeholder="Поиск пользовательских карт..." autocomplete="off">
+            <div id="custom-map-list" class="vlist"></div>
+          </section>
+        </div>
+        <p id="menu-fact" class="fact"></p>
+      </div>
+    </main>
+
+    <!-- Экран загрузки -->
+    <div id="loading-screen" class="overlay-screen hidden">
+      <div class="loading-card panel">
+        <div id="loading-title" class="loading-title">Загрузка...</div>
+        <div class="bar"><div id="loading-fill" class="bar-fill" style="width:0%"></div></div>
+        <div id="loading-text" class="muted"></div>
+      </div>
+    </div>
+
+    <!-- Мобильный HUD: нижний док действий и шторка «Меню» (показываются только в мобильной раскладке) -->
+    <div id="mobile-dock" class="hidden" role="toolbar" aria-label="Действия хода">
+      <div id="m-brush" class="m-row hidden">
+        <button id="m-brush-dec" class="btn m-sq" type="button" title="Уменьшить кисть" aria-label="Уменьшить кисть">−</button>
+        <input id="m-brush-range" type="range" min="1" max="24" step="1" value="4" aria-label="Размер кисти">
+        <span id="m-brush-val" class="m-brush-val">4</span>
+        <button id="m-brush-inc" class="btn m-sq" type="button" title="Увеличить кисть" aria-label="Увеличить кисть">+</button>
+        <button id="m-inside" class="btn m-chip" type="button" title="Рисовать только внутри своей территории (как Ctrl на ПК)" aria-pressed="false">Своя</button>
+      </div>
+      <div class="m-row">
+        <button id="m-play" class="btn btn-primary m-grow" type="button">Разыграть карту</button>
+        <button id="m-refresh" class="btn" type="button" title="Пропустить карту / сбросить ход">Refresh</button>
+        <button id="m-end" class="btn hidden" type="button">Завершить ход</button>
+        <button id="m-cancel" class="btn hidden" type="button" title="Отменить текущую карту">Отмена</button>
+        <button id="m-more" class="btn" type="button" title="Нация, режимы карты, разделы" aria-label="Открыть меню действий">☰ Меню</button>
+      </div>
+    </div>
+    <div id="sheet-backdrop" class="hidden"></div>
+    <aside id="mobile-sheet" class="hidden" aria-label="Меню действий">
+      <div class="sheet-head">
+        <span class="sheet-title">Управление</span>
+        <button id="sheet-close" class="btn btn-ghost btn-sm" type="button" aria-label="Закрыть">✕</button>
+      </div>
+      <div id="sheet-body">
+        <section class="sheet-sec">
+          <div class="sheet-cap">Нация и инструменты</div>
+          <div class="sheet-slot" data-slot="nation"></div>
+        </section>
+        <section class="sheet-sec">
+          <div class="sheet-cap">Режим карты</div>
+          <div class="sheet-slot" data-slot="modes"></div>
+        </section>
+        <section class="sheet-sec">
+          <div class="sheet-cap">Отображение</div>
+          <div class="sheet-slot" data-slot="overlays"></div>
+        </section>
+        <section class="sheet-sec">
+          <div class="sheet-cap">Разделы</div>
+          <div class="sheet-slot" data-slot="panels"></div>
+        </section>
+      </div>
+    </aside>
+
+    <div id="modal-root"></div>
+    <div id="tooltip" class="tooltip hidden" role="tooltip"></div>
+    <div id="toasts" aria-live="polite"></div>
+    <div id="screen-flash" class="hidden"></div>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

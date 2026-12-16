@@ -1,0 +1,326 @@
+// Мобильная оболочка: нижний док с действиями, шторка «Меню», сворачиваемый инспектор и перенос HUD-элементов.
+// Десктопный интерфейс не меняется: вся перестройка происходит только при мобильной раскладке
+// (грубый указатель / сенсорный экран или узкое окно <= 760px).
+import { $, h } from './dom.js';
+
+const MOVE_SELECTORS = [
+  ['#nation-quick', 'nation'],
+  ['#mode-switch', 'modes'],
+  ['#overlay-toggles', 'overlays'],
+  ['#side-buttons', 'panels'],
+];
+
+export function setupMobile(game) {
+  const app = $('#app');
+  const dock = $('#mobile-dock');
+  const sheet = $('#mobile-sheet');
+  const backdrop = $('#sheet-backdrop');
+  const sheetBody = $('#sheet-body');
+  const mPlay = $('#m-play');
+  const mRefresh = $('#m-refresh');
+  const mEnd = $('#m-end');
+  const mCancel = $('#m-cancel');
+  const mMore = $('#m-more');
+  const mBrush = $('#m-brush');
+  const mBrushRange = $('#m-brush-range');
+  const mBrushVal = $('#m-brush-val');
+  const mBrushDec = $('#m-brush-dec');
+  const mBrushInc = $('#m-brush-inc');
+  const mInside = $('#m-inside');
+  const sheetClose = $('#sheet-close');
+
+  const state = {
+    active: false,
+    sheetOpen: false,
+    inspOpen: false,
+    moved: [],
+    raf: 0,
+  };
+
+  function coarsePointer() {
+    try { return !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); } catch { return false; }
+  }
+  function shouldBeMobile() {
+    return coarsePointer() || window.innerWidth <= 760;
+  }
+  function inGame() {
+    return !!(game.world && game.el && game.el.menu && game.el.menu.classList.contains('hidden'));
+  }
+
+  // ------------------------------------------------------------ move DOM in/out of sheet
+  function moveToSheet() {
+    if (state.moved.length) return;
+    for (const [sel, slot] of MOVE_SELECTORS) {
+      const el = $(sel);
+      const target = sheetBody && sheetBody.querySelector(`.sheet-slot[data-slot="${slot}"]`);
+      if (!el || !target) continue;
+      state.moved.push({ el, parent: el.parentNode, next: el.nextSibling });
+      target.appendChild(el);
+    }
+  }
+  function restoreFromSheet() {
+    for (const m of state.moved.reverse()) {
+      if (!m.parent) continue;
+      if (m.next && m.next.parentNode === m.parent) m.parent.insertBefore(m.el, m.next);
+      else m.parent.appendChild(m.el);
+    }
+    state.moved = [];
+  }
+
+  // ------------------------------------------------------------ sheet
+  function openSheet() {
+    if (!state.active || !inGame() || !sheet) return;
+    state.sheetOpen = true;
+    sheet.classList.remove('hidden');
+    backdrop?.classList.remove('hidden');
+    app?.classList.add('sheet-open');
+    mMore?.classList.add('active');
+  }
+  function closeSheet() {
+    state.sheetOpen = false;
+    sheet?.classList.add('hidden');
+    backdrop?.classList.add('hidden');
+    app?.classList.remove('sheet-open');
+    mMore?.classList.remove('active');
+  }
+
+  // ------------------------------------------------------------ inspector (collapsible bottom bar)
+  function applyInspector() {
+    const root = document.getElementById('inspector');
+    if (!root) return;
+    if (!state.active) {
+      root.classList.remove('m-collapsed', 'm-no-header', 'm-hidden');
+      app?.classList.remove('insp-open');
+      return;
+    }
+    const show = inGame() && !!game.world;
+    const hasHeader = !!root.querySelector('h2');
+    // Без заголовка (пустой инспектор) сворачивать нечего — показываем подсказку целиком
+    const collapsed = hasHeader && !state.inspOpen;
+    root.classList.toggle('m-hidden', !show);
+    root.classList.toggle('m-no-header', !hasHeader);
+    root.classList.toggle('m-collapsed', collapsed);
+    app?.classList.toggle('insp-open', show && hasHeader && state.inspOpen);
+    updateMetrics();
+  }
+  function toggleInspector(force = null) {
+    const root = document.getElementById('inspector');
+    if (!root) return;
+    const hasHeader = !!root.querySelector('h2');
+    if (!hasHeader) return;
+    state.inspOpen = force == null ? !state.inspOpen : !!force;
+    applyInspector();
+    for (const b of root.querySelectorAll('.insp-toggle')) b.textContent = state.inspOpen ? '▾' : '▴';
+  }
+  function onInspectorRendered() {
+    if (!state.active) return;
+    const root = document.getElementById('inspector');
+    if (!root) return;
+    const head = root.querySelector('h2');
+    if (head && !head.querySelector('.insp-toggle')) {
+      const btn = h('button', {
+        class: 'btn btn-ghost btn-sm insp-toggle', type: 'button', title: 'Развернуть или свернуть',
+        'aria-label': 'Развернуть или свернуть', text: state.inspOpen ? '▾' : '▴',
+      });
+      btn.addEventListener('click', (e) => { e.stopPropagation(); toggleInspector(); });
+      head.insertBefore(btn, head.firstChild);
+      head.addEventListener('click', (e) => {
+        if (e.target.closest('button, input, select, textarea, a')) return;
+        toggleInspector();
+      });
+    }
+    applyInspector();
+  }
+  function resetInspector() {
+    state.inspOpen = false;
+    applyInspector();
+  }
+
+  // ------------------------------------------------------------ metrics / renderer margins
+  function updateMetrics() {
+    if (!state.active) return;
+    const topbar = $('#topbar');
+    const dock = $('#mobile-dock');
+    const topH = topbar && !topbar.classList.contains('hidden') ? Math.round(topbar.getBoundingClientRect().bottom) : 0;
+    const dockRect = dock && !dock.classList.contains('hidden') ? dock.getBoundingClientRect() : null;
+    const dockH = dockRect ? Math.round(window.innerHeight - dockRect.top) : 0;
+    // Высота видимой панели инспектора (для позиционирования подсказки над ней)
+    const inspEl = document.getElementById('inspector');
+    let inspH = 0;
+    if (inspEl && !inspEl.classList.contains('hidden') && !inspEl.classList.contains('m-hidden')) {
+      const rc = inspEl.getBoundingClientRect();
+      if (rc.height > 0) inspH = Math.round(rc.height);
+    }
+    if (app) {
+      app.style.setProperty('--m-top-h', Math.max(0, topH) + 'px');
+      app.style.setProperty('--m-dock-h', Math.max(0, dockH) + 'px');
+      app.style.setProperty('--m-insp-h', Math.max(0, inspH) + 'px');
+    }
+    const r = game.renderer;
+    if (r && r.setFitMargin) r.setFitMargin((topH || 40) + 6, (dockH || 60) + 6, 8);
+  }
+
+  // ------------------------------------------------------------ sync controls with game state
+  function sync() {
+    if (!state.active) return;
+    const w = game.world;
+    const show = inGame() && !!w;
+    dock?.classList.toggle('hidden', !show);
+    if (!show) { closeSheet(); }
+    applyInspector();
+    if (!show) return;
+
+    const e = game.el;
+    const phase = w.turn.phase;
+    const action = w.turn.action;
+
+    // 1) Главная кнопка (то же действие, что «Разыграть карту» на десктопе)
+    const playEnabled = !!(e.btnPlayCard && !e.btnPlayCard.disabled && !e.btnPlayCard.classList.contains('hidden'));
+    const playLabel = e.btnPlayCard ? e.btnPlayCard.textContent : 'Разыграть карту';
+    if (mPlay) {
+      mPlay.classList.toggle('hidden', !playEnabled);
+      mPlay.textContent = playLabel || 'Разыграть карту';
+      mPlay.title = e.btnPlayCard ? (e.btnPlayCard.title || '') : '';
+    }
+
+    // 2) Завершение хода
+    const endVisible = !!(e.btnEndTurn && !e.btnEndTurn.classList.contains('hidden'));
+    if (mEnd) {
+      mEnd.classList.toggle('hidden', !endVisible);
+      mEnd.disabled = e.btnEndTurn ? !!e.btnEndTurn.disabled : false;
+      const primary = phase === 'done';
+      mEnd.textContent = phase === 'done' ? 'Завершить ход' : 'Завершить';
+      mEnd.title = phase === 'done' ? 'Перейти к следующему ходу' : 'Завершить ход досрочно';
+      mEnd.classList.toggle('btn-primary', primary);
+      mEnd.classList.toggle('m-grow', primary || !playEnabled);
+    }
+
+    // 3) Обновление карты (в активной фазе прячем, чтобы не загромождать док)
+    const refreshDisabled = !!(e.btnRefresh && e.btnRefresh.disabled);
+    if (mRefresh) mRefresh.classList.toggle('hidden', refreshDisabled || phase === 'active');
+
+    // 4) Отмена действия (аналог Esc)
+    const canCancel = !!(action && (phase === 'active' || w.freeDraw || phase === 'freedraw'));
+    if (mCancel) {
+      mCancel.classList.toggle('hidden', !canCancel);
+      mCancel.textContent = (w.freeDraw || phase === 'freedraw') ? 'Выйти' : 'Отмена';
+      mCancel.title = w.freeDraw ? 'Выйти из Free Draw' : 'Отменить текущую карту';
+    }
+
+    // 5) Кисть (видна только когда есть что рисовать)
+    const sel = w.selectedNation();
+    const drawish = !!sel && !!action && (phase === 'active' || phase === 'freedraw') &&
+      ['expand', 'mark', 'erase'].includes(action.mode);
+    if (mBrush) {
+      mBrush.classList.toggle('hidden', !drawish);
+      if (Number(mBrushRange.value) !== game.brushRadius) mBrushRange.value = String(game.brushRadius);
+      mBrushVal.textContent = String(game.brushRadius);
+      mInside.classList.toggle('active', !!game._touchInside);
+      mInside.setAttribute('aria-pressed', game._touchInside ? 'true' : 'false');
+    }
+
+    updateMetrics();
+  }
+  function syncBrushOnly() {
+    if (!state.active) return;
+    if (mBrushRange && Number(mBrushRange.value) !== game.brushRadius) mBrushRange.value = String(game.brushRadius);
+    if (mBrushVal) mBrushVal.textContent = String(game.brushRadius);
+  }
+
+  // ------------------------------------------------------------ activate / deactivate layout
+  function layout() {
+    const m = shouldBeMobile();
+    game.isTouch = coarsePointer() || m;
+    const renderer = game.renderer;
+    if (m && !state.active) {
+      state.active = true;
+      document.documentElement.classList.add('m-layout');
+      moveToSheet();
+      if (renderer) {
+        renderer.dprCap = (window.devicePixelRatio || 1) > 1.5 ? 1.5 : 2;
+        renderer.adaptiveDpr = true;
+      }
+      resetInspector();
+      sync();
+      if (renderer) renderer.resize();
+      game.refreshUI?.();
+    } else if (!m && state.active) {
+      state.active = false;
+      document.documentElement.classList.remove('m-layout');
+      closeSheet();
+      restoreFromSheet();
+      dock?.classList.add('hidden');
+      state.inspOpen = false;
+      applyInspector();
+      if (renderer) { renderer.dprCap = 2; renderer.adaptiveDpr = false; renderer.setFitMargin?.(104, 40, 20); renderer.resize(); }
+      game.refreshUI?.();
+    } else if (m) {
+      if (renderer) {
+        renderer.dprCap = (window.devicePixelRatio || 1) > 1.5 ? 1.5 : 2;
+        renderer.adaptiveDpr = true;
+      }
+      sync();
+    }
+  }
+
+  function scheduleLayout() {
+    if (state.raf) cancelAnimationFrame(state.raf);
+    state.raf = requestAnimationFrame(() => {
+      state.raf = 0;
+      layout();
+      if (game.renderer) game.renderer.resize();
+    });
+  }
+
+  // ------------------------------------------------------------ bindings
+  mPlay?.addEventListener('click', () => { game.audio?.unlock?.(); game.onPlayCard(); sync(); });
+  mRefresh?.addEventListener('click', () => { game.audio?.unlock?.(); game.onRefresh(); sync(); });
+  mEnd?.addEventListener('click', () => { game.audio?.unlock?.(); game.onEndTurn(); sync(); });
+  mCancel?.addEventListener('click', () => { game.audio?.unlock?.(); game.cancelCurrentAction(); sync(); });
+  mMore?.addEventListener('click', () => { if (state.sheetOpen) closeSheet(); else openSheet(); });
+  sheetClose?.addEventListener('click', closeSheet);
+  backdrop?.addEventListener('click', closeSheet);
+  mBrushRange?.addEventListener('input', () => game.setBrushRadius(Number(mBrushRange.value)));
+  mBrushDec?.addEventListener('click', () => game.setBrushRadius(game.brushRadius - 1));
+  mBrushInc?.addEventListener('click', () => game.setBrushRadius(game.brushRadius + 1));
+  mInside?.addEventListener('click', () => {
+    game._touchInside = !game._touchInside;
+    mInside.classList.toggle('active', game._touchInside);
+    mInside.setAttribute('aria-pressed', game._touchInside ? 'true' : 'false');
+    game.audio?.unlock?.();
+  });
+  sheet?.addEventListener('click', (e) => {
+    // клик по кнопке в шторке (режим карты, раздел) закрывает шторку, кроме инпутов/слайдеров
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    if (btn.closest('#nation-quick') || btn.classList.contains('mode-btn')) setTimeout(closeSheet, 60);
+  });
+  window.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && state.sheetOpen) closeSheet();
+  });
+
+  window.addEventListener('resize', scheduleLayout);
+  window.addEventListener('orientationchange', () => setTimeout(scheduleLayout, 250));
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', scheduleLayout);
+
+  game.mobile = {
+    layout: (force) => { layout(); if (force && game.renderer) game.renderer.resize(); },
+    scheduleLayout,
+    sync,
+    syncBrushOnly,
+    openSheet,
+    closeSheet,
+    closeAll: () => { closeSheet(); },
+    onInspectorRendered,
+    resetInspector,
+    toggleInspector,
+    get active() { return state.active; },
+    get sheetOpen() { return state.sheetOpen; },
+    get inspOpen() { return state.inspOpen; },
+  };
+
+  // Начальная раскладка (класс на <html> ставим сразу, чтобы не мигало десктопным HUD на телефоне)
+  if (shouldBeMobile()) document.documentElement.classList.add('m-layout');
+  layout();
+  return game.mobile;
+}

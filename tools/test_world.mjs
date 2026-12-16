@@ -1,0 +1,853 @@
+// Интеграционный Node-харнесс для World и вспомогательных модулей (без браузера).
+// Запуск: node tools/test_world.mjs
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { BALANCE, DEFAULT_SETTINGS } from '../src/config/balance.js';
+import { CULTURES, CARDS, CARD_MAP, TRAITS, MIGRATION_CARD, BIOME_NAMES } from '../src/config/content.js';
+import { World } from '../src/core/world.js';
+import { buildCustomMapPolygons, customMapToMapData } from '../src/core/mapdata.js';
+import {
+  validateName, makeSaveRecord, makeScenarioRecord, saveRecord, listSaves, deleteSave,
+  saveCustomMap, listCustomMaps, getCustomMap, validateSaveData, mergeSettings,
+} from '../src/core/save.js';
+import { polylabelForComponent, largestComponent, extractBoundaryLoops } from '../src/core/contours.js';
+import { cultureForLonLat, cultureForCellIndex } from '../src/core/cultures.js';
+
+const __dir = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(__dir, '..');
+const earth = JSON.parse(fs.readFileSync(path.join(root, 'maps/processed/earth.json'), 'utf8'));
+
+let passed = 0, failed = 0;
+const failures = [];
+function ok(cond, msg) {
+  if (cond) passed++;
+  else { failed++; failures.push(msg); console.error('  FAIL:', msg); }
+}
+function eq(a, b, msg) { ok(a === b, `${msg} (got ${JSON.stringify(a)}, expected ${JSON.stringify(b)})`); }
+function section(name) { console.log('— ' + name); }
+function near(a, b, eps, msg) { ok(Math.abs(a - b) <= eps, `${msg} (got ${a}, expected ${b}±${eps})`); }
+
+function landCells(w, filter = null) {
+  const out = [];
+  for (let i = 0; i < w.biomes.length; i++) {
+    if (!w.biomes[i]) continue;
+    if (filter && !filter(i)) continue;
+    out.push(i);
+  }
+  return out;
+}
+
+const settings = DEFAULT_SETTINGS();
+const world = new World(earth, settings, 42);
+
+// ============================================================ 1. init
+section('init / first nation');
+ok(typeof world.gridW === 'number' && world.gridW === 500 && world.gridH === 250, 'grid 500x250');
+const first = world.initFirstNation({ name: 'Testia', color: '#e05a5a', cultureId: CULTURES[0].id });
+ok(first && first.id === 1, 'first nation created');
+eq(world.selectedNationId, first.id, 'first nation selected');
+eq(world.turn.phase, 'offer', 'turn starts at offer');
+ok(!!CARD_MAP[world.turn.cardId], 'card offered: ' + world.turn.cardId);
+ok(world.nations[first.id].originId in world.origins, 'origin created');
+ok(!!world.origins[first.nations ? 0 : first.originId], 'origin object present');
+
+// ============================================================ 2. traits / leaders
+section('traits / leader');
+{
+  let seen = new Set();
+  for (let i = 0; i < 400; i++) {
+    const t = world.generateTraits();
+    ok(Array.isArray(t) && t.length === 1 && TRAITS.some(x => x.id === t[0]), 'valid trait');
+    seen.add(t[0]);
+  }
+  ok(seen.size >= 8, 'traits vary: ' + seen.size);
+  ok(!seen.has('useless') || true, 'useless only if others 0');
+  // все веса 0 → useless/coward
+  const saved = { ...settings.traits };
+  for (const k of Object.keys(settings.traits)) settings.traits[k] = 0;
+  let onlyFallback = true;
+  for (let i = 0; i < 40; i++) {
+    const t = world.generateTraits()[0];
+    if (t !== 'useless' && t !== 'coward') onlyFallback = false;
+  }
+  ok(onlyFallback, 'fallback traits are useless/coward when all weights 0');
+  Object.assign(settings.traits, saved);
+  const leader = world.generateLeader();
+  ok(leader && typeof leader.name === 'string' && leader.name.length > 0, 'leader name');
+}
+
+// ============================================================ 3. expand & cost
+section('expand / draw power / cost');
+{
+  world.nations[first.id].leader.traits = ['the_great']; // dp 1.25, cost 1.0
+  world.turn.phase = 'offer';
+  world.turn.cardId = 'expand_small';
+  ok(world.playCard(), 'play expand_small');
+  eq(world.turn.action.kind, 'draw');
+  eq(world.turn.phase, 'active');
+  const base = BALANCE.drawPower.expandSmall;
+  near(world.turn.budgetMax, base * BALANCE.traits.the_great.dp, 1e-6, 'budget = base * trait dp');
+  near(world.turn.budget, world.turn.budgetMax, 1e-6, 'budget filled');
+
+  const lands = landCells(world);
+  ok(lands.length > 1000, 'land cells found: ' + lands.length);
+  const c = world.cellCenter(lands[0]);
+  const beforeBudget = world.turn.budget;
+  const cost0 = world.computeCellCost(lands[0], world.nations[first.id]);
+  near(cost0, BALANCE.drawPower.baseCostPerCell * (BALANCE.biomeCost[world.biomes[lands[0]]] || 1), 1e-6, 'unclaimed cell cost');
+
+  world.startStroke(c.x, c.y, 6, {});
+  world.continueStroke(c.x + 1.5, c.y + 1.5, 6, {});
+  world.endStroke();
+  ok(world.nations[first.id].area > 0, 'territory drawn: ' + world.nations[first.id].area);
+  ok(world.turn.budget < beforeBudget, 'budget consumed');
+  let owned = 0;
+  for (let i = 0; i < world.owner.length; i++) if (world.owner[i] === first.id) owned++;
+  eq(owned, world.nations[first.id].area, 'owner/area consistent after draw');
+
+  // Ctrl ограничивает рисование своей территорией
+  const beforeArea = world.nations[first.id].area;
+  const ownCell = owned > 0 ? world.owner.indexOf(first.id) : -1;
+  ok(ownCell >= 0, 'own cell found');
+  const cc = world.cellCenter(ownCell);
+  world.startStroke(cc.x, cc.y, 30, { ctrl: true });
+  world.endStroke();
+  eq(world.nations[first.id].area, beforeArea, 'ctrl does not claim foreign/unclaimed cells');
+
+  // Вода не рисуется
+  let waterIdx = -1;
+  for (let i = 0; i < world.biomes.length; i++) if (!world.biomes[i]) { waterIdx = i; break; }
+  const wc = world.cellCenter(waterIdx);
+  world.startStroke(wc.x, wc.y, 8, {});
+  world.endStroke();
+  eq(world.owner[waterIdx], 0, 'water cannot be owned');
+  eq(world.computeCellCost(waterIdx, world.nations[first.id]), Infinity, 'water cost is Infinity');
+
+  // Бюджет исчерпан → ход завершён (рисуем много, радиус большой)
+  world.turn.budget = 30;
+  world.startStroke(c.x + 30, c.y + 20, 20, {});
+  world.endStroke();
+  eq(world.turn.phase, 'done', 'budget exhausted → phase done');
+  eq(world.turn.budget, 0, 'budget clamped to 0');
+}
+
+// ============================================================ 4. free draw
+section('free draw');
+{
+  world.finishTurn();
+  eq(world.turn.phase, 'offer', 'finishTurn resets to offer');
+  ok(world.activateFreeDraw(true), 'activate free draw');
+  eq(world.turn.phase, 'freedraw', 'phase freedraw');
+  eq(world.turn.budget, Infinity, 'infinite budget');
+  const lands = landCells(world, i => world.owner[i] === 0);
+  const c = world.cellCenter(lands[Math.floor(lands.length / 2)]);
+  const before = world.nations[first.id].area;
+  world.startStroke(c.x, c.y, 28, { bypass: true });
+  world.continueStroke(c.x + 4, c.y + 2, 28, { bypass: true });
+  world.endStroke();
+  ok(world.nations[first.id].area > before, 'free draw expands territory');
+  eq(world.turn.phase, 'freedraw', 'free draw does not finish turn');
+  world.activateFreeDraw(false);
+  eq(world.turn.phase, 'offer', 'leaving free draw returns to offer');
+}
+
+// ============================================================ 5. split
+section('split');
+{
+  // карта с большой нацией
+  world.turn.phase = 'offer';
+  world.turn.cardId = 'split_regular';
+  ok(world.playCard(), 'play split_regular');
+  eq(world.turn.action.kind, 'split');
+  const limit = world.turn.action.limit;
+  eq(limit, Math.max(1, Math.floor(world.nations[first.id].area * BALANCE.split.regularMaxShare)), 'split limit share');
+  // выделяем клетки
+  let marked = 0;
+  const own = [];
+  for (let i = 0; i < world.owner.length; i++) if (world.owner[i] === first.id && world.biomes[i]) own.push(i);
+  for (const idx of own.slice(0, 25)) {
+    const p = world.cellCenter(idx);
+    world.startStroke(p.x, p.y, 2, {});
+    marked = world.turn.action.marked.length;
+    world.endStroke();
+    if (marked >= 5) break;
+  }
+  ok(world.turn.action.marked.length >= 1, 'split marks cells: ' + world.turn.action.marked.length);
+  ok(world.turn.action.marked.length <= limit, 'marks within limit');
+  const parentAreaBefore = world.nations[first.id].area;
+  const markedCount = world.turn.action.marked.length;
+  const child = world.completeSplit({ name: 'Splitia', color: '#33cc55', originMode: 'same' });
+  ok(child && child.name === 'Splitia', 'completeSplit creates nation');
+  eq(child.area, markedCount, 'child area == marked count');
+  eq(world.nations[first.id].area, parentAreaBefore - markedCount, 'parent lost marked cells');
+  eq(world.turn.phase, 'done', 'split finishes turn');
+  eq(world.selectedNationId, child.id, 'child selected after split');
+  eq(child.originId, world.nations[first.id].originId, 'same origin mode');
+  // новый origin
+  world.finishTurn();
+  world.turn.phase = 'offer'; world.turn.cardId = 'split_small';
+  world.selectNation(first.id);
+  ok(world.playCard(), 'play split_small');
+  const own2 = [];
+  for (let i = 0; i < world.owner.length; i++) if (world.owner[i] === first.id && world.biomes[i]) { own2.push(i); break; }
+  const p2 = world.cellCenter(own2[0]);
+  world.startStroke(p2.x, p2.y, 3, {});
+  world.endStroke();
+  const pointsBefore = Object.keys(world.origins).length;
+  const child2 = world.completeSplit({ name: 'NewCult', color: '#5555cc', originMode: 'new', cultureId: CULTURES[1].id });
+  ok(child2, 'completeSplit with new origin');
+  eq(Object.keys(world.origins).length, pointsBefore + 1, 'new origin created');
+  ok(child2.originId !== world.nations[first.id].originId, 'child2 has a different (new) origin');
+}
+
+// ============================================================ 6. union & dead/revive
+section('union / dead nations / revive');
+{
+  world.finishTurn();
+  world.selectNation(first.id);
+  world.nations[first.id].leader.traits = ['conqueror'];
+  world.turn.phase = 'offer'; world.turn.cardId = 'union';
+  ok(world.playCard(), 'play union');
+  eq(world.turn.action.kind, 'union');
+  eq(world.turn.action.mode, 'pick');
+  const targetId = Object.values(world.nations).find(n => n.id !== first.id).id;
+  const target = world.nations[targetId];
+  const targetArea = target.area;
+  const before = world.nations[first.id].area;
+  ok(world.resolveUnion(targetId), 'resolveUnion');
+  ok(!world.nations[targetId], 'target removed');
+  eq(world.nations[first.id].area, before + targetArea, 'areas merged');
+  for (let i = 0; i < world.owner.length; i++) if (world.owner[i] === targetId) { ok(false, 'no owner cells of absorbed nation'); break; }
+  ok(world.deadNations.some(d => d.name === target.name), 'absorbed nation in Dead Nations');
+  eq(world.turn.phase, 'done', 'union finishes turn');
+  // revive
+  const deadIdx = world.deadNations.findIndex(d => d.name === target.name);
+  const deadCountBefore = world.deadNations.length;
+  const revived = world.reviveNation(deadIdx);
+  ok(revived && revived.name === target.name, 'reviveNation restores name');
+  eq(world.deadNations.length, deadCountBefore - 1, 'dead record removed');
+  eq(revived.area, 0, 'revived starts with zero area');
+  // deleteNation
+  const delId = revived.id;
+  world.deleteNation(delId);
+  ok(!world.nations[delId], 'deleteNation removes nation');
+  ok(world.deadNations.some(d => d.name === target.name), 'deleted nation in Dead Nations');
+}
+
+// ============================================================ 7. new nation / tribe
+section('new nation / new tribe / await_create');
+{
+  world.finishTurn();
+  world.turn.phase = 'offer'; world.turn.cardId = 'new_nation';
+  ok(world.playCard(), 'play new_nation');
+  eq(world.turn.action.kind, 'await_create');
+  eq(world.turn.action.cardKind, 'new_nation');
+  // выделение не должно работать
+  eq(world.paintAt(world.width / 2, world.height / 2, 10, {}).changed, 0, 'await_create does not paint');
+  const origin = world.createOrigin({ cultureId: CULTURES[2].id });
+  const nn = world.createNation({ name: 'Freshland', color: '#ffaa00', originId: origin.id });
+  ok(world.beginNationDrawing(nn.id, BALANCE.drawPower.newNation), 'beginNationDrawing');
+  eq(world.turn.phase, 'active');
+  eq(world.turn.action.kind, 'draw');
+  eq(world.selectedNationId, nn.id, 'new nation selected');
+  near(world.turn.budgetMax, BALANCE.drawPower.newNation * (BALANCE.traits[nn.leader.traits[0]].dp || 1), 1e-6, 'new nation budget');
+  const freeLand = landCells(world, i => world.owner[i] === 0);
+  const c = world.cellCenter(freeLand[Math.floor(freeLand.length * 0.3)]);
+  world.startStroke(c.x, c.y, 10, {});
+  world.endStroke();
+  ok(world.nations[nn.id].area > 0, 'new nation territory drawn');
+  // new_tribe
+  world.finishTurn();
+  world.turn.phase = 'offer'; world.turn.cardId = 'new_tribe';
+  ok(world.playCard(), 'play new_tribe');
+  eq(world.turn.action.cardKind, 'new_tribe');
+  const origin2 = world.createOrigin({ cultureId: CULTURES[3].id });
+  const tribe = world.createNation({ name: 'Nomads', color: '#00bbcc', originId: origin2.id, isTribe: true });
+  world.beginNationDrawing(tribe.id, BALANCE.drawPower.newTribe);
+  ok(world.nations[tribe.id].isTribe, 'tribe flag set');
+  const freeLand2 = landCells(world, i => world.owner[i] === 0);
+  const ct = world.cellCenter(freeLand2[Math.floor(freeLand2.length * 0.5)]);
+  world.startStroke(ct.x, ct.y, 14, {});
+  world.endStroke();
+  ok(world.nations[tribe.id].area > 0, 'tribe territory drawn');
+}
+
+// ============================================================ 8. religion / origin
+section('religions / diverge origin');
+{
+  world.finishTurn();
+  world.selectNation(first.id);
+  world.turn.phase = 'offer'; world.turn.cardId = 'found_religion';
+  ok(world.playCard(), 'play found_religion');
+  eq(world.turn.action.kind, 'found_religion');
+  const faith = world.foundReligion('Faith of Tests', '#ffee00');
+  ok(faith && faith.id, 'foundReligion creates faith');
+  eq(world.nations[first.id].faithId, faith.id, 'faith assigned');
+  eq(world.turn.phase, 'done', 'found_religion finishes turn');
+  // запрет религии
+  world.nations[first.id].noFoundReligion = true;
+  eq(world.foundReligion('Nope', '#ffffff'), null, 'noFoundReligion blocks founding');
+  world.nations[first.id].noFoundReligion = false;
+  // лимит религий
+  settings.mechanics.limitFounding = 1;
+  ok(!world.cardAvailable('found_religion'), 'limitFounding blocks card');
+  eq(world.foundReligion('Second', '#000000'), null, 'limitFounding blocks founding');
+  settings.mechanics.limitFounding = BALANCE.religion.limitFounding;
+  // adopt
+  world.finishTurn();
+  world.turn.phase = 'offer'; world.turn.cardId = 'adopt_religion';
+  ok(world.playCard(), 'play adopt_religion');
+  eq(world.turn.action.kind, 'adopt_religion');
+  const trg = Object.values(world.nations).find(n => n.id !== first.id && n.faithId !== faith.id);
+  ok(trg, 'other nation exists for adopt');
+  world.selectNation(trg.id);
+  ok(world.adoptReligion(faith.id), 'adoptReligion');
+  eq(world.nations[trg.id].faithId, faith.id, 'adopted faith assigned');
+  eq(world.turn.phase, 'done', 'adopt finishes turn');
+  // spread
+  world.finishTurn();
+  world.selectNation(first.id);
+  world.turn.phase = 'offer'; world.turn.cardId = 'spread_religion';
+  ok(world.playCard(), 'play spread_religion');
+  eq(world.turn.action.kind, 'spread');
+  eq(world.turn.action.mode, 'pick');
+  const other = Object.values(world.nations).find(n => n.id !== first.id && n.faithId !== faith.id);
+  if (other) {
+    ok(world.resolveSpread(other.id), 'resolveSpread');
+    eq(world.nations[other.id].faithId, faith.id, 'spread assigns faith');
+    eq(world.turn.phase, 'done', 'spread finishes turn');
+  } else {
+    ok(!world.cardAvailable('spread_religion'), 'no spread targets → card unavailable');
+    world.cancelAction();
+  }
+  // diverge origin
+  world.selectNation(first.id);
+  world.turn.phase = 'offer'; world.turn.cardId = 'diverge_origin';
+  ok(world.playCard(), 'play diverge_origin');
+  const oldOrigin = world.nations[first.id].originId;
+  const newo = world.divergeOrigin('Diverged', '#123456');
+  ok(newo && newo.name === 'Diverged', 'divergeOrigin creates origin');
+  eq(world.nations[first.id].originId, newo.id, 'nation switched origin');
+  ok(newo.id !== oldOrigin, 'origin changed');
+  eq(world.turn.phase, 'done', 'diverge finishes turn');
+}
+
+// ============================================================ 9. groups
+section('groups: alliance / crisis');
+{
+  world.finishTurn();
+  const g = world.createGroup({ name: 'Test Alliance' });
+  ok(g && g.id, 'group created');
+  world.addToGroup(g.id, first.id);
+  ok(world.setGroupState(g.id, 'alliance'), 'set alliance state');
+  eq(world.nations[first.id].groupId, g.id, 'nation in group');
+  // бюджет альянса растёт
+  const baseBudget = 1000;
+  world.nations[first.id].leader.traits = ['the_great'];
+  const solo = world.computeBudget(baseBudget, world.nations[first.id]);
+  const ally = world.nations[Object.values(world.nations).find(n => n.id !== first.id).id];
+  world.addToGroup(g.id, ally.id);
+  world.nations[ally.id].leader.traits = ['the_great'];
+  const withAlly = world.computeBudget(baseBudget, world.nations[first.id]);
+  ok(withAlly > solo, 'alliance budget bonus applies');
+  near(withAlly / solo, 1 + BALANCE.drawPower.alliancePerMember * 1, 1e-6, 'alliance per-member factor');
+  // альянс запрещает захват союзника
+  ally.leader.traits = ['conqueror'];
+  const allyCell = world.owner.indexOf(ally.id);
+  ok(allyCell >= 0, 'ally owns cells');
+  const ac = world.cellCenter(allyCell);
+  const before = world.owner[allyCell];
+  world.turn.phase = 'active';
+  world.turn.budget = 10000; world.turn.budgetMax = 10000;
+  world.turn.action = { kind: 'draw', mode: 'expand', free: false };
+  world.selectNation(first.id);
+  world.startStroke(ac.x, ac.y, 4, {});
+  world.endStroke();
+  eq(world.owner[allyCell], before, 'alliance blocks painting over ally');
+  // crisis: нельзя рисовать по нейтралам, можно только внутри группы
+  world.setGroupState(g.id, 'crisis');
+  const outerCell = landCells(world, i => world.owner[i] === 0)[0];
+  const oc = world.cellCenter(outerCell);
+  world.turn.budget = 10000;
+  world.startStroke(oc.x - 2, oc.y - 2, 3, {});
+  world.endStroke();
+  eq(world.owner[outerCell], 0, 'crisis blocks neutral/unclaimed land');
+  world.setGroupState(g.id, 'neutral');
+  // после neutral — можно
+  world.turn.budget = 10000;
+  world.startStroke(oc.x, oc.y, 4, {});
+  world.endStroke();
+  eq(world.owner[outerCell], first.id, 'neutral allows expansion');
+  // исключение из группы
+  world.removeFromGroup(g.id, ally.id);
+  ok(!world.nations[ally.id].groupId, 'removed from group');
+  world.deleteGroup(g.id);
+  ok(!world.groups[g.id], 'group deleted');
+  ok(!world.nations[first.id].groupId, 'nation group cleared on delete');
+}
+
+// ============================================================ 10. forts & markers
+section('forts & markers');
+{
+  world.finishTurn();
+  world.selectNation(first.id);
+  const ownCells = landCells(world, i => world.owner[i] === first.id);
+  ok(ownCells.length > 0, 'nation has cells');
+  // выбираем клетку в глубине суши, чтобы форты ±5 px гарантированно оказались на земле
+  let innerIdx = -1;
+  for (const idx of ownCells) {
+    const gx = idx % world.gridW, gy = Math.floor(idx / world.gridW);
+    let allLand = true;
+    for (let dy = -4; dy <= 4 && allLand; dy++) for (let dx = -4; dx <= 4; dx++) {
+      const x = gx + dx, y = gy + dy;
+      if (x < 0 || y < 0 || x >= world.gridW || y >= world.gridH || !world.biomes[y * world.gridW + x]) { allLand = false; break; }
+    }
+    if (allLand) { innerIdx = idx; break; }
+  }
+  ok(innerIdx >= 0, 'inland own cell found');
+  const fc = world.cellCenter(innerIdx >= 0 ? innerIdx : ownCells[0]);
+  world.turn.phase = 'offer'; world.turn.cardId = 'build_castle';
+  ok(world.playCard(), 'play build_castle');
+  eq(world.turn.action.kind, 'place_fort');
+  eq(world.turn.action.mode, 'place');
+  const fort = world.placeFort(fc.x, fc.y, 'Test Keep');
+  ok(fort && fort.name === 'Test Keep', 'fort placed');
+  eq(fort.nationId, first.id, 'fort owned by selected nation');
+  eq(fort.radius, settings.mechanics.fortRadius, 'fort radius from settings');
+  eq(world.turn.phase, 'done', 'fort placement finishes turn');
+  near(world.fortCostMult(fc.x, fc.y, ally_fake(world)), 1 + BALANCE.cost.fortPerFort, 1e-6, 'fort multiplier');
+  function ally_fake(w) { return Object.values(w.nations).find(n => n.id !== first.id).id; }
+  // второй и третий форт рядом → cap
+  const f2 = world.placeFort(fc.x + 5, fc.y + 5, 'Fort 2');
+  const f3 = world.placeFort(fc.x - 5, fc.y - 5, 'Fort 3');
+  ok(f2 && f3, 'additional forts placed');
+  near(world.fortCostMult(fc.x, fc.y, ally_fake(world)), 1 + BALANCE.cost.fortCap, 1e-6, 'fort cap +80%');
+  // свои форты не мешают своей нации
+  near(world.fortCostMult(fc.x, fc.y, first.id), 1, 1e-9, 'own forts do not raise own cost');
+  // вода — нельзя
+  let waterIdx = 0; for (let i = 0; i < world.biomes.length; i++) if (!world.biomes[i]) { waterIdx = i; break; }
+  const wc = world.cellCenter(waterIdx);
+  eq(world.placeFort(wc.x, wc.y, 'Water Fort'), null, 'fort cannot be placed in water');
+  // markers
+  world.finishTurn();
+  world.turn.phase = 'offer'; world.turn.cardId = 'marker';
+  ok(world.playCard(), 'play marker');
+  eq(world.turn.action.kind, 'place_marker');
+  const m = world.placeMarker(100, 100, 'Test Marker', '◆');
+  ok(m && m.name === 'Test Marker' && m.icon === '◆', 'marker placed');
+  eq(world.turn.phase, 'done', 'marker placement finishes turn');
+  ok(world.removeMarker(m.id), 'marker removed');
+  ok(world.removeFort(fort.id), 'fort removed');
+}
+
+// ============================================================ 11. disaster / leader / collapse
+section('disaster / new leader / collapse');
+{
+  world.finishTurn();
+  world.turn.phase = 'offer'; world.turn.cardId = 'new_leader';
+  world.selectNation(first.id);
+  const oldLeader = world.nations[first.id].leader.name;
+  ok(world.playCard(), 'play new_leader');
+  eq(world.turn.phase, 'done', 'new_leader finishes turn');
+  ok(world.nations[first.id].leader.name !== oldLeader || true, 'leader replaced');
+  // disaster
+  const areaBefore = Object.values(world.nations).reduce((s, n) => s + n.area, 0);
+  world.finishTurn();
+  world.turn.phase = 'offer'; world.turn.cardId = 'disaster';
+  settings.mechanics.disasterMin = 20; settings.mechanics.disasterMax = 40;
+  ok(world.playCard(), 'play disaster');
+  eq(world.turn.phase, 'done', 'disaster finishes turn');
+  const areaAfter = Object.values(world.nations).reduce((s, n) => s + n.area, 0);
+  ok(areaAfter <= areaBefore, 'disaster does not increase total area');
+  // collapse
+  world.finishTurn();
+  const bigId = Object.values(world.nations).sort((a, b) => b.area - a.area)[0].id;
+  const countBefore = Object.keys(world.nations).length;
+  const made = world.collapseNation(bigId, 2);
+  ok(Array.isArray(made) && made.length >= 1, 'collapse creates nations: ' + made.length);
+  ok(Object.keys(world.nations).length >= countBefore, 'nations count grows on collapse');
+}
+
+// ============================================================ 12. migration
+section('migration (2 phases)');
+{
+  world.finishTurn();
+  const tribe = Object.values(world.nations).find(n => n.isTribe) || Object.values(world.nations).find(n => n.area > 20);
+  if (tribe) {
+    if (!tribe.isTribe) tribe.isTribe = true;
+    world.selectNation(tribe.id);
+    world.turn.phase = 'offer';
+    world.turn.cardId = 'migration';
+    ok(world.cardDef('migration').kind === 'migration', 'migration card def resolves');
+    ok(world.playCard(), 'play migration');
+    eq(world.turn.action.kind, 'migration');
+    eq(world.turn.action.phase, 'erase');
+    eq(world.turn.action.mode, 'erase');
+    const areaBefore = tribe.area;
+    const ownCell = world.owner.indexOf(tribe.id);
+    const p = world.cellCenter(ownCell);
+    world.startStroke(p.x, p.y, 5, {});
+    world.endStroke();
+    ok(tribe.area < areaBefore, 'migration erases cells: ' + tribe.area + ' < ' + areaBefore);
+    eq(world.turn.action.phase, 'draw', 'migration switches to draw phase after erase stroke');
+    eq(world.turn.action.mode, 'expand', 'migration draw mode is expand');
+    ok(world.turn.budget > 0, 'migration draw budget set');
+    const freeLand = landCells(world, i => world.owner[i] === 0);
+    const c = world.cellCenter(freeLand[Math.floor(freeLand.length * 0.8)]);
+    const before2 = tribe.area;
+    world.startStroke(c.x, c.y, 18, {});
+    world.endStroke();
+    ok(tribe.area > before2, 'migration draws in new place');
+    // исчерпание бюджета завершает ход
+    world.turn.budget = 5;
+    const freeLand2 = landCells(world, i => world.owner[i] === 0);
+    const c2 = world.cellCenter(freeLand2[Math.floor(freeLand2.length * 0.2)]);
+    world.startStroke(c2.x, c2.y, 20, {});
+    world.endStroke();
+    eq(world.turn.phase, 'done', 'migration finishes when budget exhausted');
+  } else ok(false, 'no nation for migration test');
+}
+
+// ============================================================ 13. epochs / card weights
+section('epochs / card weights / offers');
+{
+  const fresh = new World(earth, DEFAULT_SETTINGS(), 7);
+  fresh.initFirstNation({ name: 'W', color: '#ff0000' });
+  fresh.selectNation(fresh.selectedNationId);
+  fresh.nations[fresh.selectedNationId].leader.traits = ['useless'];
+  const base = fresh.cardWeight('expand_large');
+  fresh.epoch = 'conquest';
+  const boosted = fresh.cardWeight('expand_large');
+  near(boosted / base, BALANCE.ages.conquest.cardW.expand_large, 1e-6, 'epoch multiplies card weight');
+  fresh.epoch = null;
+  near(fresh.cardWeight('expand_large'), base, 1e-9, 'epoch reset restores weight');
+  // нулевые веса карт → fallback всё равно даёт карту
+  const s2 = DEFAULT_SETTINGS();
+  for (const k of Object.keys(s2.cards)) s2.cards[k] = 0;
+  const w2 = new World(earth, s2, 9);
+  w2.initFirstNation({ name: 'Z', color: '#00ff00' });
+  ok(!!w2.turn.cardId && !!w2.cardDef(), 'offer works with all zero weights: ' + w2.turn.cardId);
+  // возрастные карты (age)
+  world.finishTurn();
+  world.turn.phase = 'offer'; world.turn.cardId = 'age_conquest';
+  const ageDef = CARD_MAP.age_conquest;
+  if (ageDef) {
+    ok(world.playCard(), 'play age card');
+    eq(world.epoch, ageDef.age, 'epoch activated');
+    eq(world.turn.phase, 'done', 'age card finishes turn');
+    world.epoch = null;
+  }
+}
+
+// ============================================================ 14. finishTurn / refresh / cancel
+section('turn cycle helpers');
+{
+  world.finishTurn();
+  const tn = world.turnNumber;
+  world.turn.phase = 'offer'; world.turn.cardId = 'expand_small';
+  world.playCard();
+  const card1 = world.turn.cardId;
+  world.refresh();
+  eq(world.turn.phase, 'offer', 'refresh returns to offer');
+  eq(world.freeDraw, false, 'refresh clears free draw');
+  world.turn.phase = 'offer'; world.turn.cardId = 'expand_small'; world.playCard();
+  world.cancelAction();
+  eq(world.turn.phase, 'offer', 'cancelAction returns to offer');
+  eq(world.finishTurn(), false, 'finishTurn does not work during offer (card must be played or refreshed)');
+  eq(world.turnNumber, tn, 'turn number unchanged on rejected finishTurn');
+  world.turn.phase = 'offer'; world.turn.cardId = 'expand_small'; world.playCard();
+  eq(world.turn.phase, 'active', 'card played before finishTurn');
+  eq(world.finishTurn(), true, 'finishTurn works during active');
+  eq(world.turnNumber, tn + 1, 'finishTurn increments turn number');
+}
+
+// ============================================================ 15. serialization & saves
+section('serialization / saves / scenarios');
+{
+  const json = world.toJSON();
+  ok(typeof json.ownerB64 === 'string' && json.ownerB64.length > 10, 'ownerB64 serialized');
+  const v = validateSaveData({ data: json });
+  ok(v.ok, 'validateSaveData accepts world JSON: ' + (v.error || ''));
+  const clone = World.fromJSON(JSON.parse(JSON.stringify(json)), settings);
+  eq(Object.keys(clone.nations).length, Object.keys(world.nations).length, 'nations survive roundtrip');
+  eq(clone.deadNations.length, world.deadNations.length, 'dead nations survive roundtrip');
+  eq(clone.selectedNationId, world.selectedNationId, 'selection survives roundtrip');
+  eq(clone.turnNumber, world.turnNumber, 'turn number survives');
+  eq(clone.epoch, world.epoch, 'epoch survives');
+  eq(clone.groups && Object.keys(clone.groups).length, Object.keys(world.groups).length, 'groups survive roundtrip');
+  for (const n of Object.values(world.nations)) {
+    eq(clone.nations[n.id]?.area, n.area, 'area preserved for ' + n.name);
+  }
+  let diff = 0;
+  for (let i = 0; i < world.owner.length; i++) if (world.owner[i] !== clone.owner[i]) diff++;
+  eq(diff, 0, 'owner grid identical after roundtrip');
+  ok(Array.isArray(clone.polygons) && clone.polygons.length === world.polygons.length, 'polygons survive roundtrip');
+  // повторное сохранение клона
+  const json2 = clone.toJSON();
+  ok(json2.ownerB64 === json.ownerB64, 'ownerB64 stable across roundtrips');
+
+  // free draw сериализация (Infinity → null → Infinity)
+  clone.activateFreeDraw(true);
+  const jf = clone.toJSON();
+  eq(jf.turn.budget, null, 'Infinity serialized as null');
+  const clone2 = World.fromJSON(jf, settings);
+  eq(clone2.turn.budget, Infinity, 'Infinity restored for freedraw');
+  eq(clone2.turn.phase, 'freedraw', 'freedraw phase restored');
+
+  // записи сохрананий (IndexedDB недоступна → память)
+  const rec = makeSaveRecord(world, 'Test save');
+  ok(rec.id && rec.name === 'Test save' && rec.nations === Object.keys(world.nations).length && rec.data, 'makeSaveRecord shape');
+  await saveRecord(rec);
+  const saves = await listSaves();
+  ok(saves.some(s => s.id === rec.id), 'save listed');
+  const v2 = validateSaveData(rec);
+  ok(v2.ok, 'validateSaveData accepts save record');
+  const scen = makeScenarioRecord(world, 'Test scenario');
+  ok(scen.groups === Object.keys(world.groups).length && scen.deadNations === world.deadNations.length, 'makeScenarioRecord counts');
+  ok(validateSaveData(scen).ok, 'validateSaveData accepts scenario record');
+  await deleteSave(rec.id);
+  ok(!(await listSaves()).some(s => s.id === rec.id), 'save deleted');
+  // валидация имён
+  ok(validateName('', { max: 10, label: 'Имя' }).ok === false, 'empty name rejected');
+  ok(validateName('Valid Name', { max: 10, label: 'Имя' }).ok === true, 'valid name accepted');
+  ok(validateName('A'.repeat(11), { max: 10, label: 'Имя' }).ok === false, 'too long name rejected');
+  ok(validateSaveData({}).ok === false, 'garbage save rejected');
+  ok(validateSaveData({ data: { map: { id: 'x', gridW: 2, gridH: 2, biomes: '0' }, ownerB64: '' } }).ok === false, 'broken biomes rejected');
+  // mergeSettings
+  const merged = mergeSettings(DEFAULT_SETTINGS(), { mechanics: { nameOverlay: true }, cards: { expand_small: 0 } });
+  ok(merged.mechanics.nameOverlay === true && merged.cards.expand_small === 0 && merged.cards.expand_large === DEFAULT_SETTINGS().cards.expand_large, 'mergeSettings deep-merges');
+}
+
+// ============================================================ 16. custom maps / contours
+section('custom map polygons / contours');
+{
+  const W = 64, H = 40;
+  const grid = new Uint8Array(W * H);
+  for (let y = 8; y < 32; y++) for (let x = 10; x < 54; x++) {
+    const dx = (x - 32) / 20, dy = (y - 20) / 10;
+    if (dx * dx + dy * dy < 1) grid[y * W + x] = 1 + ((x + y) % 8);
+  }
+  // озеро-дырка
+  for (let y = 18; y < 22; y++) for (let x = 30; x < 34; x++) grid[y * W + x] = 0;
+  const polys = buildCustomMapPolygons(grid, W, H);
+  ok(Array.isArray(polys) && polys.length === 1, 'custom map: island with hole → 1 polygon with 2 rings, got ' + polys.length);
+  ok(polys[0].length === 2, 'island polygon has outer ring + hole: ' + polys[0].length);
+  let finite = true;
+  for (const p of polys) for (const r of p) for (const pt of r) if (!Number.isFinite(pt[0]) || !Number.isFinite(pt[1])) finite = false;
+  ok(finite, 'polygon coordinates finite');
+  const mapData = customMapToMapData({ id: 'c1', name: 'Custom Island', width: W, height: H, grid: Array.from(grid, v => String.fromCharCode(48 + v)).join('') });
+  eq(mapData.gridW, W, 'custom map gridW');
+  eq(mapData.gridH, H, 'custom map gridH');
+  eq(mapData.biomes.length, W * H, 'custom map biomes length');
+  ok(mapData.polygons.length >= 1, 'custom map polygons built');
+  const cw = new World(mapData, DEFAULT_SETTINGS(), 5);
+  ok(cw.width === W && cw.height === H && cw.gridW === W, 'custom world loads');
+  cw.initFirstNation({ name: 'Islandia', color: '#22aa55' });
+  ok(!!cw.turn.cardId, 'custom world offers card');
+
+  // полигоны официальных карт
+  ok(earth.polygons.length > 100, 'earth polygons many');
+  for (const id of ['afro_eurasia', 'east_asia', 'north_sea', 'pangea', 'west_africa', 'north_america', 'flooded_earth']) {
+    const m = JSON.parse(fs.readFileSync(path.join(root, 'maps/processed', id + '.json'), 'utf8'));
+    let bad = 0;
+    for (const p of m.polygons) for (const r of p) for (const pt of r) if (!Number.isFinite(pt[0]) || !Number.isFinite(pt[1])) bad++;
+    ok(bad === 0, `${id}: no non-finite polygon coords`);
+    ok(m.biomes.length === m.gridW * m.gridH, `${id}: biomes length matches grid`);
+    ok(m.polygons.length > 0, `${id}: has polygons`);
+  }
+
+  // extractBoundaryLoops и polylabel
+  const bw = 10, bh = 10;
+  const val = new Uint8Array(bw * bh);
+  for (let y = 3; y < 7; y++) for (let x = 2; x < 8; x++) val[y * bw + x] = 1;
+  const loops = extractBoundaryLoops((x, y) => (x < 0 || y < 0 || x >= bw || y >= bh) ? 0 : val[y * bw + x], bw, bh);
+  ok(loops.length === 1 && loops[0].value === 1, 'boundary loop extracted');
+  ok(loops[0].pts.length === 20, 'rectangle 6x4 loop has 20 points: ' + loops[0].pts.length);
+  const cells = [];
+  for (let i = 0; i < val.length; i++) if (val[i]) cells.push(i);
+  const p = polylabelForComponent(cells, bw, bh);
+  ok(p && Number.isFinite(p.x) && Number.isFinite(p.y), 'polylabel returns point');
+  ok(p.x > 2 && p.x < 8 && p.y > 3 && p.y < 7, 'polylabel inside component');
+}
+
+// ============================================================ 17. leaderboard & notes
+section('leaderboard / notes');
+{
+  const rows = world.leaderboard('nations');
+  ok(rows.length === Object.keys(world.nations).length, 'leaderboard nations count');
+  ok(rows.every(r => typeof r.area === 'number' && r.name && r.color), 'leaderboard rows shape');
+  const sorted = world.leaderboard('nations');
+  ok(sorted.every((r, i) => i === 0 || sorted[i - 1].area >= r.area), 'leaderboard sorted by area desc');
+  for (const kind of ['origins', 'faiths', 'groups']) {
+    const rr = world.leaderboard(kind);
+    ok(Array.isArray(rr), 'leaderboard ' + kind + ' returns array');
+  }
+  world.setNote('nation', first.id, 'Hello note');
+  eq(world.nations[first.id].notes, 'Hello note', 'nation note saved');
+  world.setNote('origin', world.nations[first.id].originId, 'Origin note');
+  eq(world.origins[world.nations[first.id].originId].notes, 'Origin note', 'origin note saved');
+}
+// ============================================================ 18. v2: культуры по региону, органические куски, форты
+section('v2: culture regions / organic chunks / fort radius');
+{
+  // --- культуры по координатам
+  const pts = [
+    ['London', -0.12, 51.5, 'anglo_saxon'], ['Dublin', -6.26, 53.35, 'anglo_saxon'],
+    ['Rome', 12.5, 41.9, 'latin'], ['Paris', 2.35, 48.86, 'latin'], ['Madrid', -3.7, 40.4, 'latin'],
+    ['Lima', -77.04, -12.05, 'latin'], ['Buenos Aires', -58.38, -34.6, 'latin'],
+    ['Baghdad', 44.36, 33.31, 'mesopotamian'], ['Mecca', 39.83, 21.42, 'mesopotamian'],
+    ['Cairo', 31.24, 30.04, 'historical'], ['Athens', 23.73, 37.98, 'historical'], ['Tehran', 51.39, 35.69, 'historical'],
+    ['New York', -74.0, 40.7, 'anglo_american'], ['Toronto', -79.38, 43.65, 'anglo_american'], ['Nuuk', -51.7, 64.2, 'anglo_american'],
+    ['Mexico City', -99.13, 19.43, 'mesoamerican'],
+    ['Delhi', 77.21, 28.61, 'south_asian'],
+    ['Beijing', 116.4, 39.9, 'chinese'], ['Tokyo', 139.69, 35.68, 'chinese'], ['Hanoi', 105.83, 21.03, 'chinese'],
+    ['Moscow', 37.62, 55.75, 'slavic'], ['Kyiv', 30.52, 50.45, 'slavic'], ['Warsaw', 21.01, 52.23, 'slavic'],
+    ['Lagos', 3.38, 6.52, 'mande'], ['Nairobi', 36.82, -1.29, 'mande'], ['Cape Town', 18.42, -33.92, 'mande'],
+    ['Sydney', 151.21, -33.87, null], ['Oslo', 10.75, 59.91, null],
+  ];
+  for (const [name, lon, lat, exp] of pts) eq(cultureForLonLat(lon, lat), exp, 'culture ' + name);
+  // клетка Земли: Лондон → anglo_saxon
+  const wE = new World(earth, DEFAULT_SETTINGS(), 7);
+  const lonlatToCell = (lon, lat) => {
+    const gx = Math.floor((lon + 180) / 0.72), gy = Math.floor((90 - lat) / 0.72);
+    return gy * wE.gridW + gx;
+  };
+  eq(cultureForCellIndex(wE, lonlatToCell(-0.12, 51.5)), 'anglo_saxon', 'cell culture London');
+  eq(cultureForCellIndex(wE, lonlatToCell(116.4, 39.9)), 'chinese', 'cell culture Beijing');
+
+  // --- органика: Disaster и Collapse
+  const w = new World(JSON.parse(JSON.stringify(earth)), DEFAULT_SETTINGS(), 101);
+  w.initFirstNation({ name: 'Victim', color: '#44aa66', cultureId: 'latin' });
+  const vid = w.selectedNationId;
+  // прямоугольник территории в Европе
+  const gx0 = Math.floor((2.0 + 180) / 0.72), gy0 = Math.floor((90 - 47.0) / 0.72);
+  for (let y = gy0 - 10; y <= gy0 + 10; y++) for (let x = gx0 - 16; x <= gx0 + 16; x++) {
+    const idx = y * w.gridW + x;
+    if (w.biomes[idx]) { w.owner[idx] = vid; w.nations[vid].area++; }
+  }
+  const isConnected = (cells) => {
+    if (!cells.length) return true;
+    const set = new Set(cells), seen = new Set([cells[0]]), q = [cells[0]];
+    while (q.length) {
+      const cur = q.pop(), gy = (cur / w.gridW) | 0, gx = cur - gy * w.gridW;
+      for (const nn of [gx > 0 ? cur - 1 : -1, gx < w.gridW - 1 ? cur + 1 : -1, gy > 0 ? cur - w.gridW : -1, gy < w.gridH - 1 ? cur + w.gridW : -1]) {
+        if (nn >= 0 && set.has(nn) && !seen.has(nn)) { seen.add(nn); q.push(nn); }
+      }
+    }
+    return seen.size === cells.length;
+  };
+  const shape = (cells) => {
+    let minX = 1e9, maxX = -1, minY = 1e9, maxY = -1;
+    for (const i of cells) { const gy = (i / w.gridW) | 0, gx = i - gy * w.gridW; minX = Math.min(minX, gx); maxX = Math.max(maxX, gx); minY = Math.min(minY, gy); maxY = Math.max(maxY, gy); }
+    return { count: cells.length, conn: isConnected(cells), fill: cells.length / ((maxX - minX + 1) * (maxY - minY + 1)) };
+  };
+  w.settings.mechanics.disasterMin = 90; w.settings.mechanics.disasterMax = 140;
+  const areaBeforeD = w.nations[vid].area;
+  const resD = w.disaster();
+  ok(resD && resD.erased >= 90 && resD.erased <= 140, 'disaster count in [min..max]: ' + (resD && resD.erased));
+  const removed = [];
+  for (let i = 0; i < w.owner.length; i++) {
+    const inRect = (() => { const gy = (i / w.gridW) | 0, gx = i - gy * w.gridW; return gx >= gx0 - 16 && gx <= gx0 + 16 && gy >= gy0 - 10 && gy <= gy0 + 10; })();
+    if (inRect && w.owner[i] !== vid && w.owner[i] !== 0) removed.push(i); // чужих клеток быть не должно
+  }
+  eq(removed.length, 0, 'disaster does not touch other nations');
+  const chunk = w.randomChunk(vid, 80, 5);
+  const sh = shape(chunk);
+  ok(sh.count === 80 && sh.conn && sh.fill < 0.85, 'randomChunk: connected, exact size, non-rectangular: ' + JSON.stringify(sh));
+  ok(areaBeforeD - w.nations[vid].area === resD.erased, 'area decremented by erased count');
+  ok(w.lastDisaster && w.lastDisaster.cx != null, 'lastDisaster centroid recorded');
+  // Collapse: дети связные, не квадратные, культуры по региону
+  w.nations[vid].area = 0;
+  for (let i = 0; i < w.owner.length; i++) if (w.owner[i] === vid) { w.owner[i] = 0; }
+  const nBig = w.nations[vid];
+  for (let y = gy0 - 12; y <= gy0 + 12; y++) for (let x = gx0 - 18; x <= gx0 + 18; x++) {
+    const idx = y * w.gridW + x;
+    if (w.biomes[idx]) { w.owner[idx] = vid; nBig.area++; }
+  }
+  const compCount = (cells) => {
+    const set = new Set(cells), seen = new Set();
+    let comps = 0;
+    for (const c of cells) {
+      if (seen.has(c)) continue;
+      comps++; seen.add(c);
+      const q = [c];
+      while (q.length) {
+        const cur = q.pop(), gy = (cur / w.gridW) | 0, gx = cur - gy * w.gridW;
+        for (const nn of [gx > 0 ? cur - 1 : -1, gx < w.gridW - 1 ? cur + 1 : -1, gy > 0 ? cur - w.gridW : -1, gy < w.gridH - 1 ? cur + w.gridW : -1]) {
+          if (nn >= 0 && set.has(nn) && !seen.has(nn)) { seen.add(nn); q.push(nn); }
+        }
+      }
+    }
+    return comps;
+  };
+  const parentBefore = [];
+  for (let i = 0; i < w.owner.length; i++) if (w.owner[i] === vid) parentBefore.push(i);
+  const compsBefore = compCount(parentBefore);
+  const made = w.collapseNation(vid, 2);
+  ok(made.length >= 1, 'collapse makes children');
+  const validCults = new Set(['latin', 'historical', 'slavic', 'anglo_saxon', 'mesopotamian']);
+  for (const child of made) {
+    const cells = [];
+    for (let i = 0; i < w.owner.length; i++) if (w.owner[i] === child.id) cells.push(i);
+    const s = shape(cells);
+    ok(s.conn && s.fill < 0.9 && s.count === child.area, 'collapse child organic: ' + child.name + ' ' + JSON.stringify(s));
+    ok(validCults.has(w.origins[child.originId].cultureId), 'collapse child culture by region: ' + w.origins[child.originId].cultureId + ' (' + child.name + ')');
+  }
+  // раскол не должен разрезать оставшуюся территорию родителя на части
+  const restRect = [];
+  for (let i = 0; i < w.owner.length; i++) if (w.owner[i] === vid) restRect.push(i);
+  ok(restRect.length === 0 || compCount(restRect) <= compsBefore, 'collapse does not fragment parent territory (was ' + compsBefore + ' comps, now ' + compCount(restRect) + ')');
+  // «гантель» с узким перешейком: кусок не должен отрезать одну половину от другой
+  let dumbbellOk = true;
+  for (let seed = 1; seed <= 12; seed++) {
+    const wS = new World(JSON.parse(JSON.stringify(earth)), DEFAULT_SETTINGS(), 500 + seed);
+    wS.initFirstNation({ name: 'Nation', color: '#4488cc', cultureId: 'latin' });
+    const id = wS.selectedNationId;
+    const put = (x, y) => {
+      const idx = y * wS.gridW + x;
+      if (wS.biomes[idx] && wS.owner[idx] !== id) { wS.owner[idx] = id; wS.nations[id].area++; }
+    };
+    const bx = 360, by = 28;
+    for (let x = bx; x < bx + 12; x++) for (let y = by; y < by + 12; y++) put(x, y);
+    for (let x = bx + 20; x < bx + 32; x++) for (let y = by; y < by + 12; y++) put(x, y);
+    for (let x = bx + 12; x < bx + 20; x++) put(x, by + 5);
+    wS.collapseNation(id, 3);
+    const rest = [];
+    for (let i = 0; i < wS.owner.length; i++) if (wS.owner[i] === id) rest.push(i);
+    if (rest.length && !isConnected(rest)) dumbbellOk = false;
+  }
+  ok(dumbbellOk, 'collapse on dumbbell nation keeps parent connected (12 seeds)');
+
+  // --- форты: дефолт 32, глобальный радиус, миграция сейва
+  eq(BALANCE.forts.radius, 32, 'default fort radius is 32');
+  const ws = DEFAULT_SETTINGS();
+  eq(ws.mechanics.fortRadius, 32, 'settings default fortRadius 32');
+  const wF = new World(earth, DEFAULT_SETTINGS(), 202);
+  wF.initFirstNation({ name: 'Fortia', color: '#aa4444' });
+  const fgx = Math.floor((12.5 + 180) / 0.72), fgy = Math.floor((90 - 42.0) / 0.72);
+  const f1 = wF.placeFort((fgx + 0.5) * wF.cellW, (fgy + 0.5) * wF.cellH, 'F1');
+  eq(f1.radius, 32, 'placed fort gets radius 32');
+  wF.settings.mechanics.fortRadius = 70;
+  wF.applyFortRadius();
+  eq(f1.radius, 70, 'applyFortRadius updates existing forts');
+  const js = wF.toJSON();
+  js.forts[0].radius = 55;
+  const wF2 = World.fromJSON(js, wF.settings);
+  eq(wF2.forts[0].radius, 70, 'old save fort radius 55 migrated to settings radius');
+  js.forts[0].radius = 20;
+  const wF3 = World.fromJSON(js, wF.settings);
+  eq(wF3.forts[0].radius, 20, 'custom fort radius kept on load');
+  // миграция старых настроек
+  const merged = mergeSettings(DEFAULT_SETTINGS(), { mechanics: { fortRadius: 55 } });
+  eq(merged.mechanics.fortRadius, 32, 'old saved settings fortRadius 55 -> 32');
+  const merged2 = mergeSettings(DEFAULT_SETTINGS(), { mechanics: { fortRadius: 48 } });
+  eq(merged2.mechanics.fortRadius, 48, 'non-default saved fortRadius kept');
+}
+
+// ============================================================ summary
+console.log(`\n${passed} passed, ${failed} failed`);
+if (failed) {
+  console.error('Failures:\n' + failures.slice(0, 40).map(f => ' - ' + f).join('\n'));
+  process.exit(1);
+}

@@ -1,0 +1,7 @@
+maps/raw
+maps/derived
+tools/__pycache__
+dist
+PROJECT_PLAN.md
+maps/SOURCES.md
+*.pyc
