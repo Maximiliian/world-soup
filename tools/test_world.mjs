@@ -383,6 +383,62 @@ section('groups removed / origin model / old saves');
   ok(!('cultureId' in migrated.origins[migrated.nations[first.id].originId]), 'old cultureId stripped');
   eq(migrated.origins[migrated.nations[first.id].originId].kind, 'self', 'old origin becomes self');
   ok(migrated.toJSON().groups === undefined, 'groups not serialized');
+
+  // Цепочка «от страны» поднимается к корню: персы → османы → месопотамия ⇒ у месопотамии «от персов»
+  {
+    const wC = new World(JSON.parse(JSON.stringify(earth)), DEFAULT_SETTINGS(), 777);
+    wC.initFirstNation({ name: 'Персы', color: '#cc8844' });
+    const pers = wC.selectedNation();
+    pers.leader.traits = ['the_great'];
+    const gx0 = Math.floor((2.0 + 180) / 0.72), gy0 = Math.floor((90 - 47.0) / 0.72);
+    for (let y = gy0 - 12; y <= gy0 + 12; y++) for (let x = gx0 - 20; x <= gx0 + 20; x++) {
+      const idx = y * wC.gridW + x;
+      if (wC.biomes[idx] && wC.owner[idx] === 0) { wC.owner[idx] = pers.id; pers.area++; }
+    }
+    const splitOff = (parentId, name, rowY, want) => {
+      wC.selectNation(parentId);
+      wC.turn.phase = 'offer'; wC.turn.cardId = 'split_regular';
+      if (!wC.playCard()) return null;
+      const ownC = [];
+      for (let i = 0; i < wC.owner.length; i++) if (wC.owner[i] === parentId && wC.biomes[i]) ownC.push(i);
+      const limit = wC.turn.action.limit;
+      for (const idx of ownC) {
+        const gy = (idx / wC.gridW) | 0;
+        if (gy !== rowY) continue;
+        const p = wC.cellCenter(idx);
+        wC.startStroke(p.x, p.y, 2, {});
+        wC.endStroke();
+        if (wC.turn.action.marked.length >= Math.max(1, Math.min(limit, want))) break;
+      }
+      const child = wC.completeSplit({ name, color: '#5577bb' });
+      wC.finishTurn();
+      if (child) child.leader.traits = ['the_great'];
+      return child;
+    };
+    const osm = splitOff(pers.id, 'Османы', gy0 - 12, 4);
+    ok(osm && osm.area >= 1, 'chain: Ottomans split off Persians');
+    const oOsm = wC.origins[osm.originId];
+    ok(oOsm.kind === 'from' && oOsm.parentNationId === pers.id && oOsm.parentName === 'Персы', 'chain: Ottomans origin is from Persians');
+    eq(wC.originTypeLabel(oOsm), 'От страны «Персы»', 'chain: Ottomans label is from Persians');
+    const mes = splitOff(osm.id, 'Месопотамия', gy0 - 12, 1);
+    ok(mes && mes.area >= 1, 'chain: Mesopotamia split off Ottomans');
+    const oMes = wC.origins[mes.originId];
+    ok(oMes.id === oOsm.id, 'chain: Mesopotamia inherits the same root origin as Ottomans (from Persians)');
+    ok(oMes.parentNationId === pers.id && oMes.parentName === 'Персы' && oMes.color === '#cc8844', 'chain: root origin points to Persians and keeps its color');
+    eq(wC.originTypeLabel(oMes), 'От страны «Персы»', 'chain: Mesopotamia label is from Persians');
+    ok(Object.keys(wC.origins).length === 2, 'chain: no extra intermediate origin created (pers self + pers from)');
+    ok(wC.originFromNation(mes).id === oOsm.id, 'chain: further split still resolves to root origin');
+    // старый сейв с промежуточным происхождением «от османов» при загрузке поднимается к корню
+    const legacy = JSON.parse(JSON.stringify(wC.toJSON()));
+    const legId = Math.max(...Object.keys(legacy.origins).map(Number)) + 1;
+    legacy.nextIds.origin = legId + 1;
+    legacy.origins[legId] = { id: legId, name: 'Османы', color: '#5577bb', kind: 'from', parentNationId: osm.id, parentName: 'Османы', notes: '' };
+    legacy.nations[mes.id].originId = legId;
+    const wL = World.fromJSON(legacy, DEFAULT_SETTINGS());
+    ok(wL.nations[mes.id].originId === oOsm.id, 'legacy chain: Mesopotamia origin repointed to Persians root');
+    ok(!wL.origins[legId], 'legacy chain: intermediate origin removed');
+    eq(wL.originTypeLabel(wL.origins[wL.nations[mes.id].originId]), 'От страны «Персы»', 'legacy chain: label points to Persians');
+  }
 }
 
 // ============================================================ 10. forts & markers

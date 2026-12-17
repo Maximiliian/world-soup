@@ -187,14 +187,33 @@ export class World {
   }
 
   // Происхождение «от страны»: одно на родителя (общее для всех его расколов).
+  // Цепочка поднимается к корню: если страна-родитель сама произошла от другой страны
+  // (персы → османы → месопотамия), то ребёнок получает корневое происхождение («от персов»).
   originFromNation(parent) {
     if (!parent) return this.createOrigin();
+    const parentOrigin = parent.originId ? this.origins[parent.originId] : null;
+    if (parentOrigin && parentOrigin.kind === 'from') return this._rootOrigin(parentOrigin);
     const existing = Object.values(this.origins).find(o => o.kind === 'from' && o.parentNationId === parent.id);
     if (existing) return existing;
     return this.createOrigin({
       name: parent.name, color: parent.color, kind: 'from',
       parentNationId: parent.id, parentName: parent.name,
     });
+  }
+
+  // Корневое происхождение цепочки «от страны»: идём по parentNationId, пока родитель
+  // сам имеет происхождение «от страны»; останавливаемся на стране со «своим» происхождением.
+  _rootOrigin(o) {
+    const seen = new Set();
+    let cur = o;
+    while (cur && cur.kind === 'from' && cur.parentNationId != null && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      const p = this.nations[cur.parentNationId] || this.deadNations.find(d => d.id === cur.parentNationId);
+      const po = p && p.originId != null ? this.origins[p.originId] : null;
+      if (!po || po.kind !== 'from' || seen.has(po.id)) break;
+      cur = po;
+    }
+    return cur || o;
   }
 
   createFaith({ name, color, foundedBy = null }) {
@@ -1453,6 +1472,26 @@ export class World {
         n.originId = o.id;
       }
       if (n.leader && n.leader.yearsInPower == null) n.leader.yearsInPower = 0;
+    }
+    // Старые сейвы: цепочка «от страны» поднимается к корню (османы от персов → месопотамия от османов
+    // получает то же происхождение «от персов»), промежуточные происхождения без ссылок удаляются.
+    const bypassed = new Set();
+    const migrateOrigin = (holder) => {
+      const o = w.origins[holder.originId];
+      if (!o || o.kind !== 'from') return;
+      const root = w._rootOrigin(o);
+      if (root && root.id !== o.id) { bypassed.add(o.id); holder.originId = root.id; }
+    };
+    for (const n of Object.values(w.nations)) migrateOrigin(n);
+    for (const d of w.deadNations) migrateOrigin(d);
+    if (bypassed.size) {
+      const usedOrigins = new Set();
+      for (const n of Object.values(w.nations)) usedOrigins.add(n.originId);
+      for (const d of w.deadNations) if (d.originId != null) usedOrigins.add(d.originId);
+      for (const id of bypassed) {
+        const o = w.origins[id];
+        if (o && o.kind === 'from' && !usedOrigins.has(id)) delete w.origins[id];
+      }
     }
     for (const o of Object.values(w.origins)) {
       w.nextIds.origin = Math.max(w.nextIds.origin, (o.id | 0) + 1);

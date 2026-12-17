@@ -1719,7 +1719,10 @@ class Game {
 
     const originRow = h('div', { class: 'form-row' });
     const originRadios = [];
-    for (const [val, text] of [['from', `От страны «${parent.name}»`], ['self', 'Своё происхождение']]) {
+    // Если родитель сам произошёл от страны, цепочка поднимается к корню (османы от персов → месопотамия тоже «от персов»).
+    const parentOrigin = parent.originId ? w.origins[parent.originId] : null;
+    const fromName = (parentOrigin && parentOrigin.kind === 'from') ? (parentOrigin.parentName || parent.name) : parent.name;
+    for (const [val, text] of [['from', `От страны «${fromName}»`], ['self', 'Своё происхождение']]) {
       const r = h('input', { type: 'radio', name: 'split-origin', value: val, checked: val === 'from' });
       r.addEventListener('change', () => { if (r.checked) originMode = val; });
       originRadios.push(r);

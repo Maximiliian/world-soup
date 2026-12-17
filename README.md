@@ -17,7 +17,7 @@ npm run serve:dist     # http://127.0.0.1:8124 — собранная верси
 ## Проверки
 
 ```powershell
-npm test                         # логика мира: 689 тестов
+npm test                         # логика мира: 701 тест
 node tools/qa_mobile.mjs         # телефон: раскладка, жесты, шторка, инспектор, модалки (dev)
 npm run build; npm run serve:dist
 $env:QA_DIST=1; node tools/qa_mobile.mjs   # + PWA: service worker, офлайн-перезагрузка, офлайн-карта
