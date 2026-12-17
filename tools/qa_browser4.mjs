@@ -1,4 +1,4 @@
-// Браузерная QA (часть D): главное меню (поиск карт, окно первой нации с Random Color / Random Nation Name),
+// Браузерная QA (часть D): главное меню (поиск карт, окно первой нации с Случайный цвет / Случайное имя),
 // Collapse (Divisive + Split) через UI, удаление нации из инспектора с подтверждением,
 // инспекторы Origin / Faith / Group / Fort / Marker через «Списки», переключатели Tribe и запрета религии.
 // Запуск: node tools/qa_browser4.mjs   (нужен сервер на 127.0.0.1:8123)
@@ -185,7 +185,7 @@ const qa = {
 
 try {
   // ============================================================ D0: главное меню, поиск карт, окно первой нации
-  await step('D0: главное меню — поиск по картам, окно первой нации с Random Color / Random Nation Name', async () => {
+  await step('D0: главное меню — поиск по картам, окно первой нации с Случайный цвет / Случайное имя', async () => {
     await page.navigate(BASE, { waitMs: 250 });
     await page.waitFor('window.__game && window.__game._booted', { label: 'boot' });
     await page.sleep(400);
@@ -213,21 +213,27 @@ try {
     await page.sleep(350);
     ok((await qa.modalTitle() || '').includes('первую нацию'), 'открыто окно «Создайте первую нацию»');
     const dlg = await page.eval(`(() => { const r = document.querySelector('${LAST}'); const btns = [...r.querySelectorAll('button')].map(b => b.textContent.trim()); return { btns, name: r.querySelector('input[type=text]').value, color: r.querySelector('input[type=color]').value }; })()`);
-    ok(dlg.btns.includes('Random Nation Name') && dlg.btns.includes('Random Color'), 'в окне есть кнопки Random Nation Name и Random Color: ' + JSON.stringify(dlg.btns));
+    ok(dlg.btns.includes('Случайное имя') && dlg.btns.includes('Случайный цвет'), 'в окне есть кнопки Случайное имя и Случайный цвет: ' + JSON.stringify(dlg.btns));
     ok(!!dlg.name && /^#[0-9a-f]{6}$/i.test(dlg.color), 'имя и цвет сгенерированы: ' + dlg.name + ' ' + dlg.color);
     const nameBefore = dlg.name;
     let changed = false;
     for (let i = 0; i < 8 && !changed; i++) {
-      await qa.clickIn('Random Nation Name');
+      await qa.clickIn('Случайное имя');
       const v = await page.eval(`document.querySelector('${LAST} input[type=text]').value`);
       if (v !== nameBefore) changed = true;
     }
-    ok(changed, 'Random Nation Name меняет имя в поле ввода');
+    ok(changed, 'Случайное имя меняет имя в поле ввода');
     await qa.setVal(`${LAST} input[type=color]`, '#3fa7d6');
     await qa.setVal(`${LAST} input[type=text]`, 'Roma');
     await qa.clickIn('Начать игру');
     await page.waitFor('window.__game.world && !document.querySelector("#modal-root .modal-backdrop")', { label: 'game started' });
     await page.sleep(450);
+    await page.eval("(() => { const g = window.__game, w = g.world; let idx = -1; for (let i = 0; i < w.biomes.length && idx < 0; i++) { if (!w.biomes[i] || w.owner[i] !== 0) continue; const gy = (i / w.gridW) | 0, gx = i - gy * w.gridW; if (gx > w.gridW * 0.3 && gx < w.gridW * 0.7 && gy > w.gridH * 0.3 && gy < w.gridH * 0.7) idx = i; } const c = w.cellCenter(idx); for (let k = 0; k < 5; k++) { w.startStroke(c.x + k * 14, c.y, 20, {}); w.endStroke(); } g.onWorldChanged({ borders: true, labels: true }); g.refreshUI(); return true; })()");
+    await page.sleep(200);
+    await page.clickSel('#btn-play-card');
+    await page.sleep(350);
+    await page.eval("(() => { const b = [...document.querySelectorAll('.modal-foot .btn')].find(x => x.textContent.trim() === 'Пропустить'); if (b) b.click(); return !!b; })()");
+    await page.sleep(250);
     const s = await qa.state();
     ok(s && s.selectedName === 'Roma' && s.phase === 'offer', 'нация Roma создана с выбранным цветом: ' + await page.eval(`window.__game.world.nations[window.__game.world.selectedNationId].color`));
     ok(await page.eval(`window.__game.world.nations[window.__game.world.selectedNationId].color.toLowerCase() === '#3fa7d6'`), 'цвет из окна первой нации применился');
@@ -256,7 +262,7 @@ try {
     ok(s.nations > before.nations, 'появились отколовшиеся нации: ' + before.nations + ' → ' + s.nations + ' (' + s.nationNames.join(', ') + ')');
     ok(s.areas.Roma < before.areas.Roma, 'площадь Roma уменьшилась: ' + before.areas.Roma + ' → ' + s.areas.Roma);
     const toastTxt = await page.eval(`document.querySelector('#toasts').innerText`);
-    ok(toastTxt.includes('Раскол') && toastTxt.includes('Collapse'), 'уведомление о Collapse показано: ' + JSON.stringify(toastTxt.split('\n')[0]));
+    ok(toastTxt.includes('Раскол') && toastTxt.includes('Раскольник'), 'уведомление о серии расколов показано: ' + JSON.stringify(toastTxt.split('\n')[0]));
     // инспектор не сломался, если был открыт на Roma
     await shot('51_collapse');
     await qa.endTurn();
@@ -273,7 +279,11 @@ try {
     await page.sleep(160);
     s = await qa.state();
     ok(s.inspector === 'nation' && s.inspectorId === victimId, 'инспектор открыт на нации «' + victimName + '»');
+    // компактный инспектор: раскрываем параметры нации
+    if (await page.eval("!!document.querySelector('#inspector .insp-more')")) { await page.clickSel('#inspector .insp-more'); await page.sleep(180); }
     const before = await qa.state();
+    const scrollDel = () => page.eval("(() => { const b = [...document.querySelectorAll('#inspector button')].find(x => x.textContent.trim() === 'Удалить нацию'); if (b) b.scrollIntoView({ block: 'center', behavior: 'instant' }); return !!b; })()");
+    await scrollDel(); await page.sleep(150);
     await qa.clickIn('Удалить нацию', '#inspector');
     await page.sleep(200);
     ok((await qa.modalTitle() || '').includes('Удалить нацию'), 'открылось подтверждение «Удалить нацию?»');
@@ -282,6 +292,7 @@ try {
     await page.sleep(180);
     s = await qa.state();
     ok(s.modal === 0 && s.nationIds.includes(victimId), 'Esc отменяет удаление — нация на месте');
+    await scrollDel(); await page.sleep(80);
     await qa.clickIn('Удалить нацию', '#inspector');
     await page.sleep(200);
     await qa.clickFootDanger();
@@ -325,7 +336,7 @@ try {
     await qa.clickRow('Тест-вера');
     let s = await qa.state();
     ok(s.modal === 0 && s.inspector === 'faith' && s.inspectorId === prep.faith, 'клик по религии в «Списках» открывает Faith Inspector');
-    ok((await page.eval(`document.querySelector('#inspector h2').innerText`)).includes('Faith Inspector'), 'заголовок Faith Inspector');
+    ok((await page.eval(`document.querySelector('#inspector h2').innerText`)).includes('Религия'), 'заголовок Faith Inspector');
     await qa.setVal('#inspector input[type=text]', 'Вера-2', 'change');
     await page.sleep(120);
     ok(await page.eval(`window.__game.world.faiths[${prep.faith}].name`) === 'Вера-2', 'имя религии изменено через инспектор');
@@ -381,13 +392,14 @@ try {
     s = await qa.state();
     ok(s.inspector === 'nation' && s.inspectorId === prep.sel, 'клик по нации в «Списках» открывает Nation Inspector');
 
-    // --- переключатели в Nation Inspector
+    // --- переключатели в Nation Inspector (раскрываем компактный инспектор)
+    if (await page.eval("!!document.querySelector('#inspector .insp-more')")) { await page.clickSel('#inspector .insp-more'); await page.sleep(180); }
     const chk = async (label) => page.eval(`(() => { const lbls = [...document.querySelectorAll('#inspector label.check')]; const l = lbls.find(x => x.textContent.includes(${JSON.stringify(label)})); if (!l) return null; const c = l.querySelector('input[type=checkbox]'); c.click(); return c.checked; })()`);
-    let tribe = await chk('Tribe (племя)');
+    let tribe = await chk('Кочевое племя');
     await page.sleep(140);
     ok(tribe === true && await page.eval(`window.__game.world.nations[${prep.sel}].isTribe === true`), 'переключатель Tribe (племя) включает isTribe');
     await page.eval(`(() => { const n = window.__game.world.nations[${prep.sel}]; n.isTribe = true; window.__game.refreshUI(); })()`);
-    tribe = await chk('Tribe (племя)');
+    tribe = await chk('Кочевое племя');
     await page.sleep(140);
     ok(tribe === false && await page.eval(`window.__game.world.nations[${prep.sel}].isTribe === false`), 'переключатель Tribe (племя) выключает isTribe');
     let noFaith = await chk('Не может основывать религию');

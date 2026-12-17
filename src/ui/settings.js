@@ -39,71 +39,71 @@ export function renderSettings(game, onChange) {
   }
 
   // ---- Leadership (черты)
-  root.appendChild(section('Leadership — вероятности черт лидеров (0 — отключить)'));
+  root.appendChild(section('Черты лидеров — вероятность выпадения (0 — отключить)'));
   for (const t of TRAITS) {
-    root.appendChild(sliderRow(`${t.name} · ${t.ru}`, s.traits[t.id] ?? 0, {
+    root.appendChild(sliderRow(`${t.ru || t.name}`, s.traits[t.id] ?? 0, {
       min: 0, max: 100, step: 1, title: t.desc,
       onInput: (v) => { s.traits[t.id] = v; onChange && onChange(); },
     }));
   }
-  root.appendChild(h('div', { class: 'small muted', text: 'Useless и Coward выпадают, только если все остальные черты выставлены в 0.' }));
+  root.appendChild(h('div', { class: 'small muted', text: '«Бесполезный» и «Трус» выпадают, только если все остальные черты выставлены в 0.' }));
 
   // ---- Mechanics
-  root.appendChild(section('Mechanics'));
+  root.appendChild(section('Механика'));
   const mech = s.mechanics;
-  root.appendChild(sliderRow('Collapse (расколов)', mech.collapseCount, {
-    min: 1, max: 10, step: 1, title: 'Сколько случайных расколов делает Collapse у черты Divisive',
+  root.appendChild(sliderRow('Число расколов', mech.collapseCount, {
+    min: 1, max: 10, step: 1, title: 'Сколько случайных расколов происходит при расколе у черты «Раскольник»',
     onInput: (v) => { mech.collapseCount = v; onChange && onChange(); },
   }));
-  root.appendChild(sliderRow('Destroy Forts Chance', mech.destroyFortsChance, {
+  root.appendChild(sliderRow('Шанс разрушить форт', mech.destroyFortsChance, {
     min: 0, max: 1, step: 0.05, fmt: (v) => Number(v).toFixed(2), title: 'Шанс разрушения форта при захвате его клетки',
     onInput: (v) => { mech.destroyFortsChance = v; onChange && onChange(); },
   }));
-  root.appendChild(sliderRow('Fort Radius (радиус форта)', mech.fortRadius, {
+  root.appendChild(sliderRow('Радиус форта', mech.fortRadius, {
     min: 12, max: 160, step: 1, title: 'Радиус действия форта в мировых px (применяется ко всем фортам сразу)',
     onInput: (v) => { mech.fortRadius = v; onChange && onChange(); },
   }));
-  root.appendChild(sliderRow('Migration Chance', mech.migrationChance, {
-    min: 0, max: 1, step: 0.05, fmt: (v) => Number(v).toFixed(2), title: 'Шанс, что вместо Expand у племени выпадет Migration',
+  root.appendChild(sliderRow('Шанс переселения', mech.migrationChance, {
+    min: 0, max: 1, step: 0.05, fmt: (v) => Number(v).toFixed(2), title: 'Шанс, что вместо расширения у племени выпадет переселение',
     onInput: (v) => { mech.migrationChance = v; onChange && onChange(); },
   }));
   const clampDisaster = () => {
     if (mech.disasterMax < mech.disasterMin) mech.disasterMax = mech.disasterMin;
     onChange && onChange();
   };
-  root.appendChild(sliderRow('Disaster min', mech.disasterMin, {
-    min: 0, max: 500, step: 5, title: 'Минимум стираемых клеток у Disaster',
+  root.appendChild(sliderRow('Катастрофа — минимум', mech.disasterMin, {
+    min: 0, max: 500, step: 5, title: 'Минимум стираемых клеток при катастрофе',
     onInput: (v) => { mech.disasterMin = v; clampDisaster(); },
   }));
-  root.appendChild(sliderRow('Disaster max', mech.disasterMax, {
-    min: 0, max: 1000, step: 5, title: 'Максимум стираемых клеток у Disaster',
+  root.appendChild(sliderRow('Катастрофа — максимум', mech.disasterMax, {
+    min: 0, max: 1000, step: 5, title: 'Максимум стираемых клеток при катастрофе',
     onInput: (v) => { mech.disasterMax = v; if (mech.disasterMax < mech.disasterMin) mech.disasterMin = mech.disasterMax; onChange && onChange(); },
   }));
-  root.appendChild(sliderRow('Limit Founding', mech.limitFounding, {
+  root.appendChild(sliderRow('Лимит религий', mech.limitFounding, {
     min: 0, max: 20, step: 1, title: 'Максимум религий в мире (0 — без ограничения)',
     onInput: (v) => { mech.limitFounding = v; onChange && onChange(); },
   }));
-  root.appendChild(checkRow('Tribal Start (первая нация — племя)', mech.tribalStart, (v) => { mech.tribalStart = v; onChange && onChange(); }));
-  root.appendChild(checkRow('Enable Borders (обводка границ)', mech.enableBorders, (v) => { mech.enableBorders = v; onChange && onChange(); }));
-  root.appendChild(checkRow('Name Overlay (подписи на карте)', mech.nameOverlay, (v) => { mech.nameOverlay = v; onChange && onChange(); }));
-  root.appendChild(checkRow('Show Marker Labels (подписи маркеров)', mech.showMarkerLabels !== false, (v) => { mech.showMarkerLabels = v; onChange && onChange(); }));
-  root.appendChild(checkRow('Tutorial Mode (подсказки по ходу игры)', mech.tutorialMode, (v) => { mech.tutorialMode = v; onChange && onChange(); }));
-  root.appendChild(checkRow('Tooltips (подсказки при наведении)', mech.tooltips, (v) => { mech.tooltips = v; onChange && onChange(); }));
+  root.appendChild(checkRow('Старт племенем (первая нация — племя)', mech.tribalStart, (v) => { mech.tribalStart = v; onChange && onChange(); }));
+  root.appendChild(checkRow('Границы (обводка)', mech.enableBorders, (v) => { mech.enableBorders = v; onChange && onChange(); }));
+  root.appendChild(checkRow('Названия (подписи на карте)', mech.nameOverlay, (v) => { mech.nameOverlay = v; onChange && onChange(); }));
+  root.appendChild(checkRow('Подписи маркеров', mech.showMarkerLabels !== false, (v) => { mech.showMarkerLabels = v; onChange && onChange(); }));
+  root.appendChild(checkRow('Подсказки по ходу игры', mech.tutorialMode, (v) => { mech.tutorialMode = v; onChange && onChange(); }));
+  root.appendChild(checkRow('Подсказки при наведении', mech.tooltips, (v) => { mech.tooltips = v; onChange && onChange(); }));
 
   // ---- Audio
-  root.appendChild(section('Audio'));
+  root.appendChild(section('Звук'));
   const aud = s.audio;
   root.appendChild(sliderRow('Громкость', aud.volume, {
     min: 0, max: 1, step: 0.05, fmt: (v) => `${Math.round(v * 100)}%`,
     onInput: (v) => { aud.volume = v; onChange && onChange(); },
   }));
-  root.appendChild(checkRow('Master (звук включён)', aud.master, (v) => { aud.master = v; onChange && onChange(); }));
-  root.appendChild(checkRow('SFX (эффекты)', aud.sfx, (v) => { aud.sfx = v; onChange && onChange(); }));
+  root.appendChild(checkRow('Общий звук', aud.master, (v) => { aud.master = v; onChange && onChange(); }));
+  root.appendChild(checkRow('Эффекты', aud.sfx, (v) => { aud.sfx = v; onChange && onChange(); }));
 
   // ---- Video
-  root.appendChild(section('Video'));
+  root.appendChild(section('Изображение'));
   const vid = s.video;
-  root.appendChild(sliderRow('UI Scale (масштаб интерфейса)', vid.uiScale, {
+  root.appendChild(sliderRow('Масштаб интерфейса', vid.uiScale, {
     min: BALANCE.video.minUiScale, max: BALANCE.video.maxUiScale, step: 0.05,
     fmt: (v) => `${Number(v).toFixed(2)}×`,
     onInput: (v) => { vid.uiScale = v; onChange && onChange(); },
@@ -111,7 +111,7 @@ export function renderSettings(game, onChange) {
   const fpsSel = h('select', {});
   for (const v of [30, 60, 120, 0]) fpsSel.appendChild(h('option', { value: String(v), text: v === 0 ? 'Без ограничения' : `${v} FPS`, selected: Number(vid.fpsLimit) === v }));
   fpsSel.addEventListener('change', () => { vid.fpsLimit = Number(fpsSel.value); onChange && onChange(); });
-  root.appendChild(h('div', { class: 'form-row' }, h('label', { text: 'FPS Limit' }), fpsSel));
+  root.appendChild(h('div', { class: 'form-row' }, h('label', { text: 'Ограничение кадров' }), fpsSel));
 
   return root;
 }

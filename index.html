@@ -81,12 +81,12 @@
     </div>
 
     <div id="side-buttons" class="hidden">
-      <button class="btn btn-icon" data-panel="lists" title="Нации, происхождения, религии, группы">Списки</button>
-      <button class="btn btn-icon" data-panel="dead" title="Исчезнувшие нации">Исчезнувшие</button>
-      <button class="btn btn-icon" data-panel="notebook" title="Заметки">Заметки</button>
-      <button class="btn btn-icon" data-panel="leaderboard" title="Рейтинг наций">Рейтинг</button>
-      <button class="btn btn-icon" data-panel="settings" title="Настройки">Настройки</button>
-      <button class="btn btn-icon" data-panel="saves" title="Сохранения и сценарии">Сохранить</button>
+      <button class="btn btn-icon" data-panel="lists" title="Нации, культуры, религии, группы"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>Списки</span></button>
+      <button class="btn btn-icon" data-panel="dead" title="Исчезнувшие нации"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7h12M9 7V4h6v3M7 7l1 13h8l1-13M10 11v6M14 11v6"/></svg><span>Исчезнувшие</span></button>
+      <button class="btn btn-icon" data-panel="notebook" title="Заметки"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v13H5zM9 9h6M9 13h6M9 17h4"/></svg><span>Заметки</span></button>
+      <button class="btn btn-icon" data-panel="leaderboard" title="Рейтинг наций"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V5M19 20V14"/></svg><span>Рейтинг</span></button>
+      <button class="btn btn-icon" data-panel="settings" title="Настройки"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg><span>Настройки</span></button>
+      <button class="btn btn-icon" data-panel="saves" title="Сохранения и сценарии"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6"/></svg><span>Сохранить</span></button>
     </div>
 
     <div id="hint" class="hidden"></div>
@@ -108,7 +108,7 @@
           <button class="tab active" data-tab="maps">Карты</button>
           <button class="tab" data-tab="saves">Сохранения</button>
           <button class="tab" data-tab="scenarios">Сценарии</button>
-          <button class="tab" data-tab="maker">Map Maker</button>
+          <button class="tab" data-tab="maker">Редактор</button>
         </div>
         <div id="menu-body">
           <section class="tab-pane active" data-pane="maps">
@@ -128,9 +128,9 @@
             <div id="scenario-list" class="vlist"></div>
           </section>
           <section class="tab-pane" data-pane="maker">
-            <p class="muted">Создавайте свои карты размером от 100 до 1000 px: биомы, ластик воды, заливка, Undo/Redo.</p>
+            <p class="muted">Создавайте свои карты: биомы, вода, заливка, отмена и повтор действий.</p>
             <div class="row gap">
-              <button id="btn-open-maker" class="btn btn-primary">Открыть Map Maker</button>
+              <button id="btn-open-maker" class="btn btn-primary">Открыть редактор карт</button>
             </div>
             <input id="custom-map-search" class="input" type="search" placeholder="Поиск пользовательских карт..." autocomplete="off">
             <div id="custom-map-list" class="vlist"></div>
@@ -169,7 +169,7 @@
     <div id="sheet-backdrop" class="hidden"></div>
     <aside id="mobile-sheet" class="hidden" aria-label="Меню действий">
       <div class="sheet-head">
-        <span class="sheet-title">Управление</span>
+        <span class="sheet-title">Действия</span>
         <button id="sheet-close" class="btn btn-ghost btn-sm" type="button" aria-label="Закрыть">✕</button>
       </div>
       <div id="sheet-body">
@@ -188,6 +188,11 @@
         <section class="sheet-sec">
           <div class="sheet-cap">Разделы</div>
           <div class="sheet-slot" data-slot="panels"></div>
+        </section>
+        <section class="sheet-sec">
+          <div class="sheet-slot" data-slot="menu-end">
+            <button id="m-main-menu" class="btn" type="button">Главное меню</button>
+          </div>
         </section>
       </div>
     </aside>

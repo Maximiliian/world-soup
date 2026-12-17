@@ -379,7 +379,7 @@ export class World {
       isTribe: nation.isTribe, noFoundReligion: nation.noFoundReligion, notes: nation.notes,
       leader: nation.leader, area: 0, diedTurn: this.turnNumber, lastCenter,
     });
-    this.notify(`Нация ${nation.name} исчезла и попала в Dead Nations.`, 'warn');
+    this.notify(`Нация ${nation.name} исчезла и попала в список исчезнувших.`, 'warn');
     delete this.nations[id];
     if (this.selectedNationId === id) {
       const ids = this.activeNationIds;
@@ -412,7 +412,7 @@ export class World {
       isTribe: dead.isTribe, noFoundReligion: dead.noFoundReligion, notes: dead.notes,
     });
     if (dead.lastCenter) nation.lastCenter = { ...dead.lastCenter };
-    this.notify(`Нация ${nation.name} возрождена из Dead Nations.`, 'ok');
+    this.notify(`Нация ${nation.name} возрождена из списка исчезнувших.`, 'ok');
     return nation;
   }
 
@@ -758,7 +758,7 @@ export class World {
   activateFreeDraw(on) {
     if (on) {
       const nation = this.selectedNation();
-      if (!nation) { this.notify('Для Free Draw нужна хотя бы одна нация.', 'warn'); return false; }
+      if (!nation) { this.notify('Для свободного рисования нужна хотя бы одна нация.', 'warn'); return false; }
       // Запоминаем предложение карты, чтобы вернуться к той же карте после выхода.
       this._freeDrawReturn = { turn: deepClone(this.turn) };
       this.freeDraw = true;
@@ -994,7 +994,7 @@ export class World {
     }
     if (changed > 0 && painter.autoCulture) this._applyAutoCulture(painter);
     if (depleted && !this._stroke.depletedNotified) {
-      this.notify('Draw Power исчерпан — отпустите кнопку, ход завершится.', 'warn');
+      this.notify('Запас кисти исчерпан — отпустите кнопку, ход завершится.', 'warn');
       this._stroke.depletedNotified = true;
     }
     return { changed, depleted };
@@ -1049,7 +1049,7 @@ export class World {
     if (!nation) return [];
     const made = [];
     const times = Math.max(1, count | 0);
-    this.notify(`Раскол! Лидер ${nation.name} с чертой Divisive запускает Collapse (${times} расколов).`, 'warn');
+    this.notify(`Раскол! Лидер ${nation.name} с чертой «Раскольник» запускает серию расколов (${times}).`, 'warn');
     for (let k = 0; k < times; k++) {
       const cur = this.nations[nationId];
       if (!cur || cur.area < 8) break;
@@ -1070,7 +1070,7 @@ export class World {
         child.area++;
       }
       made.push(child);
-      this.notify(`В результате Collapse откололась нация ${child.name}.`, 'warn');
+      this.notify(`В результате раскола откололась нация ${child.name}.`, 'warn');
     }
     this.lastCollapse = { parentId: nation.id, ids: made.map(n => n.id) };
     return made;
@@ -1276,7 +1276,7 @@ export class World {
     if (nation.noFoundReligion) { this.notify(`${nation.name} запрещено основывать религию.`, 'warn'); return null; }
     const limit = this.settings.mechanics.limitFounding;
     if (limit > 0 && Object.keys(this.faiths).length >= limit) {
-      this.notify(`Достигнут лимит числа религий (Limit Founding = ${limit}).`, 'warn');
+      this.notify(`Достигнут лимит числа религий (${limit}).`, 'warn');
       return null;
     }
     const faith = this.createFaith({ name: name || this.randomFaithName(), color: color || this.randomFaithColor(), foundedBy: nation.id });

@@ -15,7 +15,7 @@ const SIZES = [
 ];
 let port = 9360;
 for (const s of SIZES) {
-  const { page, close } = await launchAndOpen({ port: port++, width: s.w, height: s.h });
+  const { page, close } = await launchAndOpen({ port: port++, width: s.w, height: s.h, touch: s.w < 900 });
   try {
     const shot = async (n) => { await page.screenshot(path.join(OUT, `${s.name}-${n}.png`)); };
     await page.navigate(BASE, { waitMs: 300 });

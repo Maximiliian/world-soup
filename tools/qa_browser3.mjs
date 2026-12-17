@@ -220,6 +220,9 @@ try {
       await page.waitFor('window.__game.world && !document.querySelector("#modal-root .modal-backdrop")', { label: 'started' });
       await page.sleep(450);
     }
+    if (await page.eval('window.__game.world.isFirstDraw()')) {
+      await page.eval("(() => { const g = window.__game, w = g.world; let idx = -1; for (let i = 0; i < w.biomes.length && idx < 0; i++) { if (!w.biomes[i] || w.owner[i] !== 0) continue; const gy = (i / w.gridW) | 0, gx = i - gy * w.gridW; if (gx > w.gridW * 0.3 && gx < w.gridW * 0.7 && gy > w.gridH * 0.3 && gy < w.gridH * 0.7) idx = i; } if (idx < 0) return false; const c = w.cellCenter(idx); for (let k = 0; k < 5; k++) { w.startStroke(c.x + k * 14, c.y, 20, {}); w.endStroke(); } g.onWorldChanged({ borders: true, labels: true }); g.refreshUI(); return true; })()"); await page.sleep(200); await page.clickSel('#btn-play-card'); await page.sleep(350); await page.eval("(() => { const b = [...document.querySelectorAll('.modal-foot .btn')].find(x => x.textContent.trim() === 'Пропустить'); if (b) b.click(); return !!b; })()"); await page.sleep(250);
+    }
     let s = await qa.state();
     romaId = s.selectedId;
     ok(s.nations === 1 && s.selectedName === 'Roma' && s.phase === 'offer', 'игра начата: Roma, фаза offer');
@@ -309,7 +312,7 @@ try {
     await page.sleep(330);
     let marked = await page.eval(`(() => { const a = window.__game.world.turn.action; return a && a.kind === 'split' ? a.marked.length : -1; })()`);
     info('выделено клеток: ' + marked);
-    if (marked > 0) ok((await qa.modalTitle() || '').includes('Завершить Split'), 'после отпускания ЛКМ открылось окно «Завершить Split»');
+    if (marked > 0) ok((await qa.modalTitle() || '').includes('Завершить раскол'), 'после отпускания ЛКМ открылось окно «Завершить Split»');
     else { await page.clickSel('#btn-play-card'); await page.sleep(200); marked = await page.eval(`window.__game.world.turn.action.marked.length`); }
     ok(marked > 0, 'клетки выделены (' + marked + ')');
     // Esc закрывает окно, но оставляет выделение
@@ -319,11 +322,11 @@ try {
     ok(s.modal === 0 && s.phase === 'active' && s.action === 'split', 'Esc закрывает окно Split, фаза active и выделение сохраняются');
     ok(await page.eval(`window.__game.world.turn.action.marked.length`) === marked, 'выделенные клетки не потеряны после Esc');
     const btn = await page.eval(`(() => { const b = document.querySelector('#btn-play-card'); return { text: b.textContent, disabled: b.disabled }; })()`);
-    ok(btn.text === 'Завершить Split' && !btn.disabled, 'кнопка «Завершить Split» активна: ' + JSON.stringify(btn));
+    ok(btn.text === 'Завершить раскол' && !btn.disabled, 'кнопка «Завершить Split» активна: ' + JSON.stringify(btn));
     // повторное открытие
     await page.clickSel('#btn-play-card');
     await page.sleep(220);
-    ok(await qa.modalCount() === 1 && (await qa.modalTitle() || '').includes('Завершить Split'), 'кнопка повторно открывает ровно одно окно Split');
+    ok(await qa.modalCount() === 1 && (await qa.modalTitle() || '').includes('Завершить раскол'), 'кнопка повторно открывает ровно одно окно Split');
     await page.key('Escape');
     await page.sleep(200);
     await page.clickSel('#btn-play-card');
@@ -344,7 +347,7 @@ try {
   await step('C3: New Nation — закрытие ✕, повторное открытие кнопкой «Создать нацию», «Отменить карту»', async () => {
     let s = await qa.play('new_nation');
     ok(s.phase === 'active' && s.action === 'await_create' && s.modal === 1, 'New Nation: окно открыто, состояние await_create');
-    ok((await qa.modalTitle() || '') === 'Новая нация (New Nation)', 'заголовок окна New Nation');
+    ok((await qa.modalTitle() || '') === 'Новая нация', 'заголовок окна New Nation');
     // пробуем «Создать и рисовать» с пустым именем — ошибка валидации, окно остаётся
     await qa.setVal(`${LAST} input[type=text]`, '   ');
     await qa.clickIn('Создать и рисовать');
@@ -360,7 +363,7 @@ try {
     ok(btn.text === 'Создать нацию' && !btn.disabled, 'кнопка «Создать нацию» активна после закрытия окна: ' + JSON.stringify(btn));
     await page.clickSel('#btn-play-card');
     await page.sleep(220);
-    ok(await qa.modalCount() === 1 && (await qa.modalTitle() || '') === 'Новая нация (New Nation)', 'кнопка открывает окно создания заново (одно окно)');
+    ok(await qa.modalCount() === 1 && (await qa.modalTitle() || '') === 'Новая нация', 'кнопка открывает окно создания заново (одно окно)');
     // «Отменить карту» возвращает оффер
     await qa.clickIn('Отменить карту');
     await page.sleep(180);
@@ -413,7 +416,7 @@ try {
     let cell = await qa.thetaCells(romaId);
     await page.click(cell.x, cell.y);
     await page.sleep(250);
-    ok((await qa.modalTitle() || '').includes('Build Castle'), 'окно Build Castle открыто');
+    ok((await qa.modalTitle() || '').includes('Построить форт'), 'окно Build Castle открыто');
     await qa.clickFootOk();
     s = await qa.state();
     ok(s.phase === 'done' && s.forts === 1, 'форт построен');
@@ -424,7 +427,7 @@ try {
     cell = await qa.thetaCells(romaId);
     await page.click(cell.x, cell.y);
     await page.sleep(250);
-    ok((await qa.modalTitle() || '').includes('Markers'), 'окно Markers открыто');
+    ok((await qa.modalTitle() || '').includes('Поставить маркер'), 'окно Markers открыто');
     await qa.clickFootOk();
     s = await qa.state();
     ok(s.markers === 1 && s.phase === 'done', 'маркер поставлен: ' + await page.eval(`window.__game.world.markers[0].name + ' ' + window.__game.world.markers[0].icon`));
@@ -433,9 +436,9 @@ try {
     // включаем подписи через панель настроек
     await qa.openPanel('settings');
     ok((await qa.modalTitle() || '') === 'Настройки', 'панель настроек открыта');
-    await page.eval(`(() => { const rows = [...document.querySelectorAll('${LAST} .slider-row')]; const row = rows.find(r => r.querySelector('label')?.textContent.includes('Show Marker Labels')); const c = row.querySelector('input[type=checkbox]'); if (!c.checked) c.click(); })()`);
+    await page.eval(`(() => { const rows = [...document.querySelectorAll('${LAST} .slider-row')]; const row = rows.find(r => r.querySelector('label')?.textContent.includes('Подписи маркеров')); const c = row.querySelector('input[type=checkbox]'); if (!c.checked) c.click(); })()`);
     await page.sleep(120);
-    ok(await page.eval(`window.__game.settings.mechanics.showMarkerLabels === true`), 'чекбокс Show Marker Labels включает подписи (settings.mechanics.showMarkerLabels = true)');
+    ok(await page.eval(`window.__game.settings.mechanics.showMarkerLabels === true`), 'чекбокс «Подписи маркеров» включает подписи (settings.mechanics.showMarkerLabels = true)');
     await qa.closeAllModals();
     await page.sleep(180);
     await shot('43_marker_labels_on');

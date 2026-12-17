@@ -1,7 +1,7 @@
 // Мобильная оболочка: нижний док с действиями, шторка «Меню», сворачиваемый инспектор и перенос HUD-элементов.
 // Десктопный интерфейс не меняется: вся перестройка происходит только при мобильной раскладке
 // (грубый указатель / сенсорный экран или узкое окно <= 760px).
-import { $, h } from './dom.js';
+import { $, h, setToastLimit } from './dom.js';
 
 const MOVE_SELECTORS = [
   ['#nation-quick', 'nation'],
@@ -28,6 +28,7 @@ export function setupMobile(game) {
   const mBrushInc = $('#m-brush-inc');
   const mInside = $('#m-inside');
   const sheetClose = $('#sheet-close');
+  const mMainMenu = $('#m-main-menu');
 
   const state = {
     active: false,
@@ -35,6 +36,7 @@ export function setupMobile(game) {
     inspOpen: false,
     moved: [],
     raf: 0,
+    worldRef: null,
   };
 
   function coarsePointer() {
@@ -157,7 +159,34 @@ export function setupMobile(game) {
       app.style.setProperty('--m-insp-h', Math.max(0, inspH) + 'px');
     }
     const r = game.renderer;
-    if (r && r.setFitMargin) r.setFitMargin((topH || 40) + 6, (dockH || 60) + 6, 8);
+    if (r && r.setFitMargin) {
+      // В горизонтали док становится боковыми колонками: действия слева, кисть справа.
+      const land = window.innerWidth > window.innerHeight;
+      let left = 8, right = 8, bottom = (dockH || 60) + 6;
+      if (land && dockRect) {
+        left = Math.max(8, Math.round(window.innerWidth - dockRect.left) + 4);
+        const br = mBrush && !mBrush.classList.contains('hidden') ? mBrush.getBoundingClientRect() : null;
+        right = br ? Math.max(8, Math.round(window.innerWidth - br.left) + 4) : 8;
+        bottom = 8;
+      }
+      r.setFitMargin((topH || 40) + 6, bottom, left, right);
+    }
+  }
+
+  function focusOnNation(w) {
+    const sel = w && (w.selectedNation ? w.selectedNation() : null) || (w && w.nations && w.nations[w.selectedNationId]);
+    let fx = null, fy = null;
+    if (sel) {
+      const gw = w.gridW; let sx = 0, sy = 0, cnt = 0;
+      for (let i = 0; i < w.owner.length; i++) {
+        if (w.owner[i] !== sel.id) continue;
+        const gy = (i / gw) | 0, gx = i - gy * gw;
+        sx += gx; sy += gy; cnt++;
+      }
+      if (cnt) { fx = (sx / cnt + 0.5) * w.cellW; fy = (sy / cnt + 0.5) * w.cellH; }
+      else if (sel.lastCenter) { fx = sel.lastCenter.x; fy = sel.lastCenter.y; }
+    }
+    if (game.renderer && game.renderer.fitCoverHeight) game.renderer.fitCoverHeight(fx, fy);
   }
 
   // ------------------------------------------------------------ sync controls with game state
@@ -178,8 +207,9 @@ export function setupMobile(game) {
     const playShown = !!(e.btnPlayCard && !e.btnPlayCard.classList.contains('hidden'));
     const playEnabled = playShown && !e.btnPlayCard.disabled;
     const playLabel = e.btnPlayCard ? e.btnPlayCard.textContent : 'Разыграть карту';
+    const playVisible = playShown && (playEnabled || w.isFirstDraw());
     if (mPlay) {
-      mPlay.classList.toggle('hidden', !playShown);
+      mPlay.classList.toggle('hidden', !playVisible);
       mPlay.disabled = !playEnabled;
       mPlay.textContent = playLabel || 'Разыграть карту';
       mPlay.title = e.btnPlayCard ? (e.btnPlayCard.title || '') : '';
@@ -215,8 +245,20 @@ export function setupMobile(game) {
 
     // 5) Кисть (видна только когда есть что рисовать)
     const sel = w.selectedNation();
+    // Камера на выбранную нацию: при смене нации и когда у неё впервые появляется территория.
+    if (sel) {
+      const prev = state.focusInfo;
+      const hasArea = sel.area > 0;
+      if (!prev || prev.id !== sel.id || (!prev.hadArea && hasArea)) {
+        state.focusInfo = { id: sel.id, hadArea: hasArea };
+        if (hasArea) requestAnimationFrame(() => { if (state.active && inGame() && game.world === w) focusOnNation(w); });
+      }
+    } else state.focusInfo = null;
     const drawish = !!sel && !!action && (phase === 'active' || phase === 'freedraw') &&
       ['expand', 'mark', 'erase'].includes(action.mode);
+    const drawingNow = (phase === 'active' || phase === 'freedraw') && (w.isFirstDraw() || (!!action && ['expand', 'mark', 'erase', 'draw'].includes(action.mode)));
+    app?.classList.toggle('m-drawing', !!drawingNow);
+    document.documentElement.classList.toggle('m-drawing', !!drawingNow);
     if (mBrush) {
       mBrush.classList.toggle('hidden', !drawish);
       if (Number(mBrushRange.value) !== game.brushRadius) mBrushRange.value = String(game.brushRadius);
@@ -240,6 +282,7 @@ export function setupMobile(game) {
     const renderer = game.renderer;
     if (m && !state.active) {
       state.active = true;
+      setToastLimit(2);
       document.documentElement.classList.add('m-layout');
       moveToSheet();
       if (renderer) {
@@ -250,12 +293,20 @@ export function setupMobile(game) {
       sync();
       if (renderer) renderer.resize();
       game.refreshUI?.();
+      updateMetrics();
+      if (inGame()) { state.worldRef = game.world; setTimeout(() => { if (state.active && inGame()) focusOnNation(game.world); }, 60); }
     } else if (!m && state.active) {
       state.active = false;
+      setToastLimit(4);
       document.documentElement.classList.remove('m-layout');
       closeSheet();
       restoreFromSheet();
       dock?.classList.add('hidden');
+      state.worldRef = null;
+      state.viewKey = '';
+      state.focusInfo = null;
+      app?.classList.remove('m-drawing');
+      document.documentElement.classList.remove('m-drawing');
       state.inspOpen = false;
       applyInspector();
       if (renderer) { renderer.dprCap = 2; renderer.adaptiveDpr = false; renderer.setFitMargin?.(104, 40, 20); renderer.resize(); }
@@ -266,6 +317,14 @@ export function setupMobile(game) {
         renderer.adaptiveDpr = true;
       }
       sync();
+      const key = `${window.innerWidth}x${window.innerHeight}`;
+      const viewChanged = state.viewKey && state.viewKey !== key;
+      state.viewKey = key;
+      if (inGame() && (state.worldRef !== game.world || viewChanged)) {
+        state.worldRef = game.world;
+        updateMetrics();
+        requestAnimationFrame(() => { if (state.active && inGame() && game.world === state.worldRef) focusOnNation(game.world); });
+      }
     }
   }
 
@@ -284,6 +343,7 @@ export function setupMobile(game) {
   mEnd?.addEventListener('click', () => { game.audio?.unlock?.(); game.onEndTurn(); sync(); });
   mCancel?.addEventListener('click', () => { game.audio?.unlock?.(); game.cancelCurrentAction(); sync(); });
   mMore?.addEventListener('click', () => { if (state.sheetOpen) closeSheet(); else openSheet(); });
+  mMainMenu?.addEventListener('click', () => { closeSheet(); game.audio?.unlock?.(); if (game.world) game.showMenu(); });
   sheetClose?.addEventListener('click', closeSheet);
   backdrop?.addEventListener('click', closeSheet);
   mBrushRange?.addEventListener('input', () => game.setBrushRadius(Number(mBrushRange.value)));
@@ -318,6 +378,7 @@ export function setupMobile(game) {
     closeSheet,
     closeAll: () => { closeSheet(); },
     onInspectorRendered,
+    focusWorld: () => { if (game.world) { updateMetrics(); focusOnNation(game.world); } },
     resetInspector,
     toggleInspector,
     get active() { return state.active; },

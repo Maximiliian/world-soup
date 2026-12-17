@@ -66,7 +66,7 @@ export function openMapMaker(game, existing = null, onSaved = null) {
   const isEdit = !!existing;
   const state = {
     id: existing ? existing.id : null,
-    name: existing ? existing.name : 'My Map',
+    name: existing ? existing.name : 'Моя карта',
     width: existing ? existing.width : 400,
     height: existing ? existing.height : 300,
     created: existing ? existing.created : null,
@@ -124,8 +124,8 @@ export function openMapMaker(game, existing = null, onSaved = null) {
   toolbar.append(h('span', { class: 'small muted', text: 'Кисть:' }), sizeSlider, sizeOut);
 
   // ---- Undo / Redo / Очистить
-  const undoBtn = h('button', { class: 'btn btn-sm', type: 'button', text: '↩ Undo', title: 'Ctrl+Z' });
-  const redoBtn = h('button', { class: 'btn btn-sm', type: 'button', text: '↪ Redo', title: 'Ctrl+Y' });
+  const undoBtn = h('button', { class: 'btn btn-sm', type: 'button', text: '↩ Отменить', title: 'Отменить (Ctrl+Z)' });
+  const redoBtn = h('button', { class: 'btn btn-sm', type: 'button', text: '↪ Повторить', title: 'Повторить (Ctrl+Y)' });
   const clearBtn = h('button', { class: 'btn btn-sm', type: 'button', text: 'Очистить в воду' });
   toolbar.append(undoBtn, redoBtn, clearBtn);
 
@@ -410,7 +410,7 @@ export function openMapMaker(game, existing = null, onSaved = null) {
 
   // ---- Сохранение
   const modal = openModal({
-    title: isEdit ? `Map Maker — редактирование «${existing.name}»` : 'Map Maker — новая карта',
+    title: isEdit ? `Редактор карт — редактирование «${existing.name}»` : 'Редактор карт — новая карта',
     body, wide: true, dismissible: false, className: 'maker-modal',
     buttons: [
       { label: 'Отмена', onClick: () => { modal.close(null); } },

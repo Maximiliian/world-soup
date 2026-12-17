@@ -250,8 +250,18 @@ try {
     await qa.clickIn('Начать игру');
     await page.waitFor('window.__game.world && !document.querySelector("#modal-root .modal-backdrop")', { label: 'modal closed' });
     await page.sleep(350);
-    const s = await qa.state();
-    ok(s.selectedName === 'Roma' && s.phase === 'offer', 'нация Roma создана, фаза offer');
+    let s = await qa.state();
+    ok(s.selectedName === 'Roma', 'нация Roma создана');
+    ok(s.phase === 'active', 'после старта — шаг первого рисования');
+    // рисуем стартовую территорию Roma и нажимаем «Готово», чтобы открыть колоду
+    await page.eval("(() => { const g = window.__game, w = g.world; let idx = -1; for (let i = 0; i < w.biomes.length && idx < 0; i++) { if (!w.biomes[i] || w.owner[i] !== 0) continue; const gy = (i / w.gridW) | 0, gx = i - gy * w.gridW; if (gx > w.gridW * 0.3 && gx < w.gridW * 0.7 && gy > w.gridH * 0.3 && gy < w.gridH * 0.7) idx = i; } const c = w.cellCenter(idx); for (let k = 0; k < 5; k++) { w.startStroke(c.x + k * 14, c.y, 20, {}); w.endStroke(); } g.onWorldChanged({ borders: true, labels: true }); g.refreshUI(); return true; })()");
+    await page.sleep(200);
+    await page.clickSel('#btn-play-card');
+    await page.sleep(300);
+    await page.eval("(() => { const b = [...document.querySelectorAll('.modal-foot .btn')].find(x => x.textContent.trim() === 'Пропустить'); if (b) b.click(); return !!b; })()");
+    await page.sleep(200);
+    s = await qa.state();
+    ok(s.phase === 'offer', 'нация Roma создана, фаза offer');
     ok(s.mapId === 'earth' && s.grid[0] === 500 && s.grid[1] === 250 && s.land > 30000, 'карта Earth 500×250, суши клеток: ' + s.land);
     await errorsClean('B0 старт');
   });
@@ -280,14 +290,14 @@ try {
 
     // --- Dead Nations
     await qa.panel('dead');
-    ok((await qa.modalTitle() || '') === 'Dead Nations (0)', 'открыта панель Dead Nations');
+    ok((await qa.modalTitle() || '') === 'Исчезнувшие (0)', 'открыта панель Dead Nations');
     txt = await page.eval(`document.querySelector('${LAST} .modal-body').innerText`);
     ok(txt.includes('Пока никто'), 'пустой список Dead Nations с пояснением: ' + JSON.stringify(txt.slice(0, 60)));
     await qa.closeAllModals();
 
     // --- Notebook: заметка нации
     await qa.panel('notebook');
-    ok((await qa.modalTitle() || '').includes('Notebook'), 'открыта панель Notebook');
+    ok((await qa.modalTitle() || '').includes('Заметки'), 'открыта панель Notebook');
     txt = await page.eval(`document.querySelector('${LAST} .modal-body').innerText`);
     ok(txt.includes('Заметок пока нет'), 'Notebook пуст до появления заметок');
     await qa.setVal(`${LAST} input[type=search]`, 'Roma');
@@ -305,7 +315,7 @@ try {
 
     // --- Leaderboard
     await qa.panel('leaderboard');
-    ok((await qa.modalTitle() || '').includes('Leaderboard'), 'открыта панель Leaderboard');
+    ok((await qa.modalTitle() || '').includes('Рейтинг'), 'открыта панель Leaderboard');
     txt = await page.eval(`document.querySelector('${LAST} .modal-body').innerText`);
     ok(txt.includes('Roma'), 'рейтинг наций содержит Roma');
     for (const tab of ['Религии', 'Происхождения', 'Группы', 'Нации']) { await qa.clickIn(tab); }
@@ -326,19 +336,19 @@ try {
     ok(await page.eval(`window.__game.settings.cards.expand_small === 0`), 'слайдер вероятности карты меняет settings.cards.expand_small (было ' + cardOrig + ' → 0)');
     await page.eval(`(() => { const rows = [...document.querySelectorAll('${LAST} .slider-row')]; const row = rows.find(r => r.querySelector('label')?.textContent.includes('Small Expand')); const inp = row.querySelector('input[type=range]'); inp.value = '${cardOrig}'; inp.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     // слайдер Mechanics → Migration Chance
-    await page.eval(`(() => { const rows = [...document.querySelectorAll('${LAST} .slider-row')]; const row = rows.find(r => r.querySelector('label')?.textContent.includes('Migration Chance')); const inp = row.querySelector('input[type=range]'); inp.value = '0.75'; inp.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await page.eval(`(() => { const rows = [...document.querySelectorAll('${LAST} .slider-row')]; const row = rows.find(r => r.querySelector('label')?.textContent.includes('Шанс переселения')); const inp = row.querySelector('input[type=range]'); inp.value = '0.75'; inp.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     ok(Math.abs(await page.eval(`window.__game.settings.mechanics.migrationChance`) - 0.75) < 1e-6, 'слайдер Migration Chance меняет settings.mechanics.migrationChance');
-    await page.eval(`(() => { const rows = [...document.querySelectorAll('${LAST} .slider-row')]; const row = rows.find(r => r.querySelector('label')?.textContent.includes('Migration Chance')); const inp = row.querySelector('input[type=range]'); inp.value = '0.6'; inp.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await page.eval(`(() => { const rows = [...document.querySelectorAll('${LAST} .slider-row')]; const row = rows.find(r => r.querySelector('label')?.textContent.includes('Шанс переселения')); const inp = row.querySelector('input[type=range]'); inp.value = '0.6'; inp.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     // чекбокс Show Marker Labels
-    await page.eval(`(() => { const rows = [...document.querySelectorAll('${LAST} .slider-row')]; const row = rows.find(r => r.querySelector('label')?.textContent.includes('Show Marker Labels')); const c = row.querySelector('input[type=checkbox]'); c.click(); })()`);
+    await page.eval(`(() => { const rows = [...document.querySelectorAll('${LAST} .slider-row')]; const row = rows.find(r => r.querySelector('label')?.textContent.includes('Подписи маркеров')); const c = row.querySelector('input[type=checkbox]'); c.click(); })()`);
     await page.sleep(80);
     ok(await page.eval(`window.__game.settings.mechanics.showMarkerLabels === false`), 'чекбокс Show Marker Labels выключается');
-    await page.eval(`(() => { const rows = [...document.querySelectorAll('${LAST} .slider-row')]; const row = rows.find(r => r.querySelector('label')?.textContent.includes('Show Marker Labels')); const c = row.querySelector('input[type=checkbox]'); c.click(); })()`);
+    await page.eval(`(() => { const rows = [...document.querySelectorAll('${LAST} .slider-row')]; const row = rows.find(r => r.querySelector('label')?.textContent.includes('Подписи маркеров')); const c = row.querySelector('input[type=checkbox]'); c.click(); })()`);
     // UI Scale
-    await page.eval(`(() => { const rows = [...document.querySelectorAll('${LAST} .slider-row')]; const row = rows.find(r => r.querySelector('label')?.textContent.includes('UI Scale')); const inp = row.querySelector('input[type=range]'); inp.value = '1.25'; inp.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await page.eval(`(() => { const rows = [...document.querySelectorAll('${LAST} .slider-row')]; const row = rows.find(r => r.querySelector('label')?.textContent.includes('Масштаб интерфейса')); const inp = row.querySelector('input[type=range]'); inp.value = '1.25'; inp.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await page.sleep(80);
     ok(await page.eval(`document.documentElement.style.getPropertyValue('--ui-scale')`) === '1.25', 'UI Scale применяется к :root (--ui-scale = 1.25)');
-    await page.eval(`(() => { const rows = [...document.querySelectorAll('${LAST} .slider-row')]; const row = rows.find(r => r.querySelector('label')?.textContent.includes('UI Scale')); const inp = row.querySelector('input[type=range]'); inp.value = '1'; inp.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await page.eval(`(() => { const rows = [...document.querySelectorAll('${LAST} .slider-row')]; const row = rows.find(r => r.querySelector('label')?.textContent.includes('Масштаб интерфейса')); const inp = row.querySelector('input[type=range]'); inp.value = '1'; inp.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     // FPS select
     await qa.setVal(`${LAST} select`, '30', 'change');
     ok(await page.eval(`window.__game.settings.video.fpsLimit === 30`), 'FPS Limit переключается на 30');
@@ -387,7 +397,7 @@ try {
     const cell = await qa.thetaCells(romaId);
     await page.click(cell.x, cell.y);
     await page.sleep(250);
-    ok((await qa.modalTitle() || '').includes('Build Castle'), 'клик по территории открыл диалог Build Castle');
+    ok((await qa.modalTitle() || '').includes('Построить форт'), 'клик по территории открыл диалог «Построить форт»');
     const nameVal = await page.eval(`document.querySelector('${LAST} input[type=text]').value`);
     ok(!!nameVal && nameVal.length > 0, 'имя форта сгенерировано: ' + nameVal);
     await qa.clickIn('Случайное имя'); // не должно ломать
@@ -412,7 +422,7 @@ try {
     const cell = await qa.thetaCells(romaId);
     await page.click(cell.x, cell.y);
     await page.sleep(250);
-    ok((await qa.modalTitle() || '').includes('Markers'), 'клик открыл диалог Markers');
+    ok((await qa.modalTitle() || '').includes('Поставить маркер'), 'клик открыл диалог «Поставить маркер»');
     ok(await page.eval(`document.querySelectorAll('${LAST} select option').length`) >= 6, 'в диалоге есть выбор иконки');
     await qa.setVal(`${LAST} input[type=text]`, 'Столица мира');
     await qa.clickFootOk();
@@ -425,10 +435,10 @@ try {
   // ============================================================ B6: Found Religion
   await step('B6: Found Religion', async () => {
     let s = await qa.play('found_religion');
-    ok((await qa.modalTitle() || '').includes('Found Religion'), 'диалог Found Religion открылся автоматически');
+    ok((await qa.modalTitle() || '').includes('Основать религию'), 'диалог Found Religion открылся автоматически');
     const fname = await page.eval(`document.querySelector('${LAST} input[type=text]').value`);
     ok(!!fname, 'имя религии сгенерировано: ' + fname);
-    await qa.clickIn('Random Name'); await qa.clickIn('Random Color');
+    await qa.clickIn('Случайное имя'); await qa.clickIn('Случайный цвет');
     await qa.setVal(`${LAST} input[type=text]`, 'Солнечный культ');
     await qa.clickIn('Основать');
     s = await qa.state();
@@ -443,7 +453,7 @@ try {
   await step('B7: New Nation — создание и рисование территории', async () => {
     let s = await qa.play('new_nation');
     ok(s.phase === 'active' && s.action === 'await_create', 'New Nation ждёт создания нации');
-    ok((await qa.modalTitle() || '') === 'Новая нация (New Nation)', 'диалог «Новая нация (New Nation)» открылся');
+    ok((await qa.modalTitle() || '') === 'Новая нация', 'диалог «Новая нация (New Nation)» открылся');
     await qa.setVal(`${LAST} input[type=text]`, 'Nova');
     await qa.setVal(`${LAST} input[type=color]`, '#4a9fe0');
     await qa.clickIn('Создать и рисовать');
@@ -465,7 +475,7 @@ try {
     await qa.selectNation(novaId);
     ok((await qa.state()).selectedName === 'Nova', 'Nova выбрана кликом по территории');
     let s = await qa.play('adopt_religion');
-    ok((await qa.modalTitle() || '').includes('Adopt Religion'), 'диалог Adopt Religion открылся');
+    ok((await qa.modalTitle() || '').includes('Принять религию'), 'диалог «Принять религию» открылся');
     ok(await page.eval(`document.querySelectorAll('${LAST} select option').length`) === 1, 'в списке 1 религия (Солнечный культ)');
     await qa.clickIn('Принять');
     s = await qa.state();
@@ -506,7 +516,7 @@ try {
     await qa.selectNation(romaId);
     const origins0 = (await qa.state()).origins;
     const s = await qa.play('diverge_origin');
-    ok((await qa.modalTitle() || '').includes('Diverge Origin'), 'диалог Diverge Origin открылся');
+    ok((await qa.modalTitle() || '').includes('Новое происхождение'), 'диалог «Новое происхождение» открылся');
     ok(await page.eval(`document.querySelectorAll('${LAST} select option').length`) >= 8, 'в диалоге выбор культуры');
     await qa.clickIn('Выделить');
     const s2 = await qa.state();
@@ -562,7 +572,7 @@ try {
     await qa.forceCard('new_nation');
     await page.clickSel('#btn-play-card');
     await page.sleep(200);
-    ok((await qa.modalTitle() || '') === 'Новая нация (New Nation)', 'окно New Nation открыто');
+    ok((await qa.modalTitle() || '') === 'Новая нация', 'окно New Nation открыто');
     await qa.clickIn('Отменить карту');
     await page.sleep(150);
     let s = await qa.state();
@@ -570,7 +580,7 @@ try {
     // переводим в состояние ожидания создания (как после нажатия «Разыграть карту»)
     await page.eval(`(() => { const g = window.__game, w = g.world; w.turn.phase = 'active'; w.turn.action = { kind: 'await_create', mode: 'await_create', cardKind: 'new_nation' }; g.refreshUI(); })()`);
     await qa.panel('dead');
-    ok((await qa.modalTitle() || '') === 'Dead Nations (1)', 'в Dead Nations 1 нация');
+    ok((await qa.modalTitle() || '') === 'Исчезнувшие (1)', 'в Dead Nations 1 нация');
     const deadName = await page.eval(`window.__game.world.deadNations[0].name`);
     await qa.clickIn('Возродить');
     await page.sleep(200);
@@ -593,7 +603,7 @@ try {
   await step('B14: New Tribe → Migration (2 фазы) → Settle Tribe', async () => {
     // --- New Tribe
     let s = await qa.play('new_tribe');
-    ok((await qa.modalTitle() || '') === 'Новое племя (New Tribe)', 'диалог «Новое племя (New Tribe)» открылся');
+    ok((await qa.modalTitle() || '') === 'Новое племя', 'диалог «Новое племя (New Tribe)» открылся');
     await qa.setVal(`${LAST} input[type=text]`, 'Tribe');
     await qa.clickIn('Создать и рисовать');
     s = await qa.state();
@@ -661,10 +671,10 @@ try {
     }
     info('выделено клеток: ' + marked);
     if (marked > 0) {
-      ok((await qa.modalTitle() || '').includes('Завершить Split'), 'после отпускания ЛКМ открылся диалог «Завершить Split»');
+      ok((await qa.modalTitle() || '').includes('Завершить раскол'), 'после отпускания ЛКМ открылся диалог «Завершить раскол»');
     } else {
-      await qa.clickIn('Завершить Split');
-      ok((await qa.modalTitle() || '').includes('Завершить Split'), 'диалог Split открыт кнопкой «Завершить Split»');
+      await qa.clickIn('Завершить раскол');
+      ok((await qa.modalTitle() || '').includes('Завершить раскол'), 'диалог раскола открыт кнопкой');
     }
     ok(await page.eval(`document.querySelectorAll('${LAST} input[type=radio]').length`) >= 2, 'в диалоге Split есть выбор происхождения (радио)');
     await qa.setVal(`${LAST} input[type=text]`, 'Colonia');
@@ -673,7 +683,7 @@ try {
     ok(await qa.modalCount() === 0 && (await qa.state()).phase === 'active', '«Продолжить выделение» закрывает окно, оставляя ход активным');
     await page.clickSel('#btn-play-card'); // кнопка «Завершить Split»
     await page.sleep(200);
-    ok((await qa.modalTitle() || '').includes('Завершить Split'), 'кнопка «Завершить Split» снова открывает диалог');
+    ok((await qa.modalTitle() || '').includes('Завершить раскол'), 'кнопка снова открывает диалог раскола');
     await qa.setVal(`${LAST} input[type=text]`, 'Colonia');
     await qa.clickIn('Создать нацию');
     s = await qa.state();
@@ -699,7 +709,7 @@ try {
       ok(s.epoch === ageKey && s.phase === 'done', cardId + ' → эпоха ' + s.epoch);
       const age = await page.eval(`document.querySelector('#btn-end-age')`);
       const btn = await page.eval(`(() => { const b = document.querySelector('#btn-end-age'); return { hidden: b.classList.contains('hidden'), text: b.textContent }; })()`);
-      ok(!btn.hidden && btn.text.includes('End Age'), 'кнопка End Age видна: ' + btn.text);
+      ok(!btn.hidden && btn.text.includes('Завершить эпоху'), 'кнопка End Age видна: ' + btn.text);
       ok((await page.eval(`document.querySelector('#card-info .card-kicker').textContent`)).includes('Ход'), 'кикер показывает эпоху: ' + await page.eval(`document.querySelector('#card-info .card-kicker').textContent`));
       if (cardId === 'age_conquest') await shot('14_age_conquest');
       await qa.endTurn();
@@ -726,10 +736,7 @@ try {
     // Refresh в active
     await qa.play('expand_small');
     ok((await qa.state()).phase === 'active', 'Expand Small активен');
-    await page.clickSel('#btn-refresh');
-    await page.sleep(160);
-    s = await qa.state();
-    ok(s.phase === 'offer' && s.action === null && s.turn === t0, 'Refresh в фазе active сбрасывает ход к офферу (turn не изменился)');
+    ok(await page.eval("document.getElementById('btn-refresh').classList.contains('hidden')"), '«Другая карта» скрыта после розыгрыша (только до розыгрыша)');
     // Esc отменяет карту
     await qa.play('expand_medium');
     ok((await page.eval(`!document.querySelector('#hint').classList.contains('hidden') && document.querySelector('#hint').textContent.includes('Ctrl')`)), 'подсказка в фазе рисования упоминает Ctrl');
@@ -857,7 +864,7 @@ try {
     await page.sleep(200);
     await page.clickSel('#btn-open-maker');
     await page.sleep(350);
-    ok((await qa.modalTitle() || '') === 'Map Maker — новая карта', 'Map Maker открыт из меню: «новая карта»');
+    ok((await qa.modalTitle() || '') === 'Редактор карт — новая карта', 'Map Maker открыт из меню: «новая карта»');
     ok(await page.eval(`document.querySelectorAll('${LAST} .biome-btn').length`) === 10, 'в палитре 10 кнопок: Вода + 8 биомов + Bucket');
     ok(await page.eval(`!!document.querySelector('${LAST} #maker-canvas')`), 'канвас редактора #maker-canvas на месте');
     await shot('17_mapmaker_empty');
@@ -880,21 +887,21 @@ try {
     await qa.clickIn('Сохранить карту');
     await page.sleep(200);
     let toastTxt = await page.eval(`document.querySelector('#toasts')?.innerText || ''`);
-    ok((await qa.modalTitle() || '').includes('Map Maker') && toastTxt.includes('нет суши'), 'очищенная карта не сохраняется: «' + toastTxt.trim().split('\n').pop() + '»');
+    ok((await qa.modalTitle() || '').includes('Редактор карт') && toastTxt.includes('нет суши'), 'очищенная карта не сохраняется: «' + toastTxt.trim().split('\n').pop() + '»');
     // Undo кнопкой — возвращаем нарисованное
-    await qa.clickIn('↩ Undo');
+    await qa.clickIn('↩ Отменить');
     await page.sleep(120);
     // Ctrl+Z (клавиатура) — снова пусто
     await page.key('z', { modifiers: 2 });
     await page.sleep(150);
     await qa.clickIn('Сохранить карту');
     await page.sleep(200);
-    ok((await qa.modalTitle() || '').includes('Map Maker'), 'после Ctrl+Z (отмена возврата) карта снова без суши и не сохраняется');
+    ok((await qa.modalTitle() || '').includes('Редактор карт'), 'после Ctrl+Z (отмена возврата) карта снова без суши и не сохраняется');
     // Ctrl+Y (redo) — суша вернулась, сохранение проходит
     await page.key('y', { modifiers: 2 });
     await page.sleep(150);
     await qa.clickIn('Сохранить карту');
-    await page.waitFor(`!document.querySelector('${LAST}') || !document.querySelector('${LAST}').textContent.includes('Map Maker')`, { label: 'saved' });
+    await page.waitFor(`!document.querySelector('${LAST}') || !document.querySelector('${LAST}').textContent.includes('Редактор карт')`, { label: 'saved' });
     await page.sleep(350);
     ok(await qa.modalCount() === 0, 'карта сохранена (модалка закрылась): Undo/Redo работают');
     let recs = await page.eval(`(async () => { const m = await import('./src/core/save.js'); const rs = await m.listCustomMaps(); const full = []; for (const r of rs) full.push(await m.getCustomMap(r.id)); return full.map(r => ({ id: r.id, name: r.name, w: r.width, h: r.height, polys: r.polygons ? r.polygons.length : 0, land: [...r.grid].filter(c => c !== '0').length })); })()`);
@@ -909,7 +916,7 @@ try {
     // редактирование
     await qa.clickIn('Редактировать', '#custom-map-list .vitem');
     await page.sleep(350);
-    ok((await qa.modalTitle() || '') === 'Map Maker — редактирование «QA Island»', 'повторное открытие: «редактирование QA Island»');
+    ok((await qa.modalTitle() || '') === 'Редактор карт — редактирование «QA Island»', 'повторное открытие: «редактирование QA Island»');
     ok(await page.eval(`document.querySelector('${LAST} .maker-toolbar input[type=number]').disabled === true`), 'в режиме редактирования размер заблокирован');
     // рисуем ещё и проверяем кнопку Redo/Undo в edit + отмена
     rect = await page.eval(`(() => { const r = document.querySelector('${LAST} #maker-canvas').getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`);
@@ -924,6 +931,8 @@ try {
     // игра на пользовательской карте
     await page.sleep(200);
     await qa.clickIn('Играть', '#custom-map-list .vitem');
+    await page.sleep(350);
+    if (await qa.modalCount() > 0 && (await qa.modalTitle() || '').includes('Начать новую')) { await qa.clickIn('Начать новую'); await page.sleep(500); }
     await page.waitFor('window.__game.world && document.querySelectorAll("#modal-root .modal-backdrop").length > 0', { label: 'custom map first nation' });
     await page.sleep(400);
     ok((await qa.modalTitle() || '').includes('первую нацию'), 'на пользовательской карте открылось окно первой нации');
@@ -936,6 +945,13 @@ try {
     ok(s.land === recs.land || s.land > 0, 'суша пользовательской карты загружена: ' + s.land + ' клеток');
     info('world.mapId=' + s.mapId);
     ok(await page.eval(`window.__game.renderer._hasPolygons === true || (window.__game.renderer._coastPath && true)`) === true, 'рендерер использует векторные берега пользовательской карты');
+    // завершаем первый шаг рисования и открываем колоду
+    await page.eval("(() => { const g = window.__game, w = g.world; let idx = -1; for (let i = 0; i < w.biomes.length && idx < 0; i++) { if (!w.biomes[i] || w.owner[i] !== 0) continue; const gy = (i / w.gridW) | 0, gx = i - gy * w.gridW; if (gx > w.gridW * 0.2 && gx < w.gridW * 0.8 && gy > w.gridH * 0.2 && gy < w.gridH * 0.8) idx = i; } const c = w.cellCenter(idx); for (let k = 0; k < 5; k++) { w.startStroke(c.x + k * 6, c.y, 12, {}); w.endStroke(); } g.onWorldChanged({ borders: true, labels: true }); g.refreshUI(); return true; })()");
+    await page.sleep(200);
+    await page.clickSel('#btn-play-card');
+    await page.sleep(350);
+    await page.eval("(() => { const b = [...document.querySelectorAll('.modal-foot .btn')].find(x => x.textContent.trim() === 'Пропустить'); if (b) b.click(); return !!b; })()");
+    await page.sleep(250);
     // рисуем Expand
     s = await qa.play('expand_large');
     const a0 = s.totalArea;
@@ -987,6 +1003,16 @@ try {
         s = await qa.state();
       }
       ok(s.nations >= 1 && s.selectedId, id + ': нация создана для игры (' + s.selectedName + ')');
+      // первый шаг: рисуем стартовую территорию, «Готово», пропускаем обучение
+      if (await page.eval('window.__game.world.isFirstDraw()')) {
+        await page.eval("(() => { const g = window.__game, w = g.world; let idx = -1; for (let i = 0; i < w.biomes.length && idx < 0; i++) { if (!w.biomes[i] || w.owner[i] !== 0) continue; const gy = (i / w.gridW) | 0, gx = i - gy * w.gridW; if (gx > w.gridW * 0.3 && gx < w.gridW * 0.7 && gy > w.gridH * 0.3 && gy < w.gridH * 0.7) idx = i; } if (idx < 0) return false; const c = w.cellCenter(idx); for (let k = 0; k < 5; k++) { w.startStroke(c.x + k * 6, c.y, 12, {}); w.endStroke(); } g.onWorldChanged({ borders: true, labels: true }); g.refreshUI(); return true; })()");
+        await page.sleep(200);
+        await page.clickSel('#btn-play-card');
+        await page.sleep(350);
+        await page.eval("(() => { const b = [...document.querySelectorAll('.modal-foot .btn')].find(x => x.textContent.trim() === 'Пропустить'); if (b) b.click(); return !!b; })()");
+        await page.sleep(250);
+        s = await qa.state();
+      }
       let s2 = await qa.play('expand_large');
       const a0 = s2.totalArea;
       const cell = await page.eval(`window.__qa.screenCell({ unclaimed: true, inland: true, radius: 2, minX: 60, maxX: 1100, minY: 140, maxY: 720 })`);

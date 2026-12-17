@@ -131,6 +131,13 @@ await step('Диалог первой нации на телефоне', async (
 
 // ================================================================ 3. Шторка «Меню»
 await step('Шторка Меню', async () => {
+  // Завершаем первый шаг рисования, чтобы открыть колоду (до колоды Free Draw недоступен).
+  await page.eval("(() => { const g = window.__game, w = g.world, n = w.selectedNation(); let idx = -1; for (let i = 0; i < w.biomes.length && idx < 0; i++) { if (!w.biomes[i] || w.owner[i] !== 0) continue; const gy = (i / w.gridW) | 0, gx = i - gy * w.gridW; if (gx > 180 && gx < 320 && gy > 80 && gy < 170) idx = i; } const c = w.cellCenter(idx); w.startStroke(c.x, c.y, 14, {}); w.endStroke(); g.onWorldChanged({ borders: true, labels: true }); g.refreshUI(); return true; })()");
+  await page.sleep(250);
+  await tapSel('#m-play');
+  await page.sleep(350);
+  await page.eval("(() => { const b = [...document.querySelectorAll('.modal-foot .btn')].find(x => x.textContent.trim() === 'Пропустить'); if (b) b.click(); return !!b; })()");
+  await page.sleep(250);
   const d0 = await page.eval(`(() => { const insp = document.getElementById('inspector'); return { collapsed: insp.classList.contains('m-collapsed'), h: Math.round(insp.getBoundingClientRect().height), hidden: insp.classList.contains('m-hidden') }; })()`);
   console.log('  ..  inspector', JSON.stringify(d0));
   ok(d0.collapsed && d0.h > 20 && d0.h < 80, 'инспектор свёрнут в компактную строку (' + d0.h + 'px)');
@@ -159,7 +166,7 @@ await step('Шторка Меню', async () => {
   ok(!fd.sheetOpen, 'шторка закрылась после выбора');
   ok(fd.brushVisible, 'панель кисти появилась в нижнем доке');
   ok(fd.cancel, 'кнопка отмены/выхода видна');
-  ok(/Free Draw/.test(fd.hint) && /палец|Выйти/.test(fd.hint), 'подсказка адаптирована под касание');
+  ok(/Свободное рисование/.test(fd.hint) && /палец|Выйти/.test(fd.hint), 'подсказка адаптирована под касание');
   errorsClean('шторка и переключения');
 });
 

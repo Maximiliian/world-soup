@@ -9,6 +9,7 @@ import {
 import { textColorFor } from '../core/colors.js';
 import { validateName } from '../core/save.js';
 import { renderSettings } from './settings.js';
+import { T } from '../config/strings.js';
 
 function swatch(color) {
   return h('span', { class: 'swatch', style: { background: color } });
@@ -25,10 +26,27 @@ function noteArea(world, kind, id, value, onSaved) {
   return ta;
 }
 
-function infoTip(el, text) {
-  el.addEventListener('pointerenter', (e) => showTooltip(text, e.clientX, e.clientY));
-  el.addEventListener('pointermove', (e) => showTooltip(text, e.clientX, e.clientY));
-  el.addEventListener('pointerleave', hideTooltip);
+export function infoTip(el, text) {
+  // ПК: подсказка по наведению. Телефон: по долгому нажатию (≈0.5 с), без мешающего контекстного меню.
+  el.addEventListener('pointerenter', (e) => { if (e.pointerType !== 'touch') showTooltip(text, e.clientX, e.clientY); });
+  el.addEventListener('pointermove', (e) => { if (e.pointerType !== 'touch') showTooltip(text, e.clientX, e.clientY); });
+  el.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') hideTooltip(); });
+  let timer = null;
+  const cancel = () => { if (timer) { clearTimeout(timer); timer = null; } hideTooltip(); };
+  el.addEventListener('touchstart', (e) => {
+    const t = e.touches[0];
+    if (!t) return;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      showTooltip(text, t.clientX, t.clientY);
+      try { el.classList.add('tip-open'); } catch {}
+    }, 480);
+  }, { passive: true });
+  el.addEventListener('touchmove', cancel, { passive: true });
+  el.addEventListener('touchend', () => { setTimeout(cancel, 2200); }, { passive: true });
+  el.addEventListener('touchcancel', cancel, { passive: true });
+  el.addEventListener('contextmenu', (e) => { if (e.pointerType === 'touch' || 'ontouchstart' in window) e.preventDefault(); });
 }
 
 // ================================================================ Inspector
@@ -53,6 +71,8 @@ export function renderInspector(game) {
   else if (insp.kind === 'fort') { if (!world.forts.find(f => f.id === insp.id)) insp = { kind: 'none' }; }
   else if (insp.kind === 'marker') { if (!world.markers.find(m => m.id === insp.id)) insp = { kind: 'none' }; }
   game.inspector = insp;
+  const inspKey = insp.kind + ':' + insp.id;
+  if (game._inspKey !== inspKey) { game._inspKey = inspKey; game._inspExpanded = false; game._inspCollapsed = false; }
   if (insp.kind === 'none') {
     root.appendChild(h('div', { class: 'empty-hint', text: 'Кликните по нации на карте, чтобы открыть инспектор.' }));
     game.onInspectorRendered?.();
@@ -76,6 +96,9 @@ function inspectorHeader(game, title, color, kind, id) {
     if (n) headTitle = n.name;
   }
   const head = h('h2', {}, color ? swatch(color) : null, h('span', { text: headTitle }));
+  const collapse = h('button', { class: 'btn btn-ghost btn-sm insp-collapse', type: 'button', text: game._inspCollapsed ? '▸' : '▾', title: game._inspCollapsed ? 'Развернуть' : 'Свернуть', 'aria-label': game._inspCollapsed ? 'Развернуть' : 'Свернуть' });
+  collapse.addEventListener('click', (e) => { e.stopPropagation(); game._inspCollapsed = !game._inspCollapsed; renderInspector(game); });
+  head.insertBefore(collapse, null);
   const close = h('button', { class: 'btn btn-ghost btn-sm close-x', text: '✕', title: 'Закрыть инспектор' });
   close.addEventListener('click', () => {
     if (kind === 'nation') {
@@ -90,7 +113,8 @@ function inspectorHeader(game, title, color, kind, id) {
 
 function renderNationInspector(game, root, n) {
   const world = game.world;
-  root.appendChild(inspectorHeader(game, 'Nation Inspector', n.color, 'nation', n.id));
+  root.appendChild(inspectorHeader(game, T.nation, n.color, 'nation', n.id));
+  if (game._inspCollapsed) return;
 
   // Имя
   const nameRow = h('div', { class: 'insp-row' });
@@ -127,16 +151,23 @@ function renderNationInspector(game, root, n) {
   const traitId = n.leader.traits[0];
   const trait = TRAIT_MAP[traitId] || { name: traitId, ru: traitId, desc: '' };
   const traitBal = BALANCE.traits[traitId] || {};
-  const chip = h('span', { class: 'trait-chip', text: `${trait.name} · ${trait.ru}` });
-  infoTip(chip, `<b>${trait.name} (${trait.ru})</b><br>${trait.desc}`);
+  const chip = h('span', { class: 'trait-chip', text: trait.ru || trait.name });
+  infoTip(chip, `<b>${trait.ru || trait.name}</b><br>${trait.desc}`);
   root.appendChild(h('div', { class: 'insp-row' },
     h('label', { text: 'Имя' }),
     h('span', { class: 'val', text: n.leader.name })));
   root.appendChild(h('div', { class: 'insp-row' },
     h('label', { text: 'Черта' }), chip));
+  // Компактный вид по умолчанию: имя, площадь и лидер; остальное — по кнопке «Подробнее».
+  if (!game._inspExpanded && !(game.mobile && game.mobile.active)) {
+    const moreBtn = h('button', { class: 'btn btn-sm insp-more', type: 'button', text: 'Подробнее ▾', title: 'Показать все параметры нации' });
+    moreBtn.addEventListener('click', () => { game._inspExpanded = true; renderInspector(game); });
+    root.appendChild(moreBtn);
+    return;
+  }
   const dpMult = traitBal.dp ?? 1;
   root.appendChild(h('div', { class: 'insp-row' },
-    h('label', { text: 'Draw Power' }),
+    h('label', { text: T.drawPower }),
     h('span', { class: 'val', text: `×${dpMult.toFixed(2)}` })));
   root.appendChild(h('div', { class: 'insp-row' },
     h('label', { text: 'Лет у власти' }),
@@ -154,7 +185,7 @@ function renderNationInspector(game, root, n) {
     game.audio.play('click');
     game.refreshUI();
   });
-  tribeLbl.append(tribeChk, ' Tribe (племя)');
+  tribeLbl.append(tribeChk, ' Кочевое племя');
   root.appendChild(h('div', { class: 'insp-row' }, h('label', { text: 'Тип' }), tribeLbl));
 
   // Запрет религии
@@ -176,7 +207,7 @@ function renderNationInspector(game, root, n) {
     game.onWorldChanged({ borders: false, labels: true, fullTerritory: true });
     renderInspector(game);
   });
-  root.appendChild(h('div', { class: 'insp-row' }, h('label', { text: 'Origin' }), originSel));
+  root.appendChild(h('div', { class: 'insp-row' }, h('label', { text: T.origin }), originSel));
 
   // Faith
   const faithSel = h('select', {});
@@ -187,7 +218,7 @@ function renderNationInspector(game, root, n) {
     game.onWorldChanged({ borders: false, labels: true, fullTerritory: true });
     renderInspector(game);
   });
-  root.appendChild(h('div', { class: 'insp-row' }, h('label', { text: 'Faith' }), faithSel));
+  root.appendChild(h('div', { class: 'insp-row' }, h('label', { text: T.faith }), faithSel));
 
   // Group
   const groupSel = h('select', {});
@@ -200,7 +231,7 @@ function renderNationInspector(game, root, n) {
     game.onWorldChanged({ borders: false, labels: true, fullTerritory: true });
     renderInspector(game);
   });
-  root.appendChild(h('div', { class: 'insp-row' }, h('label', { text: 'Group' }), groupSel));
+  root.appendChild(h('div', { class: 'insp-row' }, h('label', { text: T.group }), groupSel));
 
   // Заметка
   root.appendChild(sectionTitle('Заметка'));
@@ -209,7 +240,7 @@ function renderNationInspector(game, root, n) {
   // Кнопки
   const btnRow = h('div', { class: 'row gap wrap', style: { marginTop: '0.6em' } });
   if (world.selectedNationId !== n.id) {
-    const selBtn = h('button', { class: 'btn btn-primary btn-sm', text: 'Select' });
+    const selBtn = h('button', { class: 'btn btn-primary btn-sm', text: T.select });
     selBtn.addEventListener('click', () => {
       world.selectNation(n.id);
       game.audio.play('select');
@@ -220,7 +251,7 @@ function renderNationInspector(game, root, n) {
   }
   const delBtn = h('button', { class: 'btn btn-danger btn-sm', text: 'Удалить нацию' });
   delBtn.addEventListener('click', async () => {
-    const ok = await confirmDialog('Удалить нацию?', `Нация «${n.name}» будет стёрта с карты и перемещена в Dead Nations. Это действие нельзя отменить.`, { okText: 'Удалить', danger: true });
+    const ok = await confirmDialog('Удалить нацию?', `Нация «${n.name}» будет стёрта с карты и перемещена в список исчезнувших. Это действие нельзя отменить.`, { okText: 'Удалить', danger: true });
     if (!ok) return;
     world.deleteNation(n.id);
     game.inspector = null;
@@ -229,11 +260,16 @@ function renderNationInspector(game, root, n) {
   });
   btnRow.appendChild(delBtn);
   root.appendChild(btnRow);
+  if (game._inspExpanded && !(game.mobile && game.mobile.active)) {
+    const lessBtn = h('button', { class: 'btn btn-sm btn-ghost insp-more', type: 'button', text: 'Свернуть ▴', title: 'Оставить только имя, площадь и лидера' });
+    lessBtn.addEventListener('click', () => { game._inspExpanded = false; renderInspector(game); });
+    root.appendChild(lessBtn);
+  }
 }
 
 function renderOriginInspector(game, root, o) {
   const world = game.world;
-  root.appendChild(inspectorHeader(game, 'Origin Inspector', o.color, 'origin', o.id));
+  root.appendChild(inspectorHeader(game, T.origin, o.color, 'origin', o.id));
   const nameInp = h('input', { class: 'input grow', type: 'text', value: o.name, maxlength: 48 });
   nameInp.addEventListener('change', () => {
     const v = validateName(nameInp.value, { max: 48, label: 'Имя происхождения' });
@@ -248,7 +284,7 @@ function renderOriginInspector(game, root, o) {
   colorInp.addEventListener('change', () => renderInspector(game));
   root.appendChild(h('div', { class: 'insp-row' }, h('label', { text: 'Цвет' }), colorInp));
   const cul = CULTURES.find(c => c.id === o.cultureId);
-  root.appendChild(h('div', { class: 'insp-row' }, h('label', { text: 'Культура' }), h('span', { class: 'val', text: cul ? cul.name : '—' })));
+  root.appendChild(h('div', { class: 'insp-row' }, h('label', { text: 'Культура' }), h('span', { class: 'val', text: cul ? (cul.ru || cul.name) : '—' })));
   const members = Object.values(world.nations).filter(n => n.originId === o.id);
   const area = members.reduce((s, n) => s + n.area, 0);
   root.appendChild(h('div', { class: 'insp-row' }, h('label', { text: 'Наций / площадь' }), h('span', { class: 'val', text: `${members.length} / ${area} клеток` })));
@@ -265,7 +301,7 @@ function renderOriginInspector(game, root, o) {
 
 function renderFaithInspector(game, root, f) {
   const world = game.world;
-  root.appendChild(inspectorHeader(game, 'Faith Inspector', f.color, 'faith', f.id));
+  root.appendChild(inspectorHeader(game, T.faith, f.color, 'faith', f.id));
   const nameInp = h('input', { class: 'input grow', type: 'text', value: f.name, maxlength: 48 });
   nameInp.addEventListener('change', () => {
     const v = validateName(nameInp.value, { max: 48, label: 'Имя религии' });
@@ -307,7 +343,7 @@ function largestNationOf(world, members) {
 
 function renderGroupInspector(game, root, g) {
   const world = game.world;
-  root.appendChild(inspectorHeader(game, 'Group Inspector', g.color, 'group', g.id));
+  root.appendChild(inspectorHeader(game, T.group, g.color, 'group', g.id));
   const nameInp = h('input', { class: 'input grow', type: 'text', value: g.name, maxlength: 48 });
   nameInp.addEventListener('change', () => {
     const v = validateName(nameInp.value, { max: 48, label: 'Имя группы' });
@@ -393,7 +429,7 @@ function renderGroupInspector(game, root, g) {
 
 function renderFortInspector(game, root, f) {
   const world = game.world;
-  root.appendChild(inspectorHeader(game, 'Fort Inspector', '#f0b24a', 'fort', f.id));
+  root.appendChild(inspectorHeader(game, T.fort, '#f0b24a', 'fort', f.id));
   const owner = f.nationId ? world.nations[f.nationId] : null;
   const nameInp = h('input', { class: 'input grow', type: 'text', value: f.name, maxlength: 48 });
   nameInp.addEventListener('change', () => { f.name = nameInp.value.trim() || f.name; game.onWorldChanged({ borders: false, labels: true }); });
@@ -415,7 +451,7 @@ function renderFortInspector(game, root, f) {
 
 function renderMarkerInspector(game, root, m) {
   const world = game.world;
-  root.appendChild(inspectorHeader(game, 'Marker Inspector', '#6fb3ff', 'marker', m.id));
+  root.appendChild(inspectorHeader(game, T.marker, '#6fb3ff', 'marker', m.id));
   const nameInp = h('input', { class: 'input grow', type: 'text', value: m.name, maxlength: 48 });
   nameInp.addEventListener('change', () => { m.name = nameInp.value.trim() || m.name; game.onWorldChanged({ borders: false, labels: true }); });
   root.appendChild(h('div', { class: 'insp-row' }, h('label', { text: 'Имя' }), nameInp));
@@ -510,7 +546,7 @@ export function openListsModal(game) {
     if (!Object.keys(world.groups).length) content.appendChild(h('div', { class: 'empty-list', text: 'Групп пока нет. Создайте группу и добавьте в неё нации.' }));
     for (const g of Object.values(world.groups).filter(g => match(g.name))) {
       const row = h('button', { class: 'vitem' }, swatch(g.color),
-        h('span', { class: 'vgrow' }, h('div', { class: 'vtitle', text: g.name }), h('div', { class: 'vsub', text: `${GROUP_STATES[g.state].name} · участников: ${g.members.length}` })));
+        h('span', { class: 'vgrow' }, h('div', { class: 'vtitle', text: g.name }), h('div', { class: 'vsub', text: `${GROUP_STATES[g.state].ru} · участников: ${g.members.length}` })));
       row.addEventListener('click', () => { game.inspector = { kind: 'group', id: g.id }; renderInspector(game); modal.close(); });
       content.appendChild(row);
     }
@@ -566,7 +602,7 @@ export async function reviveFromDead(game, deadIndex, viaDeathList = true) {
     if (viaDeathList) toast(`Возрождение «${dead.name}»: закрасьте часть территории нации кистью и завершите Split.`, 'info', 4200);
     return dead;
   }
-  toast('Возродить нацию можно, когда выпадет карта New Nation или Split.', 'warn');
+  toast(T.reviveOnlyCard, 'warn');
   return null;
 }
 
@@ -603,7 +639,7 @@ export function openDeadModal(game) {
   };
   search.addEventListener('input', render);
   render();
-  const modal = openModal({ title: `Dead Nations (${world.deadNations.length})`, body });
+  const modal = openModal({ title: `${T.deadNations} (${world.deadNations.length})`, body });
   return modal;
 }
 
@@ -647,7 +683,7 @@ export function openNotebookModal(game) {
   };
   search.addEventListener('input', render);
   render();
-  const modal = openModal({ title: 'Notebook — заметки', body, wide: true });
+  const modal = openModal({ title: T.notebook, body, wide: true });
   return modal;
 }
 
@@ -706,12 +742,12 @@ export function openLeaderboardModal(game) {
     tableWrap.appendChild(h('div', { class: 'small muted', style: { marginTop: '0.4em' }, text: 'Клик по строке открывает инспектор. Щелчок по заголовку «Площадь» или «Участники» меняет сортировку.' }));
   };
   render();
-  const modal = openModal({ title: 'Leaderboard — рейтинги', body, wide: true });
+  const modal = openModal({ title: T.leaderboard, body, wide: true });
   return modal;
 }
 
 // ================================================================ Settings
 export function openSettingsModal(game) {
   const body = renderSettings(game, () => game.applySettings());
-  return openModal({ title: 'Настройки', body, wide: true });
+  return openModal({ title: T.settings, body, wide: true });
 }

@@ -35,6 +35,7 @@ export function h(tag, attrs = {}, ...children) {
 
 // ------------------------------------------------------------ toasts
 let toastLimit = 4;
+export function setToastLimit(n) { toastLimit = Math.max(1, n | 0); }
 export function toast(text, kind = 'info', ms = 3200) {
   const root = document.getElementById('toasts');
   if (!root) return;
@@ -240,7 +241,7 @@ export function formDialog({ title, fields, okText = 'OK', cancelText = 'Отм�
       } else if (f.type === 'checkbox') {
         ctrl = h('input', { type: 'checkbox', checked: !!f.value });
       } else if (f.type === 'color') {
-        ctrl = h('input', { type: 'color', value: f.value || '#888888', style: { width: '3.2em', height: '2em', padding: '0', border: '1px solid var(--line)', borderRadius: '6px', background: '#141b2e' } });
+        ctrl = h('input', { type: 'color', value: f.value || '#888888', style: { width: '3.2em', height: '2em', padding: '0', border: '1px solid var(--line)', borderRadius: '6px', background: 'transparent' } });
       } else {
         ctrl = h('input', { class: 'input grow', type: f.type || 'text', value: f.value ?? '', placeholder: f.placeholder || '', min: f.min ?? null, max: f.max ?? null, step: f.step ?? null, maxlength: f.maxLength || 60, autocomplete: 'off' });
       }
@@ -292,10 +293,10 @@ export function formDialog({ title, fields, okText = 'OK', cancelText = 'Отм�
 // Цветовой набор: цвет + кнопка «случайный цвет»
 export function colorPickerRow(value, { randomize = null } = {}) {
   const wrap = h('div', { class: 'row gap' });
-  const inp = h('input', { type: 'color', value: value || '#e05a5a', style: { width: '3.2em', height: '2em', padding: '0', border: '1px solid var(--line)', borderRadius: '6px', background: '#141b2e' } });
+  const inp = h('input', { type: 'color', value: value || '#e05a5a', style: { width: '3.2em', height: '2em', padding: '0', border: '1px solid var(--line)', borderRadius: '6px', background: 'transparent' } });
   wrap.appendChild(inp);
   if (randomize) {
-    const btn = h('button', { class: 'btn btn-sm', type: 'button', text: 'Random Color' });
+    const btn = h('button', { class: 'btn btn-sm', type: 'button', text: 'Случайный цвет' });
     btn.addEventListener('click', () => { const c = randomize(); if (c) inp.value = c; });
     wrap.appendChild(btn);
   }

@@ -22,12 +22,13 @@ import {
 } from './ui/dom.js';
 import {
   renderInspector, openListsModal, openDeadModal, openNotebookModal,
-  openLeaderboardModal, openSettingsModal, revivalAvailability,
+  openLeaderboardModal, openSettingsModal, revivalAvailability, infoTip,
 } from './ui/panels.js';
 import { setupMenu } from './ui/menu.js';
 import { openMapMaker } from './ui/mapmaker.js';
 import { setupMobile } from './ui/mobile.js';
 import { setupPwa } from './ui/pwa.js';
+import { T, TUTORIAL_STEPS } from './config/strings.js';
 
 class Game {
   constructor() {
@@ -101,7 +102,7 @@ class Game {
     this._bindHud();
     this._bindCanvas();
     this._bindKeys();
-    window.addEventListener('resize', () => { if (this.renderer) this.renderer.resize(); this.mobile?.scheduleLayout(); });
+    window.addEventListener('resize', () => { if (this.renderer) { this._updateFitMargins?.(); this.renderer.resize(); } this.mobile?.scheduleLayout(); });
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') this.flushAutosave(); });
     window.addEventListener('pagehide', () => this.flushAutosave());
     window.addEventListener('beforeunload', () => this.flushAutosave());
@@ -304,7 +305,10 @@ class Game {
     this.hideMenu();
     this.mobile?.layout?.();
     this.renderer.resize();
-    this.renderer.fitMap();
+    this._updateFitMargins();
+    // Телефон: камера вписывает карту по высоте и наводится на выбранную нацию; ПК — обычное вписывание.
+    if (this.mobile && this.mobile.active) this.mobile.focusWorld();
+    else this.renderer.fitMap();
     hideLoading();
     this.audio.setSettings(this.settings.audio);
     this._setModeButtons();
@@ -405,7 +409,7 @@ class Game {
     if (this.el.btnEndAge) {
       if (w.epoch && BALANCE.ages[w.epoch]) {
         this.el.btnEndAge.classList.remove('hidden');
-        this.el.btnEndAge.textContent = `End Age: ${BALANCE.ages[w.epoch].name}`;
+        this.el.btnEndAge.textContent = `Завершить эпоху: ${BALANCE.ages[w.epoch].name}`;
       } else this.el.btnEndAge.classList.add('hidden');
     }
 
@@ -426,7 +430,7 @@ class Game {
     if (this.el.cardName) {
       this.el.cardName.textContent = firstDraw
         ? 'Нарисуйте свою страну'
-        : (def ? `${def.name} · ${def.ru}` : '—');
+        : (def ? def.ru : '—');
     }
     if (this.el.cardDesc) {
       let d = firstDraw
@@ -461,7 +465,7 @@ class Game {
       } else if (phase === 'active' && w.turn.action) {
         const a = w.turn.action;
         if (a.kind === 'await_create') { enabled = true; label = 'Создать нацию'; title = 'Открыть окно создания нации'; }
-        else if (a.kind === 'split' && a.marked.length > 0) { enabled = true; label = 'Завершить Split'; title = 'Создать нацию из выделенных клеток'; }
+        else if (a.kind === 'split' && a.marked.length > 0) { enabled = true; label = 'Завершить раскол'; title = 'Создать нацию из выделенных клеток'; }
         else if (['found_religion', 'adopt_religion', 'diverge_origin'].includes(a.kind)) { enabled = true; label = 'Открыть окно'; title = 'Открыть окно карты'; }
       }
       playBtn.textContent = label;
@@ -504,6 +508,7 @@ class Game {
     renderInspector(this);
     this.mobile?.sync();
     this.drainNotices();
+    this._updateFitMargins();
     if (this.renderer) this.renderer.requestRender();
   }
 
@@ -556,24 +561,24 @@ class Game {
     let text = '';
     if (w.isFirstDraw()) {
       text = (sel && sel.area > 0)
-        ? (T ? 'Дорисуйте территорию пальцем или нажмите «Готово», чтобы получить первую карту.' : 'Дорисуйте территорию мышью или нажмите «Готово», чтобы получить первую карту.')
-        : (T ? 'Проведите пальцем и нарисуйте стартовую территорию своей страны.' : 'Зажмите ЛКМ и нарисуйте стартовую территорию своей страны.');
+        ? (T ? 'Дорисуйте территорию или нажмите «Готово».' : 'Дорисуйте территорию мышью или нажмите «Готово», чтобы получить первую карту.')
+        : (T ? 'Нарисуйте пальцем стартовую территорию страны.' : 'Зажмите ЛКМ и нарисуйте стартовую территорию своей страны.');
     } else if (w.freeDraw || phase === 'freedraw') {
       text = T
-        ? 'Свободное рисование: рисуйте без ограничений запаса кисти. Нажмите «Выйти», чтобы вернуться к колоде.'
+        ? 'Свободное рисование: рисуйте без ограничений. «Выйти» — к колоде.'
         : 'Свободное рисование: рисуйте без ограничений запаса кисти. Нажмите «Свободное рисование» ещё раз, чтобы вернуться к колоде.';
     } else if (action && phase === 'active') {
       switch (action.kind) {
         case 'draw':
           text = T
-            ? `Проведите пальцем, чтобы нарисовать территорию для «${sel ? sel.name : '—'}». Два пальца — перемещение и масштаб.`
+            ? 'Рисуйте пальцем · два пальца — сдвиг и масштаб.'
             : `Зажмите ЛКМ и рисуйте территорию для «${sel ? sel.name : '—'}». Удерживайте Ctrl — рисование только внутри своей нации.`;
           break;
         case 'split':
           text = action.marked.length > 0
             ? (T
-              ? `Выделено ${action.marked.length} клеток. Нажмите «Завершить Split», чтобы создать нацию.`
-              : `Выделено ${action.marked.length} клеток. Отпустите кнопку и нажмите «Завершить Split», чтобы создать нацию.`)
+              ? `Выделено ${action.marked.length} клеток. Нажмите «Завершить раскол», чтобы создать нацию.`
+              : `Выделено ${action.marked.length} клеток. Отпустите кнопку и нажмите «Завершить раскол», чтобы создать нацию.`)
             : (T
               ? `Проведите пальцем по территории «${sel ? sel.name : '—'}», чтобы закрасить часть (до ${action.limit} клеток).`
               : `Зажмите ЛКМ и закрасьте часть территории «${sel ? sel.name : '—'}» (до ${action.limit} клеток), затем отпустите кнопку.`);
@@ -600,7 +605,7 @@ class Game {
         case 'await_create':
           text = action.cardKind === 'new_tribe'
             ? 'Создайте племя в окне, затем нарисуйте его территорию.'
-            : 'Создайте нацию в окне (или возродите из Dead Nations), затем нарисуйте её территорию.';
+            : 'Создайте нацию в окне (или возродите из списка исчезнувших), затем нарисуйте её территорию.';
           break;
         case 'place_fort':
           text = T
@@ -634,8 +639,77 @@ class Game {
         ? 'Совет: при активном действии один палец рисует, иначе одним пальцем двигается карта; два пальца — масштаб. Размер кисти — в нижней панели.'
         : 'Совет: колесо мыши — зум, ПКМ или пробел + ЛКМ — перемещение по карте, клавиши [ и ] меняют размер кисти.';
     }
-    if (text) { el.textContent = text; el.classList.remove('hidden'); }
-    else el.classList.add('hidden');
+    if (text) {
+      el.textContent = text;
+      el.classList.remove('hidden');
+      // На телефоне подсказка показывается 3 секунды и не мешает рисованию.
+      if (this.mobile && this.mobile.active) {
+        if (this._hintText !== text) {
+          this._hintText = text;
+          clearTimeout(this._hintTimer);
+          this._hintTimer = setTimeout(() => { el.classList.add('hidden'); this._hintShown = false; }, 3000);
+        }
+      }
+    } else {
+      clearTimeout(this._hintTimer);
+      this._hintText = '';
+      el.classList.add('hidden');
+    }
+  }
+
+  // ================================================================ обучение из 3 шагов
+  maybeShowTutorial() {
+    if (this._tutorialShown) return;
+    try { if (localStorage.getItem('ws.tutorialDone') === '1') return; } catch {}
+    this.showTutorial();
+  }
+
+  showTutorial() {
+    if (this._tutorialShown) return;
+    this._tutorialShown = true;
+    const steps = TUTORIAL_STEPS;
+    let step = 0;
+    let modal = null;
+    const finish = () => { try { localStorage.setItem('ws.tutorialDone', '1'); } catch {} };
+    const render = () => {
+      const s = steps[step];
+      const body = h('div', { class: 'tutorial-body' },
+        h('div', { class: 'tutorial-dots' }, steps.map((_, i) => h('span', { class: 'tutorial-dot' + (i === step ? ' active' : '') }))),
+        h('p', { style: { margin: 0 }, text: s.text }));
+      const last = step >= steps.length - 1;
+      const next = openModal({
+        title: s.title, body, dismissible: false, narrow: true,
+        buttons: [
+          { label: 'Пропустить', class: 'btn-ghost', onClick: (m) => { finish(); m.close(true); } },
+          { label: last ? 'Понятно' : 'Далее', class: 'btn-primary', onClick: (m) => { if (last) { finish(); m.close(true); } else { step++; m.close(true); render(); } } },
+        ],
+      });
+      modal = next;
+    };
+    render();
+  }
+
+  _updateFitMargins() {
+    const r = this.renderer;
+    if (!r || !r.setFitMargin) return;
+    if (this.mobile && this.mobile.active) return;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const vis = (el) => !!el && !el.classList.contains('hidden');
+    let top = 96, bottom = 40, left = 20, right = 20;
+    const tb = this.el.topbar;
+    if (vis(tb) && tb.getBoundingClientRect().width > 0) {
+      top = Math.max(top, Math.round(tb.getBoundingClientRect().bottom) + 8);
+      document.documentElement.style.setProperty('--topbar-h', Math.round(tb.getBoundingClientRect().bottom) + 'px');
+    }
+    const turn = document.getElementById('turn-box');
+    if (vis(turn)) bottom = Math.max(bottom, Math.round(vh - turn.getBoundingClientRect().top) + 10);
+    const sb = this.el.sideButtons;
+    if (vis(sb)) right = Math.max(right, Math.round(vw - sb.getBoundingClientRect().left) + 8);
+    const ot = this.el.overlayToggles;
+    if (vis(ot)) left = Math.max(left, Math.round(ot.getBoundingClientRect().width) + 16);
+    if (Math.abs((r.fitMargin.top - top) + (r.fitMargin.bottom - bottom) + (r.fitMargin.x - left) + ((r.fitMargin.right ?? r.fitMargin.x) - right)) > 1) {
+      r.setFitMargin(top, bottom, left, right);
+    }
   }
 
   updateCursorHint() {
@@ -707,8 +781,23 @@ class Game {
   }
 
   // ================================================================ input: HUD
+  _bindTips() {
+    // Пояснения для новичка: запас кисти и режимы карты (наведение на ПК, долгое нажатие на телефоне).
+    const dp = document.querySelector('#dp-box .dp-title');
+    if (dp) {
+      dp.removeAttribute('title');
+      infoTip(dp, `<b>Запас кисти</b><br>${T.tips.drawPower}`);
+    }
+    for (const b of $$('.mode-btn[data-mode]')) {
+      const extra = b.getAttribute('title') || '';
+      b.removeAttribute('title');
+      infoTip(b, `<b>${b.textContent.trim()}</b><br>${T.tips.modes}${extra ? '<br>' + extra : ''}`);
+    }
+  }
+
   _bindHud() {
     const e = this.el;
+    this._bindTips();
     e.btnPlayCard?.addEventListener('click', () => this.onPlayCard());
     e.btnRefresh?.addEventListener('click', () => this.onRefresh());
     e.btnEndTurn?.addEventListener('click', () => this.onEndTurn());
@@ -1322,6 +1411,7 @@ class Game {
       this.refreshUI();
       this.requestAutosave();
       toast('Территория готова — колода открыта. Разыграйте первую карту.', 'ok', 2800);
+      this.maybeShowTutorial();
       return;
     }
     if (phase === 'active' && action) {
@@ -1337,7 +1427,7 @@ class Game {
     if (!def) return;
     const kind = def.kind;
     if (kind === 'split' || kind === 'expand' || kind === 'union' || kind === 'spread_religion' || kind === 'build_castle') {
-      if (!w.selectedNation()) { toast('Сначала выберите нацию кликом по карте или кнопкой Random Nation.', 'warn'); this.audio.play('error'); return; }
+      if (!w.selectedNation()) { toast('Сначала выберите нацию кликом по карте или кнопкой «Случайная нация».', 'warn'); this.audio.play('error'); return; }
     }
     if (kind === 'spread_religion' && w.selectedNation() && !w.selectedNation().faithId) {
       toast('У выбранной нации нет религии.', 'warn'); this.audio.play('error'); return;
@@ -1482,7 +1572,7 @@ class Game {
     const randColorBtn = h('button', { class: 'btn', type: 'button', text: 'Случайный цвет' });
     const culSel = h('select', {}, [
       h('option', { value: 'auto', text: 'Авто (по региону)', selected: true }),
-      ...CULTURES.map(c => h('option', { value: c.id, text: c.name })),
+      ...CULTURES.map(c => h('option', { value: c.id, text: c.ru || c.name })),
     ]);
     let nameTouched = false;
     const pickCul = () => culSel.value === 'auto' ? w.rng.pick(CULTURES).id : culSel.value;
@@ -1499,7 +1589,7 @@ class Game {
       h('div', { class: 'form-row' }, h('label', { text: 'Имя' }), nameInp, randNameBtn),
       h('div', { class: 'form-row' }, h('label', { text: 'Цвет' }), colorInp, randColorBtn),
       h('div', { class: 'form-row' }, h('label', { text: 'Культура' }), culSel),
-      h('div', { class: 'small muted', text: 'Культура задаёт стиль случайных имён. «Авто» подберёт её по региону, когда вы нарисуете территорию.' }),
+      h('div', { class: 'small muted', text: 'Культура задаёт стиль случайных имён и подбирается по региону автоматически.' }),
       errEl,
     );
 
@@ -1547,14 +1637,14 @@ class Game {
     const isTribe = action.cardKind === 'new_tribe';
     const dead = w.deadNations || [];
     const body = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '0.5em' } });
-    body.appendChild(h('p', { class: 'muted', style: { margin: 0 }, text: isTribe ? 'Новое кочевое племя (отмечается иконкой юрты).' : 'Новая нация. Можно возродить исчезнувшую нацию из Dead Nations или создать новую с новой культурной группой.' }));
+    body.appendChild(h('p', { class: 'muted', style: { margin: 0 }, text: isTribe ? 'Новое кочевое племя (отмечается иконкой юрты).' : 'Новая нация. Можно возродить исчезнувшую нацию из списка исчезнувших или создать новую с новой культурной группой.' }));
 
     let reviveIdx = -1;
     if (dead.length) {
       const reviveSel = h('select', { class: 'grow' });
       reviveSel.appendChild(h('option', { value: '-1', text: '— создать новую нацию —' }));
       dead.forEach((d, i) => reviveSel.appendChild(h('option', { value: String(i), text: `${d.name} (погибла на ходу ${d.diedTurn})` })));
-      body.appendChild(h('div', { class: 'form-row' }, h('label', { text: 'Dead Nations' }), reviveSel));
+      body.appendChild(h('div', { class: 'form-row' }, h('label', { text: 'Исчезнувшие' }), reviveSel));
       reviveSel.addEventListener('change', () => {
         reviveIdx = Number(reviveSel.value);
         const isRev = reviveIdx >= 0;
@@ -1566,12 +1656,12 @@ class Game {
 
     let cultureId = 'auto';
     const nameInp = h('input', { class: 'input grow', type: 'text', value: '', maxlength: 48, placeholder: 'Имя', autocomplete: 'off' });
-    const randNameBtn = h('button', { class: 'btn', type: 'button', text: 'Random Nation Name' });
-    const colorInp = h('input', { type: 'color', value: '', style: { width: '3.2em', height: '2em', padding: '0', border: '1px solid var(--line)', borderRadius: '6px', background: '#141b2e' } });
-    const randColorBtn = h('button', { class: 'btn', type: 'button', text: 'Random Color' });
+    const randNameBtn = h('button', { class: 'btn', type: 'button', text: 'Случайное имя' });
+    const colorInp = h('input', { type: 'color', value: '', style: { width: '3.2em', height: '2em', padding: '0', border: '1px solid var(--line)', borderRadius: '6px', background: 'transparent' } });
+    const randColorBtn = h('button', { class: 'btn', type: 'button', text: 'Случайный цвет' });
     const culSel = h('select', {}, [
       h('option', { value: 'auto', text: 'Авто (по региону)', selected: true }),
-      ...CULTURES.map(c => h('option', { value: c.id, text: c.name })),
+      ...CULTURES.map(c => h('option', { value: c.id, text: c.ru || c.name })),
     ]);
     let nameTouched = false;
     const pickCul = () => culSel.value === 'auto' ? w.rng.pick(CULTURES).id : culSel.value;
@@ -1587,12 +1677,12 @@ class Game {
     body.append(
       h('div', { class: 'form-row' }, h('label', { text: 'Имя' }), nameInp, randNameBtn),
       h('div', { class: 'form-row' }, h('label', { text: 'Цвет' }), colorInp, randColorBtn),
-      h('div', { class: 'form-row' }, h('label', { text: 'Культура (Origin)' }), culSel),
+      h('div', { class: 'form-row' }, h('label', { text: 'Культура' }), culSel),
       errEl,
     );
 
     openModal({
-      title: isTribe ? 'Новое племя (New Tribe)' : 'Новая нация (New Nation)', body,
+      title: isTribe ? 'Новое племя' : 'Новая нация', body,
       dismissible: false,
       buttons: [
         {
@@ -1651,12 +1741,12 @@ class Game {
     let cultureId = 'auto';
 
     const nameInp = h('input', { class: 'input grow', type: 'text', value: '', maxlength: 48, placeholder: 'Имя новой нации', autocomplete: 'off' });
-    const randNameBtn = h('button', { class: 'btn', type: 'button', text: 'Random Nation Name' });
-    const colorInp = h('input', { type: 'color', value: '', style: { width: '3.2em', height: '2em', padding: '0', border: '1px solid var(--line)', borderRadius: '6px', background: '#141b2e' } });
-    const randColorBtn = h('button', { class: 'btn', type: 'button', text: 'Random Color' });
+    const randNameBtn = h('button', { class: 'btn', type: 'button', text: 'Случайное имя' });
+    const colorInp = h('input', { type: 'color', value: '', style: { width: '3.2em', height: '2em', padding: '0', border: '1px solid var(--line)', borderRadius: '6px', background: 'transparent' } });
+    const randColorBtn = h('button', { class: 'btn', type: 'button', text: 'Случайный цвет' });
     const culSel = h('select', {}, [
       h('option', { value: 'auto', text: 'Авто (по региону)', selected: true }),
-      ...CULTURES.map(c => h('option', { value: c.id, text: c.name })),
+      ...CULTURES.map(c => h('option', { value: c.id, text: c.ru || c.name })),
     ]);
     let nameTouched = false;
     const pickCul = () => culSel.value === 'auto' ? w.rng.pick(CULTURES).id : culSel.value;
@@ -1699,16 +1789,16 @@ class Game {
         if (isRev) { nameInp.value = dead[reviveIdx].name; colorInp.value = dead[reviveIdx].color; }
         else { rollName(); rollColor(); }
       });
-      body.appendChild(h('div', { class: 'form-row' }, h('label', { text: 'Dead Nations' }), reviveSel));
+      body.appendChild(h('div', { class: 'form-row' }, h('label', { text: 'Исчезнувшие' }), reviveSel));
     }
     const originBlock = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '0.3em' } });
-    originBlock.append(h('div', { class: 'small muted', text: 'Происхождение (Origin)' }), originRow, h('div', { class: 'form-row' }, h('label', { text: 'Культура' }), culSel));
+    originBlock.append(h('div', { class: 'small muted', text: 'Культура' }), originRow, h('div', { class: 'form-row' }, h('label', { text: 'Культура' }), culSel));
     body.appendChild(originBlock);
     const errEl = h('div', { class: 'small', style: { color: 'var(--danger)', minHeight: '1.1em' } });
     body.appendChild(errEl);
 
     openModal({
-      title: 'Завершить Split — создать нацию', body,
+      title: 'Завершить раскол — создать нацию', body,
       buttons: [
         {
           label: 'Продолжить выделение', onClick: (m) => { /* остаёмся в фазе mark */ },
@@ -1756,9 +1846,9 @@ class Game {
       body.appendChild(h('p', { style: { margin: 0, color: 'var(--danger)' }, text: `Нации «${sel.name}» запрещено основывать религию (снимите флаг в Nation Inspector).` }));
     }
     const nameInp = h('input', { class: 'input grow', type: 'text', value: w.randomFaithName(), maxlength: 48, autocomplete: 'off' });
-    const randNameBtn = h('button', { class: 'btn', type: 'button', text: 'Random Name' });
-    const colorInp = h('input', { type: 'color', value: w.randomFaithColor(), style: { width: '3.2em', height: '2em', padding: '0', border: '1px solid var(--line)', borderRadius: '6px', background: '#141b2e' } });
-    const randColorBtn = h('button', { class: 'btn', type: 'button', text: 'Random Color' });
+    const randNameBtn = h('button', { class: 'btn', type: 'button', text: 'Случайное имя' });
+    const colorInp = h('input', { type: 'color', value: w.randomFaithColor(), style: { width: '3.2em', height: '2em', padding: '0', border: '1px solid var(--line)', borderRadius: '6px', background: 'transparent' } });
+    const randColorBtn = h('button', { class: 'btn', type: 'button', text: 'Случайный цвет' });
     randNameBtn.addEventListener('click', () => { nameInp.value = w.randomFaithName(); });
     randColorBtn.addEventListener('click', () => { colorInp.value = w.randomFaithColor(); });
     const errEl = h('div', { class: 'small', style: { color: 'var(--danger)', minHeight: '1.1em' } });
@@ -1768,7 +1858,7 @@ class Game {
       errEl,
     );
     openModal({
-      title: 'Found Religion — основать религию', body, dismissible: false,
+      title: 'Основать религию', body, dismissible: false,
       buttons: [
         { label: 'Отменить карту', onClick: (m) => { this._cancelCardFromDialog(); } },
         {
@@ -1802,7 +1892,7 @@ class Game {
     for (const f of faiths) selEl.appendChild(h('option', { value: String(f.id), text: f.name, selected: f.id === cur }));
     body.appendChild(h('div', { class: 'form-row' }, h('label', { text: 'Религия' }), selEl));
     openModal({
-      title: 'Adopt Religion — принять религию', body, dismissible: false,
+      title: 'Принять религию', body, dismissible: false,
       buttons: [
         { label: 'Отменить карту', onClick: (m) => { this._cancelCardFromDialog(); } },
         {
@@ -1826,22 +1916,22 @@ class Game {
     if (!action || action.kind !== 'diverge_origin') return;
     const sel = w.selectedNation();
     const body = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '0.5em' } });
-    body.appendChild(h('p', { class: 'muted', style: { margin: 0 }, text: `Нация «${sel ? sel.name : '—'}» выделит новую культурную группу (Origin) и перейдёт в неё.` }));
+    body.appendChild(h('p', { class: 'muted', style: { margin: 0 }, text: `Нация «${sel ? sel.name : '—'}» выделит новую культурную группу и перейдёт в неё.` }));
     const cultureId = w.rng.pick(CULTURES).id;
-    const culSel = h('select', {}, CULTURES.map(c => h('option', { value: c.id, text: c.name, selected: c.id === cultureId })));
-    const nameInp = h('input', { class: 'input grow', type: 'text', value: (CULTURES.find(c => c.id === cultureId) || CULTURES[0]).name + ' ' + w.rng.int(2, 9), maxlength: 48, autocomplete: 'off' });
-    const colorInp = h('input', { type: 'color', value: (CULTURES.find(c => c.id === cultureId) || CULTURES[0]).color, style: { width: '3.2em', height: '2em', padding: '0', border: '1px solid var(--line)', borderRadius: '6px', background: '#141b2e' } });
-    const randColorBtn = h('button', { class: 'btn', type: 'button', text: 'Random Color' });
+    const culSel = h('select', {}, CULTURES.map(c => h('option', { value: c.id, text: c.ru || c.name, selected: c.id === cultureId })));
+    const nameInp = h('input', { class: 'input grow', type: 'text', value: (CULTURES.find(c => c.id === cultureId) || CULTURES[0]).ru + ' ' + w.rng.int(2, 9), maxlength: 48, autocomplete: 'off' });
+    const colorInp = h('input', { type: 'color', value: (CULTURES.find(c => c.id === cultureId) || CULTURES[0]).color, style: { width: '3.2em', height: '2em', padding: '0', border: '1px solid var(--line)', borderRadius: '6px', background: 'transparent' } });
+    const randColorBtn = h('button', { class: 'btn', type: 'button', text: 'Случайный цвет' });
     randColorBtn.addEventListener('click', () => { colorInp.value = w.randomColor(); });
     const errEl = h('div', { class: 'small', style: { color: 'var(--danger)', minHeight: '1.1em' } });
     body.append(
       h('div', { class: 'form-row' }, h('label', { text: 'Культура' }), culSel),
-      h('div', { class: 'form-row' }, h('label', { text: 'Имя Origin' }), nameInp),
+      h('div', { class: 'form-row' }, h('label', { text: 'Имя культуры' }), nameInp),
       h('div', { class: 'form-row' }, h('label', { text: 'Цвет' }), colorInp, randColorBtn),
       errEl,
     );
     openModal({
-      title: 'Diverge Origin — новое происхождение', body, dismissible: false,
+      title: 'Новое происхождение', body, dismissible: false,
       buttons: [
         { label: 'Отменить карту', onClick: (m) => { this._cancelCardFromDialog(); } },
         {
@@ -1875,7 +1965,7 @@ class Game {
     const errEl = h('div', { class: 'small', style: { color: 'var(--danger)', minHeight: '1.1em' } });
     body.append(h('div', { class: 'form-row' }, h('label', { text: 'Имя форта' }), nameInp, randBtn), errEl);
     openModal({
-      title: 'Build Castle — построить форт', body, narrow: true, dismissible: false,
+      title: 'Построить форт', body, narrow: true, dismissible: false,
       buttons: [
         { label: 'Отменить карту', onClick: (m) => { this._cancelCardFromDialog(); } },
         {
@@ -1912,7 +2002,7 @@ class Game {
       errEl,
     );
     openModal({
-      title: 'Markers — поставить маркер', body, narrow: true, dismissible: false,
+      title: 'Поставить маркер', body, narrow: true, dismissible: false,
       buttons: [
         { label: 'Отменить карту', onClick: (m) => { this._cancelCardFromDialog(); } },
         {
@@ -1953,7 +2043,7 @@ class Game {
     const importBtn = h('button', { class: 'btn', text: 'Импорт из файла', type: 'button' });
     btnRow.append(saveBtn, scenBtn, expSaveBtn, expScenBtn, importBtn);
     body.appendChild(btnRow);
-    body.appendChild(h('div', { class: 'small muted', text: 'Сценарий — это сохранение вместе с Groups и Dead Nations; его можно загрузить из вкладки «Сценарии» главного меню.' }));
+    body.appendChild(h('div', { class: 'small muted', text: 'Сценарий — это сохранение вместе с группами и списком исчезнувших; его можно загрузить из вкладки «Сценарии» главного меню.' }));
 
     const checkName = () => {
       const v = validateName(nameInp.value, { max: 60, label: 'Имя сохранения' });
@@ -1974,7 +2064,7 @@ class Game {
       const name = checkName(); if (!name) return;
       const rec = makeScenarioRecord(w, name);
       await saveScenarioRecord(rec);
-      toast(`Сценарий «${name}» создан (включая Groups и Dead Nations).`, 'ok');
+      toast(`Сценарий «${name}» создан (включая группы и список исчезнувших).`, 'ok');
       this.audio.play('ok');
       refreshLists();
       if (this.menuUi) this.menuUi.refreshScenarios();

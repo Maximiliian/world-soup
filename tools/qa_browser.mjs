@@ -244,8 +244,17 @@ try {
     await qa.clickModalButton('Начать игру');
     await page.waitFor('!document.querySelector("#modal-root .modal-backdrop") && Object.keys(window.__game.world.nations).length === 1', { label: 'нация создана' });
     await page.sleep(250);
-    const s = await qa.state();
+    let s = await qa.state();
     ok(s.nations === 1 && s.selectedName === 'Testland', 'нация Testland создана и выбрана');
+    ok(s.phase === 'active', 'после старта — шаг первого рисования (active)');
+    // рисуем стартовую территорию страны и жмём «Готово», чтобы открыть колоду
+    await page.eval("(() => { const g = window.__game, w = g.world; let idx = -1; for (let i = 0; i < w.biomes.length && idx < 0; i++) { if (!w.biomes[i] || w.owner[i] !== 0) continue; const gy = (i / w.gridW) | 0, gx = i - gy * w.gridW; if (gx > w.gridW * 0.3 && gx < w.gridW * 0.7 && gy > w.gridH * 0.3 && gy < w.gridH * 0.7) idx = i; } const c = w.cellCenter(idx); for (let k = 0; k < 5; k++) { w.startStroke(c.x + k * 14, c.y, 20, {}); w.endStroke(); } g.onWorldChanged({ borders: true, labels: true }); g.refreshUI(); return true; })()");
+    await page.sleep(200);
+    await page.clickSel('#btn-play-card');
+    await page.sleep(300);
+    await page.eval("(() => { const b = [...document.querySelectorAll('.modal-foot .btn')].find(x => x.textContent.trim() === 'Пропустить'); if (b) b.click(); return !!b; })()");
+    await page.sleep(200);
+    s = await qa.state();
     ok(s.phase === 'offer', 'фаза offer');
     ok(await page.eval(`document.querySelector('#selected-nation-name').textContent`) === 'Testland', 'имя в топбаре обновилось');
     ok(await page.eval(`!document.querySelector('#topbar').classList.contains('hidden') && document.querySelector('#menu').classList.contains('hidden')`), 'HUD виден, меню скрыто');
@@ -257,7 +266,7 @@ try {
 
   await step('A3: Expand — игра карты и рисование мышью', async () => {
     await qa.forceCard('expand_large');
-    ok((await page.eval(`document.querySelector('#card-name').textContent`)).includes('Expand'), 'карта Expand показана в HUD');
+    ok((await page.eval(`document.querySelector('#card-name').textContent`)).toLowerCase().includes('расширение'), 'карта расширения показана в HUD');
     await page.clickSel('#btn-play-card');
     await page.sleep(150);
     let s = await qa.state();

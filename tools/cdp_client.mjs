@@ -250,6 +250,12 @@ export async function launchAndOpen(opts = {}) {
   const chrome = await launchChrome(opts);
   const page = new CDPPage(chrome.wsUrl);
   await page.open();
+  if (opts.touch) {
+    try {
+      await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+      await page.send('Emulation.setEmitTouchEventsForMouse', { enabled: true, configuration: 'mobile' });
+    } catch (e) { console.error('touch emulation failed', e && e.message); }
+  }
   const close = async () => {
     try { await page.close(); } catch {}
     try { chrome.proc.kill(); } catch {}

@@ -94,6 +94,8 @@ try {
 
   await page.clickSel('#btn-play-card');
   await page.sleep(300);
+  await page.eval(`(() => { const b = [...document.querySelectorAll('.modal-foot .btn')].find(x => x.textContent.trim() === 'Пропустить'); if (b) b.click(); return !!b; })()`);
+  await page.sleep(200);
   const st3 = await page.eval(`(() => { const g = window.__game, w = g.world; const b = id => { const el = document.getElementById(id); return { hidden: el.classList.contains('hidden'), disabled: el.disabled, text: el.textContent.trim() }; }; return { phase: w.turn.phase, card: w.turn.cardId, def: w.cardDef() && w.cardDef().id, turn: w.turnNumber, play: b('btn-play-card'), refresh: b('btn-refresh'), cancel: b('btn-cancel'), first: w.isFirstDraw() }; })()`);
   console.log('  .. offer', JSON.stringify(st3));
   eq(st3.phase, 'offer', 'после «Готово» — фаза offer');
@@ -289,6 +291,8 @@ try {
     await shot(mp, '09-mobile-first-draw');
     await mp.eval(`document.getElementById('m-play').click(); true`);
     await mp.sleep(350);
+    await mp.eval(`(() => { const b = [...document.querySelectorAll('.modal-foot .btn')].find(x => x.textContent.trim() === 'Пропустить'); if (b) b.click(); return !!b; })()`);
+    await mp.sleep(200);
     const m2 = await mp.eval(`(() => { const v = id => { const el = document.getElementById(id); return { hidden: el.classList.contains('hidden'), text: el.textContent.trim() }; }; return { phase: window.__game.world.turn.phase, play: v('m-play'), refresh: v('m-refresh'), cancel: v('m-cancel'), end: v('m-end') }; })()`);
     console.log('  .. mobile offer', JSON.stringify(m2));
     eq(m2.phase, 'offer', 'моб. «Готово» открывает колоду');

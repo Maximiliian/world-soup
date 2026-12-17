@@ -26,11 +26,11 @@ function terrainImage(url, onReady) {
 // Толщина линий рек по классу Natural Earth (scalerank 1 — крупнейшие) в мировых пикселях.
 // Та же величина используется и в подложке (масштабируется через zRef), и при приближении.
 const RIVER_CLASSES = [
-  { maxRank: 2, width: 2.1 },
-  { maxRank: 4, width: 1.45 },
-  { maxRank: 7, width: 0.95 },
+  { maxRank: 2, width: 1.05 },
+  { maxRank: 4, width: 0.72 },
+  { maxRank: 7, width: 0.48 },
 ];
-const RIVER_CSS = 'rgba(48, 108, 168, 0.80)';
+const RIVER_CSS = 'rgba(48, 108, 168, 0.52)';
 const LAKE_CSS = 'rgba(40, 92, 140, 0.94)';
 
 function hash2(x, y) {
@@ -697,22 +697,39 @@ export class CanvasRenderer {
   }
 
   // Задаёт отступы HUD (в экранных px): сверху, снизу и по бокам.
-  setFitMargin(top, bottom, x = 20) {
-    this.fitMargin = { top: Math.max(0, top), bottom: Math.max(0, bottom), x: Math.max(0, x) };
+  setFitMargin(top, bottom, x = 20, right = x) {
+    this.fitMargin = { top: Math.max(0, top), bottom: Math.max(0, bottom), x: Math.max(0, x), right: Math.max(0, right) };
   }
 
   fitMap() {
     this._camAnim = null;
     const w = this.world;
-    const marginTop = this.fitMargin.top, marginBottom = this.fitMargin.bottom, marginX = this.fitMargin.x;
-    const availW = Math.max(120, this.viewW - marginX * 2);
+    const marginTop = this.fitMargin.top, marginBottom = this.fitMargin.bottom, marginX = this.fitMargin.x, marginR = this.fitMargin.right ?? marginX;
+    const availW = Math.max(120, this.viewW - marginX - marginR);
     const availH = Math.max(120, this.viewH - marginTop - marginBottom);
     const z = Math.min(availW / w.width, availH / w.height);
     this.cam.zoom = clamp(z, 0.12, this.maxZoom);
     this.minZoom = this.cam.zoom * 0.7;
-    this.cam.x = w.width / 2;
+    this.cam.x = w.width / 2 + (marginR - marginX) / 2 / this.cam.zoom;
     this.cam.y = w.height / 2 - (marginTop - marginBottom) / 2 / this.cam.zoom;
-    if (w.height / w.width > this.viewH / this.viewW) this.cam.y = w.height / 2;
+    if (w.height / w.width > (this.viewH - marginTop - marginBottom) / (this.viewW - marginX - marginR)) this.cam.y = w.height / 2;
+    this._clampCamera();
+    this.requestRender();
+  }
+
+  // Телефон: карта заполняет доступную высоту (по ширине прокручивается), центр — на выбранной нации.
+  fitCoverHeight(focusX = null, focusY = null) {
+    this._camAnim = null;
+    const w = this.world;
+    const m = this.fitMargin;
+    const availH = Math.max(120, this.viewH - m.top - m.bottom);
+    const availW = Math.max(120, this.viewW - m.x - (m.right ?? m.x));
+    const zH = availH / w.height;
+    const z = clamp(Math.max(zH, Math.min(availW / w.width, zH)), 0.12, this.maxZoom);
+    this.cam.zoom = z;
+    this.minZoom = Math.min(this.cam.zoom, zH * 0.75);
+    this.cam.x = Number.isFinite(focusX) ? focusX : w.width / 2;
+    this.cam.y = Number.isFinite(focusY) ? focusY : w.height / 2 - (m.top - m.bottom) / 2 / z;
     this._clampCamera();
     this.requestRender();
   }
@@ -774,7 +791,7 @@ export class CanvasRenderer {
   flyToPoint(x, y, { zoom = null, duration = 650, minSpan = 60, maxZoom = 5.5 } = {}) {
     const w = this.world;
     if (!w || !Number.isFinite(x) || !Number.isFinite(y)) return false;
-    const availW = Math.max(120, this.viewW - this.fitMargin.x * 2);
+    const availW = Math.max(120, this.viewW - this.fitMargin.x - (this.fitMargin.right ?? this.fitMargin.x));
     const availH = Math.max(120, this.viewH - this.fitMargin.top - this.fitMargin.bottom);
     let z = zoom;
     if (z == null) {
@@ -807,14 +824,16 @@ export class CanvasRenderer {
     }
     if (!count) {
       if (nation.lastCenter) return this.flyToPoint(nation.lastCenter.x, nation.lastCenter.y, { duration });
-      return false;
+      // У нации ещё нет территории (первый шаг): наводим камеру на центр карты с заметным приближением.
+      const zc = clamp(Math.max(this.minZoom * 1.15, 1.35), Math.max(0.05, this.minZoom), Math.min(this.maxZoom, 5.5));
+      return this.flyToPoint(w.width / 2, w.height / 2, { zoom: zc, duration });
     }
     const x0 = minX * cw, x1 = (maxX + 1) * cw;
     const y0 = minY * ch, y1 = (maxY + 1) * ch;
     const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
     const span = Math.max(cw * 10, ch * 10, Math.min(x1 - x0, y1 - y0));
     const bw = Math.max(cw * 10, x1 - x0), bh = Math.max(ch * 10, y1 - y0);
-    const availW = Math.max(120, this.viewW - this.fitMargin.x * 2);
+    const availW = Math.max(120, this.viewW - this.fitMargin.x - (this.fitMargin.right ?? this.fitMargin.x));
     const availH = Math.max(120, this.viewH - this.fitMargin.top - this.fitMargin.bottom);
     let z = Math.min((availW * 0.72) / bw, (availH * 0.72) / bh);
     z = clamp(z, Math.max(this.minZoom, 0.12), Math.min(5.5, this.maxZoom));
