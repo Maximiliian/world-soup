@@ -148,6 +148,10 @@ await step('Шторка Меню', async () => {
   ok(s.open && s.h > 200 && s.h <= 844 * 0.8 && s.bottom <= 2, 'шторка открыта снизу');
   ok(s.inSheet.nation && s.inSheet.modes === 5 && s.inSheet.panels === 6 && s.inSheet.overlays === 2, 'нация, режимы, оверлеи и разделы перенесены в шторку');
   ok(!s.inTopbar, 'nation-quick убран из верхней панели');
+  // «Случайная нация» целиком помещается в шторке (раньше кнопка уезжала за правый край)
+  const rndBtn = await page.eval(`(() => { const b = document.querySelector('#sheet-body #btn-random-nation'); if (!b) return null; const r = b.getBoundingClientRect(); const sb = document.getElementById('sheet-body'); return { x: Math.round(r.left), right: Math.round(r.right), w: Math.round(r.width), h: Math.round(r.height), vw: innerWidth, overflow: sb.scrollWidth - sb.clientWidth }; })()`);
+  console.log('  ..  random btn', JSON.stringify(rndBtn));
+  ok(!!rndBtn && rndBtn.x >= 0 && rndBtn.right <= rndBtn.vw && rndBtn.w >= 120 && rndBtn.h >= 44 && rndBtn.overflow <= 1, 'кнопка «Случайная нация» видна в шторке целиком');
   await shot('03-sheet');
   // переключение режима карты из шторки
   await tapSel('#sheet-body #mode-switch .mode-btn[data-mode="faith"]');
@@ -313,10 +317,12 @@ await step('Панорама, пинч и тап', async () => {
   const cell = await page.eval(`(() => { const g = window.__game, w = g.world, r = g.renderer, nid = w.selectedNationId; for (let i = 0; i < w.owner.length; i++) if (w.owner[i] === nid) { const gy = Math.floor(i / w.gridW), gx = i - gy * w.gridW; const p = r.worldToScreen((gx + 0.5) * w.cellW, (gy + 0.5) * w.cellH); if (p.x > 30 && p.x < r.viewW - 30 && p.y > 130 && p.y < r.viewH - 220) return { sx: Math.round(p.x), sy: Math.round(p.y) }; } return null; })()`);
   if (cell) {
     await page.eval('window.__game.inspector = null; window.__game.refreshUI(); true');
+    const zBefore = await page.eval('window.__game.renderer.cam.zoom');
     await tap(cell.sx, cell.sy);
-    await page.sleep(200);
-    const st = await page.eval('({ insp: window.__game.inspector, sel: window.__game.world.selectedNationId })');
+    await page.sleep(350);
+    const st = await page.eval('({ insp: window.__game.inspector, sel: window.__game.world.selectedNationId, zoom: window.__game.renderer.cam.zoom })');
     ok(st.insp && st.insp.kind === 'nation', 'тап по нации открывает инспектор');
+    ok(Math.abs(st.zoom - zBefore) < 0.05, 'камера не отдаляется при выборе нации тапом (зум ' + zBefore.toFixed(2) + ' → ' + st.zoom.toFixed(2) + ')');
   } else ok(false, 'не найдена видимая клетка нации для тапа');
   errorsClean('панорама/пинч/тап');
 });

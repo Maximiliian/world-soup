@@ -254,16 +254,9 @@ export function setupMobile(game) {
     }
 
     // 5) Кисть (видна только когда есть что рисовать)
+    // Камеру при выборе нации тапом не трогаем: пользователь сам решает, когда приближать карту.
+    // Начальный фокус — при входе в мир/смене размера, к другой нации — через flyToNation (случайная нация, списки).
     const sel = w.selectedNation();
-    // Камера на выбранную нацию: при смене нации и когда у неё впервые появляется территория.
-    if (sel) {
-      const prev = state.focusInfo;
-      const hasArea = sel.area > 0;
-      if (!prev || prev.id !== sel.id || (!prev.hadArea && hasArea)) {
-        state.focusInfo = { id: sel.id, hadArea: hasArea };
-        if (hasArea) requestAnimationFrame(() => { if (state.active && inGame() && game.world === w) focusOnNation(w); });
-      }
-    } else state.focusInfo = null;
     const drawish = !!sel && !!action && (phase === 'active' || phase === 'freedraw') &&
       ['expand', 'mark', 'erase'].includes(action.mode);
     const drawingNow = (phase === 'active' || phase === 'freedraw') && (w.isFirstDraw() || (!!action && ['expand', 'mark', 'erase', 'draw'].includes(action.mode)));
@@ -314,7 +307,7 @@ export function setupMobile(game) {
       dock?.classList.add('hidden');
       state.worldRef = null;
       state.viewKey = '';
-      state.focusInfo = null;
+
       app?.classList.remove('m-drawing');
       document.documentElement.classList.remove('m-drawing');
       state.inspOpen = false;

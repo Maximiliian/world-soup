@@ -621,7 +621,10 @@ html.m-layout .sheet-sec { display: flex; flex-direction: column; gap: 0.35em; }
 html.m-layout .sheet-cap { font-size: 12px; font-weight: 600; letter-spacing: 0; color: var(--muted); }
 html.m-layout .sheet-slot { display: flex; flex-direction: column; gap: 0.45em; }
 html.m-layout #sheet-body .panel { background: transparent; border: 0; box-shadow: none; padding: 0; backdrop-filter: none; border-radius: 0; }
-html.m-layout #sheet-body .nation-line { display: flex; flex-direction: column; gap: 0.1em; }
+html.m-layout #sheet-body #nation-quick { margin-left: 0; width: 100%; max-width: none; gap: 0.45em; }
+html.m-layout #sheet-body .nation-line { display: flex; flex-direction: column; gap: 0.1em; align-items: flex-start; }
+html.m-layout #sheet-body #nation-quick .row { flex-wrap: wrap; gap: 6px; }
+html.m-layout #sheet-body #nation-quick .btn { font-size: 14px; padding: 0.5em 0.75em; white-space: normal; text-align: left; flex: 1 1 auto; }
 html.m-layout #sheet-body #selected-nation-name { font-size: 1.05em; }
 html.m-layout #sheet-body .btn { min-height: 44px; touch-action: manipulation; }
 html.m-layout #sheet-body .row { flex-wrap: wrap; }
