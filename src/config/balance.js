@@ -12,9 +12,6 @@ export const BALANCE = {
     newTribe: 3600,
     migration: 3600,
     refund: 0, // очки не переносятся на следующий ход
-    // Альянс: бюджет умножается на (1 + perMember * (участников - 1)), но не выше cap
-    alliancePerMember: 0.12,
-    allianceCap: 2.4,
   },
 
   // Модификаторы стоимости по биомам (id = 1..8, 0 = вода)
@@ -36,7 +33,7 @@ export const BALANCE = {
     the_great:    { cost: { unclaimed: 1.0, foreign: 1.0,  own: 1.0 }, dp: 1.25, cardW: { union: 1.15, expand_large: 1.15 } },
     divisive:     { cost: { unclaimed: 1.0, foreign: 1.0,  own: 1.0 }, dp: 1.0,  cardW: { split_regular: 2.0, split_small: 1.8 } },
     isolationist: { cost: { unclaimed: 1.1, foreign: 1.45, own: 0.8 }, dp: 1.0,  cardW: { union: 0.55, spread_religion: 0.6, expand_large: 0.85 } },
-    uniter:       { cost: { unclaimed: 1.0, foreign: 1.0,  own: 1.0 }, dp: 1.0,  cardW: { union: 1.6, new_leader: 1.15 }, allianceBonus: 0.2 },
+    uniter:       { cost: { unclaimed: 1.0, foreign: 1.0,  own: 1.0 }, dp: 1.0,  cardW: { union: 1.6, new_leader: 1.15 } },
     peaceful:     { cost: { unclaimed: 0.95, foreign: 1.3, own: 0.85 }, dp: 1.05, cardW: { disaster: 0.5, expand_large: 0.7, union: 0.9, found_religion: 1.2 } },
     tolerant:     { cost: { unclaimed: 1.0, foreign: 1.0,  own: 1.0 }, dp: 1.0,  cardW: { adopt_religion: 1.6, spread_religion: 1.4 } },
     zealous:      { cost: { unclaimed: 1.0, foreign: 0.9,  own: 1.0 }, dp: 1.0,  cardW: { found_religion: 1.6, spread_religion: 1.7, diverge_origin: 1.2 } },

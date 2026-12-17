@@ -60,7 +60,7 @@ const qa = {
         totalArea: ns.reduce((s, n) => s + n.area, 0),
         selectedId: w.selectedNationId, selectedName: w.selectedNation() ? w.selectedNation().name : null,
         forts: w.forts.length, markers: w.markers.length, dead: w.deadNations.length,
-        faiths: Object.keys(w.faiths).length, origins: Object.keys(w.origins).length, groups: Object.keys(w.groups).length,
+        faiths: Object.keys(w.faiths).length, origins: Object.keys(w.origins).length, hasGroups: 'groups' in w,
         turn: w.turnNumber, epoch: w.epoch, freeDraw: !!w.freeDraw,
         inspector: g.inspector ? g.inspector.kind : null,
         camera: g.renderer ? { x: g.renderer.cam.x, y: g.renderer.cam.y, zoom: g.renderer.cam.zoom } : null,
@@ -94,6 +94,9 @@ const qa = {
             const p = w.cellCenter(idx);
             const s = r.worldToScreen(p.x, p.y);
             if (s.x < minX || s.x > maxX || s.y < minY || s.y > maxY) continue;
+            // точка и конец будущего штриха не должны попадать под панели (инспектор слева, turn-box, подсказки)
+            const hitA = document.elementFromPoint(s.x, s.y), hitB = document.elementFromPoint(s.x + 40, s.y);
+            if (!hitA || hitA.id !== 'map-canvas' || !hitB || hitB.id !== 'map-canvas') continue;
             best = { x: s.x, y: s.y, wx: p.x, wy: p.y, idx, gx, gy };
             break;
           }
@@ -222,7 +225,7 @@ try {
     const before = await page.eval(`(() => ({ name: document.querySelector('#modal-root input[type=text]').value, color: document.querySelector('#modal-root input[type=color]').value }))()`);
     ok(!!before.name && before.name.length > 0, 'имя сгенерировано: ' + before.name);
     ok(/^#[0-9a-f]{6}$/i.test(before.color), 'цвет задан: ' + before.color);
-    ok(await page.eval(`document.querySelectorAll('#modal-root select option').length`) === 11 && await page.eval(`document.querySelector('#modal-root select option').value`) === 'auto', '11 вариантов культуры (Авто + 10 культур)');
+    ok(await page.eval(`document.querySelectorAll('#modal-root select').length`) === 0, 'в окне первой нации нет выбора культуры — только имя и цвет');
     // кнопки Random Nation Name / Random Color
     let changedName = false, changedColor = false;
     for (let i = 0; i < 6 && !(changedName && changedColor); i++) {
@@ -365,8 +368,9 @@ try {
     ok(inspText.includes('Площадь'), 'инспектор показывает площадь');
     await shot('07_inspector_nation');
 
-    // 5 режимов
-    for (const mode of ['origin', 'faith', 'fort', 'groups', 'political']) {
+    // 4 режима, режима «Группы» больше нет
+    ok(await page.eval(`document.querySelectorAll('.mode-btn[data-mode]').length`) === 4 && await page.eval(`!document.querySelector('.mode-btn[data-mode="groups"]')`), 'в переключателе 4 режима, без «Групп»');
+    for (const mode of ['origin', 'faith', 'fort', 'political']) {
       await page.clickSel(`.mode-btn[data-mode="${mode}"]`);
       await page.sleep(90);
       ok((await qa.state()).mode_ === mode, 'режим карты переключён: ' + mode);

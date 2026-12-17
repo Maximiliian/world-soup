@@ -56,7 +56,7 @@ const qa = {
         totalArea: ns.reduce((s, n) => s + n.area, 0),
         selectedId: w.selectedNationId, selectedName: w.selectedNation() ? w.selectedNation().name : null,
         forts: w.forts.length, markers: w.markers.length, dead: w.deadNations.length,
-        faiths: Object.keys(w.faiths).length, origins: Object.keys(w.origins).length, groups: Object.keys(w.groups).length,
+        faiths: Object.keys(w.faiths).length, origins: Object.keys(w.origins).length, hasGroups: 'groups' in w,
         inspector: g.inspector ? g.inspector.kind : null, inspectorId: g.inspector ? g.inspector.id : null,
         modal: document.querySelectorAll('#modal-root .modal-backdrop').length,
       };
@@ -86,6 +86,9 @@ const qa = {
             const p = w.cellCenter(idx);
             const s = r.worldToScreen(p.x, p.y);
             if (s.x < minX || s.x > maxX || s.y < minY || s.y > maxY) continue;
+            // точка и конец будущего штриха не должны попадать под панели (инспектор слева, turn-box, подсказки)
+            const hitA = document.elementFromPoint(s.x, s.y), hitB = document.elementFromPoint(s.x + 40, s.y);
+            if (!hitA || hitA.id !== 'map-canvas' || !hitB || hitB.id !== 'map-canvas') continue;
             return { x: s.x, y: s.y, wx: p.x, wy: p.y, idx, gx, gy };
           }
           return null;
@@ -306,26 +309,25 @@ try {
   });
 
   // ============================================================ D3: инспекторы Origin / Faith / Group / Fort / Marker через «Списки»
-  await step('D3: инспекторы Origin / Faith / Group / Fort / Marker, правка имён, статусы группы, переключатели Tribe / запрета религии', async () => {
+  await step('D3: инспекторы Origin / Faith / Fort / Marker, правка имён, переключатели Tribe / запрета религии', async () => {
     // подготовим сущности мира
     const prep = await page.eval(`(() => {
       const g = window.__game, w = g.world;
       const cell = window.__qa.screenCell({ unclaimed: true, inland: true, radius: 1 });
       const faith = w.foundReligion('Тест-вера', '#ffaa00');
-      const grp = w.createGroup({ name: 'Тест-союз', state: 'neutral', members: [w.selectedNationId], color: '#66ccff' });
       const fort = cell ? w.placeFort(cell.wx, cell.wy, 'Форт-тест') : null;
       const marker = cell ? w.placeMarker(cell.wx + 10, cell.wy + 10, 'Маркер-тест', '◆') : null;
       g.refreshUI();
-      return { faith: faith ? faith.id : null, grp: grp ? grp.id : null, fort: fort ? fort.id : null, marker: marker ? marker.id : null, origin: w.nations[w.selectedNationId] ? w.nations[w.selectedNationId].originId : null, sel: w.selectedNationId };
+      return { faith: faith ? faith.id : null, fort: fort ? fort.id : null, marker: marker ? marker.id : null, origin: w.nations[w.selectedNationId] ? w.nations[w.selectedNationId].originId : null, sel: w.selectedNationId };
     })()`);
-    ok(prep.faith != null && prep.grp != null && prep.fort != null && prep.marker != null && prep.origin != null, 'подготовлены вера, группа, форт, маркер, происхождение: ' + JSON.stringify(prep));
+    ok(prep.faith != null && prep.fort != null && prep.marker != null && prep.origin != null, 'подготовлены вера, форт, маркер, происхождение: ' + JSON.stringify(prep));
     const originName = await page.eval(`window.__game.world.origins[${prep.origin}].name`);
 
     // --- Faith Inspector
     await qa.openPanel('lists');
     ok((await qa.modalTitle() || '').startsWith('Списки'), 'панель «Списки» открыта');
     const listsTxt = (await page.eval(`document.querySelector('${LAST} .modal-body').innerText`)).toLowerCase();
-    ok(listsTxt.includes('происхождения') && listsTxt.includes('религии') && listsTxt.includes('группы') && listsTxt.includes('форты') && listsTxt.includes('маркеры'), 'в «Списках» есть разделы Происхождения / Религии / Группы / Форты / Маркеры');
+    ok(listsTxt.includes('происхождения') && listsTxt.includes('религии') && listsTxt.includes('форты') && listsTxt.includes('маркеры') && !listsTxt.includes('группы'), 'в «Списках» есть разделы Происхождения / Религии / Форты / Маркеры, без Групп');
     // поиск в списках
     await qa.setVal(`${LAST} input[type=search]`, 'Тест-вера');
     await page.sleep(150);
@@ -341,37 +343,18 @@ try {
     await page.sleep(120);
     ok(await page.eval(`window.__game.world.faiths[${prep.faith}].name`) === 'Вера-2', 'имя религии изменено через инспектор');
 
-    // --- Origin Inspector
+    // --- Origin Inspector (своё происхождение по умолчанию называется как нация — даём уникальное имя для поиска в списке)
+    await page.eval(`(() => { const w = window.__game.world; w.origins[${prep.origin}].name = 'Народ-исток'; window.__game.refreshUI(); return true; })()`);
     await qa.openPanel('lists');
-    await qa.clickRow(originName);
+    await qa.clickRow('Народ-исток');
     s = await qa.state();
     ok(s.modal === 0 && s.inspector === 'origin' && s.inspectorId === prep.origin, 'клик по происхождению открывает Origin Inspector');
     await qa.setVal('#inspector input[type=text]', 'Народ-тест', 'change');
     await page.sleep(120);
     ok(await page.eval(`window.__game.world.origins[${prep.origin}].name`) === 'Народ-тест', 'имя происхождения изменено через инспектор');
-
-    // --- Group Inspector
-    await qa.openPanel('lists');
-    await qa.clickRow('Тест-союз');
-    s = await qa.state();
-    ok(s.modal === 0 && s.inspector === 'group' && s.inspectorId === prep.grp, 'клик по группе открывает Group Inspector');
-    const gTxt0 = await page.eval(`document.querySelector('#inspector').innerText`);
-    ok(gTxt0.includes('Крупнейшая нация') && gTxt0.includes('лидер'), 'Group Inspector показывает крупнейшую нацию и её лидера');
-    ok(await page.eval(`document.querySelector('#inspector select').options.length`) === 3, 'в Group Inspector три статуса (Alliance / Crisis / Neutral)');
-    await qa.setVal('#inspector select', 'alliance', 'change');
-    await page.sleep(140);
-    let grp = await page.eval(`(() => { const g = window.__game.world.groups[${prep.grp}]; return { state: g.state, members: g.members.length }; })()`);
-    ok(grp.state === 'alliance' && grp.members === 1, 'статус группы → Alliance, участник добавлен: ' + JSON.stringify(grp));
-    ok((await page.eval(`document.querySelector('#inspector').innerText`)).includes('Нельзя расширяться в территорию союзников'), 'описание Alliance показано');
-    await shot('52_group_inspector');
-    await qa.setVal('#inspector select', 'crisis', 'change');
-    await page.sleep(140);
-    grp = await page.eval(`(() => { const g = window.__game.world.groups[${prep.grp}]; return { state: g.state }; })()`);
-    ok(grp.state === 'crisis', 'статус группы → Crisis');
-    ok((await page.eval(`document.querySelector('#inspector').innerText`)).includes('только в территорию участников'), 'описание Crisis показано');
-    await qa.setVal('#inspector select', 'neutral', 'change');
-    await page.sleep(140);
-    ok(await page.eval(`window.__game.world.groups[${prep.grp}].state`) === 'neutral', 'статус группы → Neutral');
+    const origTxt = await page.eval(`document.querySelector('#inspector').innerText`);
+    ok(origTxt.includes('Тип') && (origTxt.includes('Своё') || origTxt.includes('От страны «')), 'Origin Inspector показывает тип происхождения («Своё» или «От страны …»): ' + JSON.stringify(origTxt.slice(0, 90)));
+    ok(!origTxt.includes('Культура') && !origTxt.includes('Группа'), 'в Origin Inspector нет «Культуры» и «Группы»');
 
     // --- Fort Inspector и Marker Inspector
     await qa.openPanel('lists');

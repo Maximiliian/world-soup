@@ -88,6 +88,9 @@ const qa = {
             const p = w.cellCenter(idx);
             const s = r.worldToScreen(p.x, p.y);
             if (s.x < minX || s.x > maxX || s.y < minY || s.y > maxY) continue;
+            // точка и конец будущего штриха не должны попадать под панели (инспектор слева, turn-box, подсказки)
+            const hitA = document.elementFromPoint(s.x, s.y), hitB = document.elementFromPoint(s.x + 40, s.y);
+            if (!hitA || hitA.id !== 'map-canvas' || !hitB || hitB.id !== 'map-canvas') continue;
             return { x: s.x, y: s.y, wx: p.x, wy: p.y, idx, gx, gy };
           }
           return null;

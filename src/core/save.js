@@ -134,11 +134,10 @@ export function makeScenarioRecord(world, name, extra = {}) {
     mapTitle: world.mapTitle || world.mapId,
     mapId: world.mapId,
     nations: Object.keys(world.nations).length,
-    groups: Object.keys(world.groups).length,
     deadNations: world.deadNations.length,
     ...extra,
-    // Scenario = сохранение + Groups + Dead Nations (они уже внутри мира, дублируем явно)
-    data: { ...json, groups: world.groups, deadNations: world.deadNations },
+    // Scenario = сохранение + список исчезнувших наций (они уже внутри мира, дублируем явно)
+    data: { ...json, deadNations: world.deadNations },
   };
 }
 

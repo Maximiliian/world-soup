@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BALANCE, DEFAULT_SETTINGS } from '../src/config/balance.js';
-import { CULTURES, CARDS, CARD_MAP, TRAITS, MIGRATION_CARD, BIOME_NAMES } from '../src/config/content.js';
+import { CARDS, CARD_MAP, TRAITS, MIGRATION_CARD, BIOME_NAMES } from '../src/config/content.js';
 import { World } from '../src/core/world.js';
 import { buildCustomMapPolygons, customMapToMapData } from '../src/core/mapdata.js';
 import {
@@ -12,7 +12,6 @@ import {
   saveCustomMap, listCustomMaps, getCustomMap, validateSaveData, mergeSettings,
 } from '../src/core/save.js';
 import { polylabelForComponent, largestComponent, extractBoundaryLoops } from '../src/core/contours.js';
-import { cultureForLonLat, cultureForCellIndex } from '../src/core/cultures.js';
 
 const __dir = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dir, '..');
@@ -44,7 +43,7 @@ const world = new World(earth, settings, 42);
 // ============================================================ 1. init
 section('init / first nation');
 ok(typeof world.gridW === 'number' && world.gridW === 500 && world.gridH === 250, 'grid 500x250');
-const first = world.initFirstNation({ name: 'Testia', color: '#e05a5a', cultureId: CULTURES[0].id });
+const first = world.initFirstNation({ name: 'Testia', color: '#e05a5a' });
 ok(first && first.id === 1, 'first nation created');
 eq(world.selectedNationId, first.id, 'first nation selected');
 eq(world.turn.phase, 'active', 'turn starts with first-country drawing');
@@ -204,8 +203,12 @@ section('split');
   eq(world.nations[first.id].area, parentAreaBefore - markedCount, 'parent lost marked cells');
   eq(world.turn.phase, 'done', 'split finishes turn');
   eq(world.selectedNationId, child.id, 'child selected after split');
-  eq(child.originId, world.nations[first.id].originId, 'same origin mode');
-  // новый origin
+  {
+    const po = world.origins[child.originId];
+    ok(po && po.kind === 'from' && po.parentNationId === first.id, 'split child origin is from parent');
+    ok(po.id !== world.nations[first.id].originId, 'split child gets its own origin record');
+  }
+  // своё происхождение
   world.finishTurn();
   world.turn.phase = 'offer'; world.turn.cardId = 'split_small';
   world.selectNation(first.id);
@@ -216,10 +219,11 @@ section('split');
   world.startStroke(p2.x, p2.y, 3, {});
   world.endStroke();
   const pointsBefore = Object.keys(world.origins).length;
-  const child2 = world.completeSplit({ name: 'NewCult', color: '#5555cc', originMode: 'new', cultureId: CULTURES[1].id });
-  ok(child2, 'completeSplit with new origin');
+  const child2 = world.completeSplit({ name: 'NewCult', color: '#5555cc', originMode: 'self' });
+  ok(child2, 'completeSplit with self origin');
   eq(Object.keys(world.origins).length, pointsBefore + 1, 'new origin created');
-  ok(child2.originId !== world.nations[first.id].originId, 'child2 has a different (new) origin');
+  ok(child2.originId !== world.nations[first.id].originId, 'child2 has a different (self) origin');
+  eq(world.origins[child2.originId].kind, 'self', 'child2 origin kind is self');
 }
 
 // ============================================================ 6. union & dead/revive
@@ -266,7 +270,7 @@ section('new nation / new tribe / await_create');
   eq(world.turn.action.cardKind, 'new_nation');
   // выделение не должно работать
   eq(world.paintAt(world.width / 2, world.height / 2, 10, {}).changed, 0, 'await_create does not paint');
-  const origin = world.createOrigin({ cultureId: CULTURES[2].id });
+  const origin = world.createOrigin({ name: 'Freshland', color: '#ffaa00' });
   const nn = world.createNation({ name: 'Freshland', color: '#ffaa00', originId: origin.id });
   ok(world.beginNationDrawing(nn.id, BALANCE.drawPower.newNation), 'beginNationDrawing');
   eq(world.turn.phase, 'active');
@@ -283,7 +287,7 @@ section('new nation / new tribe / await_create');
   world.turn.phase = 'offer'; world.turn.cardId = 'new_tribe';
   ok(world.playCard(), 'play new_tribe');
   eq(world.turn.action.cardKind, 'new_tribe');
-  const origin2 = world.createOrigin({ cultureId: CULTURES[3].id });
+  const origin2 = world.createOrigin({ name: 'Nomads', color: '#00bbcc' });
   const tribe = world.createNation({ name: 'Nomads', color: '#00bbcc', originId: origin2.id, isTribe: true });
   world.beginNationDrawing(tribe.id, BALANCE.drawPower.newTribe);
   ok(world.nations[tribe.id].isTribe, 'tribe flag set');
@@ -349,63 +353,36 @@ section('religions / diverge origin');
   const oldOrigin = world.nations[first.id].originId;
   const newo = world.divergeOrigin('Diverged', '#123456');
   ok(newo && newo.name === 'Diverged', 'divergeOrigin creates origin');
+  eq(newo.kind, 'self', 'diverged origin is self');
   eq(world.nations[first.id].originId, newo.id, 'nation switched origin');
   ok(newo.id !== oldOrigin, 'origin changed');
   eq(world.turn.phase, 'done', 'diverge finishes turn');
 }
 
-// ============================================================ 9. groups
-section('groups: alliance / crisis');
+// ============================================================ 9. groups removed / origin model
+section('groups removed / origin model / old saves');
 {
   world.finishTurn();
-  const g = world.createGroup({ name: 'Test Alliance' });
-  ok(g && g.id, 'group created');
-  world.addToGroup(g.id, first.id);
-  ok(world.setGroupState(g.id, 'alliance'), 'set alliance state');
-  eq(world.nations[first.id].groupId, g.id, 'nation in group');
-  // бюджет альянса растёт
-  const baseBudget = 1000;
+  ok(typeof world.createGroup === 'undefined' && !('groups' in world), 'groups removed from world');
+  ok(typeof world.addToGroup === 'undefined' && typeof world.setGroupState === 'undefined', 'group methods removed');
+  eq(world.leaderboard('groups').length, 0, 'leaderboard has no groups');
+  eq(world.originTypeLabel(world.origins[world.nations[first.id].originId]), 'Своё', 'self origin label');
+  // бюджет больше не зависит от групп: только от черты лидера
   world.nations[first.id].leader.traits = ['the_great'];
-  const solo = world.computeBudget(baseBudget, world.nations[first.id]);
-  const ally = world.nations[Object.values(world.nations).find(n => n.id !== first.id).id];
-  world.addToGroup(g.id, ally.id);
-  world.nations[ally.id].leader.traits = ['the_great'];
-  const withAlly = world.computeBudget(baseBudget, world.nations[first.id]);
-  ok(withAlly > solo, 'alliance budget bonus applies');
-  near(withAlly / solo, 1 + BALANCE.drawPower.alliancePerMember * 1, 1e-6, 'alliance per-member factor');
-  // альянс запрещает захват союзника
-  ally.leader.traits = ['conqueror'];
-  const allyCell = world.owner.indexOf(ally.id);
-  ok(allyCell >= 0, 'ally owns cells');
-  const ac = world.cellCenter(allyCell);
-  const before = world.owner[allyCell];
-  world.turn.phase = 'active';
-  world.turn.budget = 10000; world.turn.budgetMax = 10000;
-  world.turn.action = { kind: 'draw', mode: 'expand', free: false };
-  world.selectNation(first.id);
-  world.startStroke(ac.x, ac.y, 4, {});
-  world.endStroke();
-  eq(world.owner[allyCell], before, 'alliance blocks painting over ally');
-  // crisis: нельзя рисовать по нейтралам, можно только внутри группы
-  world.setGroupState(g.id, 'crisis');
-  const outerCell = landCells(world, i => world.owner[i] === 0)[0];
-  const oc = world.cellCenter(outerCell);
-  world.turn.budget = 10000;
-  world.startStroke(oc.x - 2, oc.y - 2, 3, {});
-  world.endStroke();
-  eq(world.owner[outerCell], 0, 'crisis blocks neutral/unclaimed land');
-  world.setGroupState(g.id, 'neutral');
-  // после neutral — можно
-  world.turn.budget = 10000;
-  world.startStroke(oc.x, oc.y, 4, {});
-  world.endStroke();
-  eq(world.owner[outerCell], first.id, 'neutral allows expansion');
-  // исключение из группы
-  world.removeFromGroup(g.id, ally.id);
-  ok(!world.nations[ally.id].groupId, 'removed from group');
-  world.deleteGroup(g.id);
-  ok(!world.groups[g.id], 'group deleted');
-  ok(!world.nations[first.id].groupId, 'nation group cleared on delete');
+  near(world.computeBudget(1000, world.nations[first.id]), 1000 * BALANCE.traits.the_great.dp, 1e-6, 'budget = base * trait dp');
+  // старый сейв с группами/культурами загружается и чистится
+  const oldJson = JSON.parse(JSON.stringify(world.toJSON()));
+  const oid = world.nations[first.id].originId;
+  oldJson.groups = { 1: { id: 1, name: 'Old alliance', color: '#ff0000', state: 'alliance', members: [first.id], notes: '' } };
+  oldJson.nations[first.id].groupId = 1;
+  oldJson.origins[oid].cultureId = 'latin';
+  oldJson.nextIds.group = 2;
+  const migrated = World.fromJSON(oldJson, settings);
+  ok(!('groups' in migrated), 'old groups dropped on load');
+  ok(!('groupId' in migrated.nations[first.id]), 'old groupId stripped');
+  ok(!('cultureId' in migrated.origins[migrated.nations[first.id].originId]), 'old cultureId stripped');
+  eq(migrated.origins[migrated.nations[first.id].originId].kind, 'self', 'old origin becomes self');
+  ok(migrated.toJSON().groups === undefined, 'groups not serialized');
 }
 
 // ============================================================ 10. forts & markers
@@ -468,10 +445,16 @@ section('disaster / new leader / collapse');
   world.finishTurn();
   world.turn.phase = 'offer'; world.turn.cardId = 'new_leader';
   world.selectNation(first.id);
+  world.nations[first.id].leader.yearsInPower = 4;
   const oldLeader = world.nations[first.id].leader.name;
   ok(world.playCard(), 'play new_leader');
   eq(world.turn.phase, 'done', 'new_leader finishes turn');
   ok(world.nations[first.id].leader.name !== oldLeader || true, 'leader replaced');
+  eq(world.nations[first.id].leader.yearsInPower, 0, 'new leader starts with 0 years in power');
+  // Годы правления растут на каждом завершённом ходу
+  const y0 = world.nations[first.id].leader.yearsInPower;
+  world.finishTurn();
+  eq(world.nations[first.id].leader.yearsInPower, y0 + 1, 'yearsInPower increments on finishTurn');
   // disaster
   const areaBefore = Object.values(world.nations).reduce((s, n) => s + n.area, 0);
   world.finishTurn();
@@ -633,7 +616,6 @@ section('serialization / saves / scenarios');
   eq(clone.selectedNationId, world.selectedNationId, 'selection survives roundtrip');
   eq(clone.turnNumber, world.turnNumber, 'turn number survives');
   eq(clone.epoch, world.epoch, 'epoch survives');
-  eq(clone.groups && Object.keys(clone.groups).length, Object.keys(world.groups).length, 'groups survive roundtrip');
   for (const n of Object.values(world.nations)) {
     eq(clone.nations[n.id]?.area, n.area, 'area preserved for ' + n.name);
   }
@@ -662,7 +644,7 @@ section('serialization / saves / scenarios');
   const v2 = validateSaveData(rec);
   ok(v2.ok, 'validateSaveData accepts save record');
   const scen = makeScenarioRecord(world, 'Test scenario');
-  ok(scen.groups === Object.keys(world.groups).length && scen.deadNations === world.deadNations.length, 'makeScenarioRecord counts');
+  ok(scen.deadNations === world.deadNations.length && scen.groups === undefined, 'makeScenarioRecord counts');
   ok(validateSaveData(scen).ok, 'validateSaveData accepts scenario record');
   await deleteSave(rec.id);
   ok(!(await listSaves()).some(s => s.id === rec.id), 'save deleted');
@@ -744,7 +726,7 @@ section('leaderboard / notes');
   ok(rows.every(r => typeof r.area === 'number' && r.name && r.color), 'leaderboard rows shape');
   const sorted = world.leaderboard('nations');
   ok(sorted.every((r, i) => i === 0 || sorted[i - 1].area >= r.area), 'leaderboard sorted by area desc');
-  for (const kind of ['origins', 'faiths', 'groups']) {
+  for (const kind of ['origins', 'faiths']) {
     const rr = world.leaderboard(kind);
     ok(Array.isArray(rr), 'leaderboard ' + kind + ' returns array');
   }
@@ -753,37 +735,12 @@ section('leaderboard / notes');
   world.setNote('origin', world.nations[first.id].originId, 'Origin note');
   eq(world.origins[world.nations[first.id].originId].notes, 'Origin note', 'origin note saved');
 }
-// ============================================================ 18. v2: культуры по региону, органические куски, форты
-section('v2: culture regions / organic chunks / fort radius');
+// ============================================================ 18. v2: органические куски, форты
+section('v2: organic chunks / collapse origin / fort radius');
 {
-  // --- культуры по координатам
-  const pts = [
-    ['London', -0.12, 51.5, 'anglo_saxon'], ['Dublin', -6.26, 53.35, 'anglo_saxon'],
-    ['Rome', 12.5, 41.9, 'latin'], ['Paris', 2.35, 48.86, 'latin'], ['Madrid', -3.7, 40.4, 'latin'],
-    ['Lima', -77.04, -12.05, 'latin'], ['Buenos Aires', -58.38, -34.6, 'latin'],
-    ['Baghdad', 44.36, 33.31, 'mesopotamian'], ['Mecca', 39.83, 21.42, 'mesopotamian'],
-    ['Cairo', 31.24, 30.04, 'historical'], ['Athens', 23.73, 37.98, 'historical'], ['Tehran', 51.39, 35.69, 'historical'],
-    ['New York', -74.0, 40.7, 'anglo_american'], ['Toronto', -79.38, 43.65, 'anglo_american'], ['Nuuk', -51.7, 64.2, 'anglo_american'],
-    ['Mexico City', -99.13, 19.43, 'mesoamerican'],
-    ['Delhi', 77.21, 28.61, 'south_asian'],
-    ['Beijing', 116.4, 39.9, 'chinese'], ['Tokyo', 139.69, 35.68, 'chinese'], ['Hanoi', 105.83, 21.03, 'chinese'],
-    ['Moscow', 37.62, 55.75, 'slavic'], ['Kyiv', 30.52, 50.45, 'slavic'], ['Warsaw', 21.01, 52.23, 'slavic'],
-    ['Lagos', 3.38, 6.52, 'mande'], ['Nairobi', 36.82, -1.29, 'mande'], ['Cape Town', 18.42, -33.92, 'mande'],
-    ['Sydney', 151.21, -33.87, null], ['Oslo', 10.75, 59.91, null],
-  ];
-  for (const [name, lon, lat, exp] of pts) eq(cultureForLonLat(lon, lat), exp, 'culture ' + name);
-  // клетка Земли: Лондон → anglo_saxon
-  const wE = new World(earth, DEFAULT_SETTINGS(), 7);
-  const lonlatToCell = (lon, lat) => {
-    const gx = Math.floor((lon + 180) / 0.72), gy = Math.floor((90 - lat) / 0.72);
-    return gy * wE.gridW + gx;
-  };
-  eq(cultureForCellIndex(wE, lonlatToCell(-0.12, 51.5)), 'anglo_saxon', 'cell culture London');
-  eq(cultureForCellIndex(wE, lonlatToCell(116.4, 39.9)), 'chinese', 'cell culture Beijing');
-
   // --- органика: Disaster и Collapse
   const w = new World(JSON.parse(JSON.stringify(earth)), DEFAULT_SETTINGS(), 101);
-  w.initFirstNation({ name: 'Victim', color: '#44aa66', cultureId: 'latin' });
+  w.initFirstNation({ name: 'Victim', color: '#44aa66' });
   w.drawOffer(); // сохраняем прежнюю последовательность ГПСЧ для теста кусков
   const vid = w.selectedNationId;
   // прямоугольник территории в Европе
@@ -852,13 +809,13 @@ section('v2: culture regions / organic chunks / fort radius');
   const compsBefore = compCount(parentBefore);
   const made = w.collapseNation(vid, 2);
   ok(made.length >= 1, 'collapse makes children');
-  const validCults = new Set(['latin', 'historical', 'slavic', 'anglo_saxon', 'mesopotamian']);
   for (const child of made) {
     const cells = [];
     for (let i = 0; i < w.owner.length; i++) if (w.owner[i] === child.id) cells.push(i);
     const s = shape(cells);
     ok(s.conn && s.fill < 0.9 && s.count === child.area, 'collapse child organic: ' + child.name + ' ' + JSON.stringify(s));
-    ok(validCults.has(w.origins[child.originId].cultureId), 'collapse child culture by region: ' + w.origins[child.originId].cultureId + ' (' + child.name + ')');
+    const co = w.origins[child.originId];
+    ok(co && co.kind === 'from' && co.parentNationId === vid && co.parentName === nBig.name, 'collapse child origin is from parent: ' + child.name);
   }
   // раскол не должен разрезать оставшуюся территорию родителя на части
   const restRect = [];
@@ -868,7 +825,7 @@ section('v2: culture regions / organic chunks / fort radius');
   let dumbbellOk = true;
   for (let seed = 1; seed <= 12; seed++) {
     const wS = new World(JSON.parse(JSON.stringify(earth)), DEFAULT_SETTINGS(), 500 + seed);
-    wS.initFirstNation({ name: 'Nation', color: '#4488cc', cultureId: 'latin' });
+    wS.initFirstNation({ name: 'Nation', color: '#4488cc' });
     const id = wS.selectedNationId;
     const put = (x, y) => {
       const idx = y * wS.gridW + x;

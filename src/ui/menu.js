@@ -129,7 +129,7 @@ export async function setupMenu(game) {
         h('span', { class: 'vicon', text: '📜' }),
         h('span', { class: 'vgrow' },
           h('div', { class: 'vtitle', text: r.name }),
-          h('div', { class: 'vsub', text: `${r.mapTitle || r.mapId} · ход ${r.turn} · наций: ${r.nations} · групп: ${r.groups ?? 0} · исчезнувших: ${r.deadNations ?? 0} · ${fmtDate(r.savedAt)}` })),
+          h('div', { class: 'vsub', text: `${r.mapTitle || r.mapId} · ход ${r.turn} · наций: ${r.nations} · исчезнувших: ${r.deadNations ?? 0} · ${fmtDate(r.savedAt)}` })),
         h('span', { class: 'vactions' }));
       const load = h('button', { class: 'btn btn-sm btn-primary', text: 'Загрузить' });
       load.addEventListener('click', () => game.loadSaveRecord(r, 'scenario'));

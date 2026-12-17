@@ -146,7 +146,7 @@ await step('Шторка Меню', async () => {
   const s = await page.eval(`(() => { const sh = document.getElementById('mobile-sheet'); const r = sh.getBoundingClientRect(); return { open: !sh.classList.contains('hidden'), h: Math.round(r.height), bottom: Math.round(innerHeight - r.bottom), inSheet: { nation: !!document.querySelector('#sheet-body #nation-quick'), modes: document.querySelectorAll('#sheet-body #mode-switch .mode-btn').length, panels: document.querySelectorAll('#sheet-body #side-buttons .btn').length, overlays: document.querySelectorAll('#sheet-body #overlay-toggles .check').length }, inTopbar: !!document.querySelector('#topbar #nation-quick') }; })()`);
   console.log('  ..  sheet', JSON.stringify(s));
   ok(s.open && s.h > 200 && s.h <= 844 * 0.8 && s.bottom <= 2, 'шторка открыта снизу');
-  ok(s.inSheet.nation && s.inSheet.modes === 5 && s.inSheet.panels === 6 && s.inSheet.overlays === 2, 'нация, режимы, оверлеи и разделы перенесены в шторку');
+  ok(s.inSheet.nation && s.inSheet.modes === 4 && s.inSheet.panels === 6 && s.inSheet.overlays === 2, 'нация, режимы, оверлеи и разделы перенесены в шторку');
   ok(!s.inTopbar, 'nation-quick убран из верхней панели');
   // «Случайная нация» целиком помещается в шторке (раньше кнопка уезжала за правый край)
   const rndBtn = await page.eval(`(() => { const b = document.querySelector('#sheet-body #btn-random-nation'); if (!b) return null; const r = b.getBoundingClientRect(); const sb = document.getElementById('sheet-body'); return { x: Math.round(r.left), right: Math.round(r.right), w: Math.round(r.width), h: Math.round(r.height), vw: innerWidth, overflow: sb.scrollWidth - sb.clientWidth }; })()`);

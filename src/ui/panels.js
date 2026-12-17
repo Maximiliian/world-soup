@@ -1,10 +1,10 @@
 // Панели-инспекторы и модальные окна списков, Dead Nations, Notebook, Leaderboard, Settings.
 import { BALANCE } from '../config/balance.js';
 import {
-  CARDS, CARD_MAP, TRAITS, TRAIT_MAP, GROUP_STATES, CULTURES, MAP_MODES, BIOME_NAMES,
+  CARDS, CARD_MAP, TRAITS, TRAIT_MAP, MAP_MODES, BIOME_NAMES,
 } from '../config/content.js';
 import {
-  h, toast, openModal, confirmDialog, promptDialog, formDialog, showTooltip, hideTooltip,
+  h, toast, openModal, confirmDialog, formDialog, showTooltip, hideTooltip,
 } from './dom.js';
 import { textColorFor } from '../core/colors.js';
 import { validateName } from '../core/save.js';
@@ -67,7 +67,6 @@ export function renderInspector(game) {
     }
   } else if (insp.kind === 'origin') { if (!world.origins[insp.id]) insp = { kind: 'none' }; }
   else if (insp.kind === 'faith') { if (!world.faiths[insp.id]) insp = { kind: 'none' }; }
-  else if (insp.kind === 'group') { if (!world.groups[insp.id]) insp = { kind: 'none' }; }
   else if (insp.kind === 'fort') { if (!world.forts.find(f => f.id === insp.id)) insp = { kind: 'none' }; }
   else if (insp.kind === 'marker') { if (!world.markers.find(m => m.id === insp.id)) insp = { kind: 'none' }; }
   game.inspector = insp;
@@ -81,7 +80,6 @@ export function renderInspector(game) {
   if (insp.kind === 'nation') renderNationInspector(game, root, world.nations[insp.id]);
   else if (insp.kind === 'origin') renderOriginInspector(game, root, world.origins[insp.id]);
   else if (insp.kind === 'faith') renderFaithInspector(game, root, world.faiths[insp.id]);
-  else if (insp.kind === 'group') renderGroupInspector(game, root, world.groups[insp.id]);
   else if (insp.kind === 'fort') renderFortInspector(game, root, world.forts.find(f => f.id === insp.id));
   else if (insp.kind === 'marker') renderMarkerInspector(game, root, world.markers.find(m => m.id === insp.id));
   game.onInspectorRendered?.();
@@ -158,6 +156,10 @@ function renderNationInspector(game, root, n) {
     h('span', { class: 'val', text: n.leader.name })));
   root.appendChild(h('div', { class: 'insp-row' },
     h('label', { text: 'Черта' }), chip));
+  const years = Math.max(0, n.leader.yearsInPower || 0);
+  root.appendChild(h('div', { class: 'insp-row insp-years' },
+    h('label', { text: 'Лет у власти' }),
+    h('span', { class: 'val', text: `${years} ${years % 10 === 1 && years % 100 !== 11 ? 'год' : (years % 10 >= 2 && years % 10 <= 4 && !(years % 100 >= 12 && years % 100 <= 14) ? 'года' : 'лет')}` })));
   // Компактный вид по умолчанию: имя, площадь и лидер; остальное — по кнопке «Подробнее».
   if (!game._inspExpanded && !(game.mobile && game.mobile.active)) {
     const moreBtn = h('button', { class: 'btn btn-sm insp-more', type: 'button', text: 'Подробнее ▾', title: 'Показать все параметры нации' });
@@ -169,9 +171,6 @@ function renderNationInspector(game, root, n) {
   root.appendChild(h('div', { class: 'insp-row' },
     h('label', { text: T.drawPower }),
     h('span', { class: 'val', text: `×${dpMult.toFixed(2)}` })));
-  root.appendChild(h('div', { class: 'insp-row' },
-    h('label', { text: 'Лет у власти' }),
-    h('span', { class: 'val', text: String(n.leader.yearsInPower || 0) })));
   root.appendChild(h('div', { class: 'insp-row' },
     h('label', { text: 'Присоединено клеток' }),
     h('span', { class: 'val', text: String(n.leader.areaGained || 0) })));
@@ -219,19 +218,6 @@ function renderNationInspector(game, root, n) {
     renderInspector(game);
   });
   root.appendChild(h('div', { class: 'insp-row' }, h('label', { text: T.faith }), faithSel));
-
-  // Group
-  const groupSel = h('select', {});
-  groupSel.appendChild(h('option', { value: '0', text: '— без группы —', selected: !n.groupId }));
-  for (const g of Object.values(world.groups)) groupSel.appendChild(h('option', { value: String(g.id), text: `${g.name} (${GROUP_STATES[g.state].name})`, selected: g.id === n.groupId }));
-  groupSel.addEventListener('change', () => {
-    const gid = Number(groupSel.value);
-    if (n.groupId) world.removeFromGroup(n.groupId, n.id);
-    if (gid) world.addToGroup(gid, n.id);
-    game.onWorldChanged({ borders: false, labels: true, fullTerritory: true });
-    renderInspector(game);
-  });
-  root.appendChild(h('div', { class: 'insp-row' }, h('label', { text: T.group }), groupSel));
 
   // Заметка
   root.appendChild(sectionTitle('Заметка'));
@@ -283,8 +269,7 @@ function renderOriginInspector(game, root, o) {
   colorInp.addEventListener('input', () => { o.color = colorInp.value; game.onWorldChanged({ borders: false, labels: true, fullTerritory: true }); });
   colorInp.addEventListener('change', () => renderInspector(game));
   root.appendChild(h('div', { class: 'insp-row' }, h('label', { text: 'Цвет' }), colorInp));
-  const cul = CULTURES.find(c => c.id === o.cultureId);
-  root.appendChild(h('div', { class: 'insp-row' }, h('label', { text: 'Культура' }), h('span', { class: 'val', text: cul ? (cul.ru || cul.name) : '—' })));
+  root.appendChild(h('div', { class: 'insp-row' }, h('label', { text: 'Тип' }), h('span', { class: 'val', text: world.originTypeLabel(o) })));
   const members = Object.values(world.nations).filter(n => n.originId === o.id);
   const area = members.reduce((s, n) => s + n.area, 0);
   root.appendChild(h('div', { class: 'insp-row' }, h('label', { text: 'Наций / площадь' }), h('span', { class: 'val', text: `${members.length} / ${area} клеток` })));
@@ -329,102 +314,6 @@ function renderFaithInspector(game, root, f) {
   }
   root.appendChild(sectionTitle('Заметка'));
   root.appendChild(noteArea(world, 'faith', f.id, f.notes));
-}
-
-function largestNationOf(world, members) {
-  let best = null;
-  for (const id of members) {
-    const n = world.nations[id];
-    if (!n) continue;
-    if (!best || n.area > best.area) best = n;
-  }
-  return best;
-}
-
-function renderGroupInspector(game, root, g) {
-  const world = game.world;
-  root.appendChild(inspectorHeader(game, T.group, g.color, 'group', g.id));
-  const nameInp = h('input', { class: 'input grow', type: 'text', value: g.name, maxlength: 48 });
-  nameInp.addEventListener('change', () => {
-    const v = validateName(nameInp.value, { max: 48, label: 'Имя группы' });
-    if (!v.ok) { toast(v.error, 'warn'); nameInp.value = g.name; return; }
-    g.name = v.value;
-    game.onWorldChanged({ borders: false, labels: true });
-    renderInspector(game);
-  });
-  root.appendChild(h('div', { class: 'insp-row' }, h('label', { text: 'Имя' }), nameInp));
-  const colorInp = h('input', { type: 'color', value: g.color, title: 'Цвет группы' });
-  colorInp.addEventListener('input', () => { g.color = colorInp.value; game.onWorldChanged({ borders: false, labels: true, fullTerritory: true }); });
-  colorInp.addEventListener('change', () => renderInspector(game));
-  root.appendChild(h('div', { class: 'insp-row' }, h('label', { text: 'Цвет' }), colorInp));
-
-  // Состояние
-  const stateSel = h('select', {});
-  for (const [sid, st] of Object.entries(GROUP_STATES)) stateSel.appendChild(h('option', { value: sid, text: `${st.name} (${st.ru})`, selected: sid === g.state }));
-  stateSel.addEventListener('change', () => {
-    world.setGroupState(g.id, stateSel.value);
-    world.notify(`Группа ${g.name}: статус ${GROUP_STATES[stateSel.value].name}.`, 'info');
-    game.onWorldChanged({ borders: false, labels: true, fullTerritory: true });
-    renderInspector(game);
-  });
-  root.appendChild(h('div', { class: 'insp-row' }, h('label', { text: 'Статус' }), stateSel));
-  root.appendChild(h('div', { class: 'small muted', text: GROUP_STATES[g.state].desc }));
-
-  // Крупнейшая нация / лидер
-  const members = g.members.filter(id => world.nations[id]);
-  const largest = largestNationOf(world, members);
-  root.appendChild(h('div', { class: 'insp-row' },
-    h('label', { text: 'Крупнейшая нация' }),
-    h('span', { class: 'val', text: largest ? `${largest.name} — лидер ${largest.leader.name}` : '—' })));
-  const area = members.reduce((s, id) => s + world.nations[id].area, 0);
-  root.appendChild(h('div', { class: 'insp-row' }, h('label', { text: 'Участников / площадь' }), h('span', { class: 'val', text: `${members.length} / ${area} клеток` })));
-
-  root.appendChild(sectionTitle('Участники'));
-  if (!members.length) root.appendChild(h('div', { class: 'empty-hint', text: 'В группе пока нет наций.' }));
-  for (const n of members.map(id => world.nations[id])) {
-    const row = h('div', { class: 'insp-row' },
-      h('button', { class: 'btn btn-sm btn-ghost', onclick: () => { game.inspector = { kind: 'nation', id: n.id }; renderInspector(game); } }, swatch(n.color), n.name),
-      h('button', { class: 'btn btn-sm btn-ghost', text: '✕', title: 'Исключить из группы' }));
-    row.lastChild.addEventListener('click', () => {
-      world.removeFromGroup(g.id, n.id);
-      world.notify(`${n.name} исключена из группы ${g.name}.`, 'info');
-      game.onWorldChanged({ borders: false, labels: true, fullTerritory: true });
-      renderInspector(game);
-    });
-    root.appendChild(row);
-  }
-  // Добавить нацию
-  const addRow = h('div', { class: 'row gap', style: { marginTop: '0.3em' } });
-  const addSel = h('select', { class: 'grow' });
-  const free = Object.values(world.nations).filter(n => n.groupId !== g.id);
-  addSel.appendChild(h('option', { value: '', text: free.length ? '— добавить нацию —' : '— все нации уже в группе —' }));
-  for (const n of free) addSel.appendChild(h('option', { value: String(n.id), text: `${n.name}${n.groupId ? ' (перевести из другой группы)' : ''}` }));
-  const addBtn = h('button', { class: 'btn btn-sm', text: 'Добавить' });
-  addBtn.addEventListener('click', () => {
-    const nid = Number(addSel.value);
-    if (!nid) return;
-    world.addToGroup(g.id, nid);
-    world.notify(`${world.nations[nid].name} добавлена в группу ${g.name}.`, 'info');
-    game.onWorldChanged({ borders: false, labels: true, fullTerritory: true });
-    renderInspector(game);
-  });
-  addRow.append(addSel, addBtn);
-  root.appendChild(addRow);
-
-  root.appendChild(sectionTitle('Заметка'));
-  root.appendChild(noteArea(world, 'group', g.id, g.notes));
-
-  const delBtn = h('button', { class: 'btn btn-danger btn-sm', style: { marginTop: '0.6em' }, text: 'Удалить группу' });
-  delBtn.addEventListener('click', async () => {
-    const ok = await confirmDialog('Удалить группу?', `Группа «${g.name}» будет удалена. Нации останутся на карте без группы.`, { okText: 'Удалить', danger: true });
-    if (!ok) return;
-    world.deleteGroup(g.id);
-    world.notify(`Группа ${g.name} удалена.`, 'info');
-    game.inspector = null;
-    game.onWorldChanged({ borders: false, labels: true, fullTerritory: true });
-    game.refreshUI();
-  });
-  root.appendChild(delBtn);
 }
 
 function renderFortInspector(game, root, f) {
@@ -524,32 +413,6 @@ export function openListsModal(game) {
       row.addEventListener('click', () => { game.inspector = { kind: 'faith', id: f.id }; renderInspector(game); modal.close(); });
       content.appendChild(row);
     }
-    // Группы
-    const head = h('div', { class: 'row gap', style: { marginTop: '0.7em' } },
-      h('div', { class: 'section-title grow', style: { margin: 0 }, text: `Группы (${Object.keys(world.groups).length})` }));
-    const addBtn = h('button', { class: 'btn btn-sm btn-primary', text: '+ Новая группа' });
-    addBtn.addEventListener('click', async () => {
-      const res = await promptDialog({
-        title: 'Новая группа', label: 'Название группы', value: `Союз ${Object.keys(world.groups).length + 1}`,
-        validate: (v) => validateName(v, { max: 40, label: 'Название группы' }),
-      });
-      if (res == null) return;
-      const g = world.createGroup({ name: res });
-      world.notify(`Создана группа ${g.name}.`, 'ok');
-      game.inspector = { kind: 'group', id: g.id };
-      game.onWorldChanged({ borders: false, labels: true, fullTerritory: true });
-      renderInspector(game);
-      modal.close();
-    });
-    head.appendChild(addBtn);
-    content.appendChild(head);
-    if (!Object.keys(world.groups).length) content.appendChild(h('div', { class: 'empty-list', text: 'Групп пока нет. Создайте группу и добавьте в неё нации.' }));
-    for (const g of Object.values(world.groups).filter(g => match(g.name))) {
-      const row = h('button', { class: 'vitem' }, swatch(g.color),
-        h('span', { class: 'vgrow' }, h('div', { class: 'vtitle', text: g.name }), h('div', { class: 'vsub', text: `${GROUP_STATES[g.state].ru} · участников: ${g.members.length}` })));
-      row.addEventListener('click', () => { game.inspector = { kind: 'group', id: g.id }; renderInspector(game); modal.close(); });
-      content.appendChild(row);
-    }
     // Форты и маркеры
     content.appendChild(h('div', { class: 'section-title', text: `Форты (${world.forts.length})` }));
     if (!world.forts.length) content.appendChild(h('div', { class: 'empty-list', text: 'Фортов нет.' }));
@@ -570,7 +433,7 @@ export function openListsModal(game) {
   };
   search.addEventListener('input', render);
   render();
-  const modal = openModal({ title: 'Списки: нации, происхождения, религии, группы, форты и маркеры', body, wide: true });
+  const modal = openModal({ title: 'Списки: нации, происхождения, религии, форты и маркеры', body, wide: true });
 }
 
 // ================================================================ Dead Nations
@@ -655,7 +518,6 @@ export function openNotebookModal(game) {
     { title: 'Нации', kind: 'nation', items: Object.values(world.nations) },
     { title: 'Происхождения', kind: 'origin', items: Object.values(world.origins) },
     { title: 'Религии', kind: 'faith', items: Object.values(world.faiths) },
-    { title: 'Группы', kind: 'group', items: Object.values(world.groups) },
     { title: 'Форты', kind: 'fort', items: world.forts },
     { title: 'Маркеры', kind: 'marker', items: world.markers },
   ];
@@ -693,7 +555,7 @@ export function openLeaderboardModal(game) {
   const state = { kind: 'nations', sort: 'area' };
   const kinds = [
     { id: 'nations', label: 'Нации' }, { id: 'faiths', label: 'Религии' },
-    { id: 'origins', label: 'Происхождения' }, { id: 'groups', label: 'Группы' },
+    { id: 'origins', label: 'Происхождения' },
   ];
   const kindRow = h('div', { class: 'row gap wrap' });
   const body = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '0.5em' } });
@@ -730,7 +592,7 @@ export function openLeaderboardModal(game) {
       );
       if (state.kind === 'nations') tr.style.cursor = 'pointer';
       tr.addEventListener('click', () => {
-        const kindMap = { nations: 'nation', faiths: 'faith', origins: 'origin', groups: 'group' };
+        const kindMap = { nations: 'nation', faiths: 'faith', origins: 'origin' };
         game.inspector = { kind: kindMap[state.kind], id: r.id };
         renderInspector(game);
         modal.close();

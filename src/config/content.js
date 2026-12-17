@@ -1,26 +1,17 @@
-// Контент игры: культуры, черты, карты колоды, эпохи, названия, тексты.
+// Контент игры: черты, карты колоды, эпохи, названия, тексты.
 
-export const CULTURES = [
-  { id: 'anglo_saxon', name: 'Anglo-Saxon', ru: 'Англосаксы', color: '#c96a5a',
-    names: ['Wessex', 'Mercia', 'Northumbria', 'East Anglia', 'Kent', 'Sussex', 'Essex', 'Lindsey', 'Deira', 'Bernicia'] },
-  { id: 'latin', name: 'Latin', ru: 'Латиняне', color: '#d4a24a',
-    names: ['Roma', 'Latium', 'Etruria', 'Campania', 'Apulia', 'Sicilia', 'Gallia', 'Hispania', 'Lusitania', 'Corsica'] },
-  { id: 'mesopotamian', name: 'Mesopotamian', ru: 'Месопотамцы', color: '#b58b4c',
-    names: ['Sumer', 'Akkad', 'Babylon', 'Assur', 'Uruk', 'Lagash', 'Ur', 'Eridu', 'Nippur', 'Kish'] },
-  { id: 'chinese', name: 'Chinese', ru: 'Китайцы', color: '#c9564f',
-    names: ['Zhou', 'Qin', 'Han', 'Tang', 'Song', 'Ming', 'Yan', 'Qi', 'Chu', 'Zhao'] },
-  { id: 'historical', name: 'Historical', ru: 'Исторические', color: '#8e7cc3',
-    names: ['Persia', 'Macedon', 'Carthage', 'Numidia', 'Pontus', 'Bactria', 'Scythia', 'Illyria', 'Thrace', 'Dacia'] },
-  { id: 'anglo_american', name: 'Anglo-American', ru: 'Англо-американцы', color: '#5b8fd9',
-    names: ['Liberty', 'Concord', 'Pioneer', 'Frontier', 'Mayflower', 'Hamilton', 'Jefferson', 'Revere', 'Plymouth', 'Yukon'] },
-  { id: 'mesoamerican', name: 'Mesoamerican', ru: 'Мезоамериканцы', color: '#5ba879',
-    names: ['Tlaxcala', 'Tenochtitlan', 'Maya', 'Zapotec', 'Mixtec', 'Olmec', 'Toltec', 'Chichen', 'Tikal', 'Copan'] },
-  { id: 'south_asian', name: 'South Asian', ru: 'Южноазиатские', color: '#d98a3f',
-    names: ['Magadha', 'Kosala', 'Kuru', 'Pandya', 'Chola', 'Chera', 'Pallava', 'Gandhara', 'Vanga', 'Avanti'] },
-  { id: 'slavic', name: 'Slavic', ru: 'Славяне', color: '#6f9e5a',
-    names: ['Novgorod', 'Kiev', 'Pskov', 'Smolensk', 'Polotsk', 'Tver', 'Ryazan', 'Krakow', 'Prague', 'Lviv'] },
-  { id: 'mande', name: 'Mande', ru: 'Манде', color: '#c7a34a',
-    names: ['Mali', 'Ghana', 'Songhai', 'Mande', 'Bambara', 'Mandinka', 'Sosso', 'Kangaba', 'Niani', 'Jenne'] },
+// Общий пул имён для случайных наций (без привязки к культурам и регионам).
+export const NATION_NAMES = [
+  'Wessex', 'Mercia', 'Northumbria', 'East Anglia', 'Kent', 'Sussex', 'Essex', 'Lindsey', 'Deira', 'Bernicia',
+  'Roma', 'Latium', 'Etruria', 'Campania', 'Apulia', 'Sicilia', 'Gallia', 'Hispania', 'Lusitania', 'Corsica',
+  'Sumer', 'Akkad', 'Babylon', 'Assur', 'Uruk', 'Lagash', 'Ur', 'Eridu', 'Nippur', 'Kish',
+  'Zhou', 'Qin', 'Han', 'Tang', 'Song', 'Ming', 'Yan', 'Qi', 'Chu', 'Zhao',
+  'Persia', 'Macedon', 'Carthage', 'Numidia', 'Pontus', 'Bactria', 'Scythia', 'Illyria', 'Thrace', 'Dacia',
+  'Liberty', 'Concord', 'Pioneer', 'Frontier', 'Mayflower', 'Hamilton', 'Jefferson', 'Revere', 'Plymouth', 'Yukon',
+  'Tlaxcala', 'Tenochtitlan', 'Maya', 'Zapotec', 'Mixtec', 'Olmec', 'Toltec', 'Chichen', 'Tikal', 'Copan',
+  'Magadha', 'Kosala', 'Kuru', 'Pandya', 'Chola', 'Chera', 'Pallava', 'Gandhara', 'Vanga', 'Avanti',
+  'Novgorod', 'Kiev', 'Pskov', 'Smolensk', 'Polotsk', 'Tver', 'Ryazan', 'Krakow', 'Prague', 'Lviv',
+  'Mali', 'Ghana', 'Songhai', 'Mande', 'Bambara', 'Mandinka', 'Sosso', 'Kangaba', 'Niani', 'Jenne',
 ];
 
 export const TRAITS = [
@@ -29,7 +20,7 @@ export const TRAITS = [
   { id: 'the_great', name: 'The Great', ru: 'Великий', desc: 'Запас кисти увеличен на 25%.' },
   { id: 'divisive', name: 'Divisive', ru: 'Раскольник', desc: 'Если выпадает «Раскол» — срабатывает серия случайных расколов нации.' },
   { id: 'isolationist', name: 'Isolationist', ru: 'Изоляционист', desc: 'Внутри своей нации рисование дешевле, захват чужих земель дороже.' },
-  { id: 'uniter', name: 'Uniter', ru: 'Объединитель', desc: 'Чаще выпадает «Уния»; бонус союза увеличен.' },
+  { id: 'uniter', name: 'Uniter', ru: 'Объединитель', desc: 'Чаще выпадает «Уния».' },
   { id: 'peaceful', name: 'Peaceful', ru: 'Миротворец', desc: 'Дешевле развитие своей земли и основание религии, реже выпадает «Катастрофа».' },
   { id: 'tolerant', name: 'Tolerant', ru: 'Толерантный', desc: 'Чаще выпадают карты религий.' },
   { id: 'zealous', name: 'Zealous', ru: 'Ревнитель веры', desc: 'Чаще выпадают основание и распространение религии, дешевле обращение чужих земель.' },
@@ -47,7 +38,7 @@ export const CARDS = [
   { id: 'split_regular', name: 'Regular Split', ru: 'Обычный раскол', desc: 'Зажмите ЛКМ и закрасьте часть территории выбранной нации, чтобы выделить из неё новую нацию (или возродить мёртвую).', kind: 'split', share: 0.65 },
   { id: 'split_small', name: 'Small Split', ru: 'Малый раскол', desc: 'Выделите небольшую часть территории выбранной нации в новую нацию (до 30% площади).', kind: 'split', share: 0.3 },
   { id: 'union', name: 'Union', ru: 'Уния', desc: 'Полностью присоедините другую нацию к выбранной.', kind: 'union' },
-  { id: 'new_nation', name: 'New Nation', ru: 'Новая нация', desc: 'Создайте новую нацию с новой культурной группой или возродите нацию из исчезнувших, затем нарисуйте её территорию.', kind: 'new_nation' },
+  { id: 'new_nation', name: 'New Nation', ru: 'Новая нация', desc: 'Создайте новую нацию со своим происхождением или возродите нацию из исчезнувших, затем нарисуйте её территорию.', kind: 'new_nation' },
   { id: 'new_tribe', name: 'New Tribe', ru: 'Новое племя', desc: 'Создайте кочевое племя (иконка юрты) и нарисуйте его территорию.', kind: 'new_tribe' },
   { id: 'settle_tribe', name: 'Settle Tribe', ru: 'Оседание племени', desc: 'Оседлое превращение выбранного племени в обычную нацию.', kind: 'settle_tribe' },
   { id: 'new_leader', name: 'New Leader', ru: 'Новый лидер', desc: 'Смените лидера выбранной нации и сгенерируйте его черты.', kind: 'new_leader' },
@@ -56,7 +47,7 @@ export const CARDS = [
   { id: 'found_religion', name: 'Found Religion', ru: 'Основать религию', desc: 'Основать новую религию для выбранной нации (имя и цвет).', kind: 'found_religion' },
   { id: 'adopt_religion', name: 'Adopt Religion', ru: 'Принять религию', desc: 'Выбранная нация принимает одну из существующих религий.', kind: 'adopt_religion' },
   { id: 'spread_religion', name: 'Spread Religion', ru: 'Распространить религию', desc: 'Распространите религию выбранной нации на другую нацию (клик по нации на карте).', kind: 'spread_religion' },
-  { id: 'diverge_origin', name: 'Diverge Origin', ru: 'Выделить происхождение', desc: 'Выделите новую культурную группу из выбранной нации.', kind: 'diverge_origin' },
+  { id: 'diverge_origin', name: 'Diverge Origin', ru: 'Выделить происхождение', desc: 'Выбранная нация выделяет своё новое происхождение и переходит в него.', kind: 'diverge_origin' },
   { id: 'disaster', name: 'Disaster', ru: 'Катастрофа', desc: 'Случайный объём занятой территории стирается обратно в ничейную пустошь.', kind: 'disaster' },
   { id: 'age_conquest', name: 'Age of Conquest', ru: 'Эпоха завоеваний', desc: 'Карта эпохи: завоевания. Глобально повышает шансы завоевательных карт и агрессивных черт.', kind: 'age', age: 'conquest' },
   { id: 'age_division', name: 'Age of Division', ru: 'Эпоха разделения', desc: 'Карта эпохи: расколы, катастрофы и черта «Раскольник» выпадают чаще.', kind: 'age', age: 'division' },
@@ -70,7 +61,6 @@ export const MAP_MODES = [
   { id: 'origin', name: 'Origin Mode', ru: 'Происхождения', color: '#b07be0' },
   { id: 'faith', name: 'Faith Mode', ru: 'Религии', color: '#5aa7e0' },
   { id: 'fort', name: 'Fort Mode', ru: 'Форты', color: '#e0a13a' },
-  { id: 'groups', name: 'Groups Mode', ru: 'Группы', color: '#5ad18a' },
 ];
 
 export const BIOME_COLORS = {
@@ -88,12 +78,6 @@ export const BIOME_COLORS = {
 export const BIOME_NAMES = {
   0: 'Вода', 1: 'Равнины', 2: 'Леса', 3: 'Пустыня', 4: 'Горы',
   5: 'Тундра/лёд', 6: 'Джунгли', 7: 'Саванна', 8: 'Тайга',
-};
-
-export const GROUP_STATES = {
-  neutral: { name: 'Neutral', ru: 'Нейтральная', desc: 'Без ограничений на расширение.' },
-  alliance: { name: 'Alliance', ru: 'Альянс', desc: 'Нельзя расширяться в территорию союзников; Запас кисти зависит от суммарного размера группы.' },
-  crisis: { name: 'Crisis', ru: 'Кризис', desc: 'Расширяться можно только в территорию участников этой группы.' },
 };
 
 export const BIOME_LIST = [1, 2, 3, 4, 5, 6, 7, 8];
@@ -120,7 +104,7 @@ export const FACTS = [
   'Факт: нации можно возрождать из списка исчезнувших.',
   'Факт: черты Useless и Coward выпадают, только если все остальные вероятности черт выставлены в 0.',
   'Факт: у черты Divisive есть особый эффект — она превращает Split в Collapse.',
-  'Факт: в режиме Alliance нельзя рисовать по территории союзников.',
+  'Факт: происхождение нации — или своё, или от страны, от которой она откололась.',
   'Факт: у племён вместо Expand может выпасть Migration: сначала стирание, затем рисование в новом месте.',
   'Факт: карты нарисованы по открытым данным Natural Earth и NOAA ETOPO 2022 .',
 ];

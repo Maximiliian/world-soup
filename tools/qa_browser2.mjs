@@ -59,7 +59,7 @@ const qa = {
         totalArea: ns.reduce((s, n) => s + n.area, 0),
         selectedId: w.selectedNationId, selectedName: w.selectedNation() ? w.selectedNation().name : null,
         forts: w.forts.length, markers: w.markers.length, dead: w.deadNations.length,
-        faiths: Object.keys(w.faiths).length, origins: Object.keys(w.origins).length, groups: Object.keys(w.groups).length,
+        faiths: Object.keys(w.faiths).length, origins: Object.keys(w.origins).length, hasGroups: 'groups' in w,
         turn: w.turnNumber, epoch: w.epoch, freeDraw: !!w.freeDraw,
         inspector: g.inspector ? g.inspector.kind : null,
         camera: g.renderer ? { x: Math.round(g.renderer.cam.x), y: Math.round(g.renderer.cam.y), zoom: Math.round(g.renderer.cam.zoom * 1000) / 1000 } : null,
@@ -91,6 +91,9 @@ const qa = {
             const p = w.cellCenter(idx);
             const s = r.worldToScreen(p.x, p.y);
             if (s.x < minX || s.x > maxX || s.y < minY || s.y > maxY) continue;
+            // точка и конец будущего штриха не должны попадать под панели (инспектор слева, turn-box, подсказки)
+            const hitA = document.elementFromPoint(s.x, s.y), hitB = document.elementFromPoint(s.x + 40, s.y);
+            if (!hitA || hitA.id !== 'map-canvas' || !hitB || hitB.id !== 'map-canvas') continue;
             return { x: s.x, y: s.y, wx: p.x, wy: p.y, idx, gx, gy };
           }
           return null;
@@ -176,7 +179,8 @@ const qa = {
           }
           const p = w.cellCenter(idx);
           const s = r.worldToScreen(p.x, p.y);
-          if (s.x >= ${minX} && s.x <= ${maxX} && s.y >= ${minY} && s.y <= ${maxY}) return { x: s.x, y: s.y };
+          const hit = document.elementFromPoint(s.x, s.y);
+          if (hit && hit.id === 'map-canvas' && s.x >= ${minX} && s.x <= ${maxX} && s.y >= ${minY} && s.y <= ${maxY}) return { x: s.x, y: s.y };
         }
       }
       return null;
@@ -278,13 +282,8 @@ try {
     ok((await qa.modalTitle() || '').startsWith('Списки'), 'открыта панель Списки');
     let txt = await page.eval(`document.querySelector('${LAST} .modal-body').innerText`);
     ok(txt.includes('Roma'), 'в списках есть нация Roma');
-    await qa.clickIn('+ Новая группа');
-    ok((await qa.modalTitle() || '').includes('Новая группа'), 'открылось окно «Новая группа»');
-    await qa.setVal(`${LAST} input[type=text]`, 'Союз тест');
-    await qa.clickFootOk();
-    s = await qa.state();
-    ok(s.groups === 1, 'группа создана через UI: групп = ' + s.groups);
-    ok((await page.eval(`Object.values(window.__game.world.groups)[0].name`)) === 'Союз тест', 'имя группы сохранено');
+    ok(txt.includes('Происхождения') && !txt.includes('Группы') && !txt.includes('Новая группа') && (await page.eval(`[...document.querySelectorAll('${LAST} .modal-body button')].every(b => !b.textContent.includes('групп') && !b.textContent.includes('Групп'))`)), 'в «Списках» нет раздела «Группы»');
+    ok(s.hasGroups === false && (await page.eval(`typeof window.__game.world.createGroup === 'undefined'`)), 'групп нет в мире и API');
     await qa.closeAllModals();
     ok(await qa.modalCount() === 0, 'все модалки закрыты');
 
@@ -302,7 +301,8 @@ try {
     ok(txt.includes('Заметок пока нет'), 'Notebook пуст до появления заметок');
     await qa.setVal(`${LAST} input[type=search]`, 'Roma');
     await page.sleep(120);
-    ok(await page.eval(`document.querySelectorAll('${LAST} textarea').length`) === 1, 'поиск в Notebook находит Roma и показывает поле заметки');
+    // «Roma» находится и как нация, и как её происхождение (оно по умолчанию называется так же)
+    ok(await page.eval(`document.querySelectorAll('${LAST} textarea').length`) >= 1 && (await page.eval(`document.querySelector('${LAST} .modal-body').innerText`)).includes('Нации (1)'), 'поиск в Notebook находит Roma и показывает поле заметки нации');
     await qa.setVal(`${LAST} textarea`, 'Великая столица', 'change');
     ok((await page.eval(`Object.values(window.__game.world.nations)[0].notes`)) === 'Великая столица', 'заметка нации сохранена в world.setNote');
     await qa.closeAllModals();
@@ -318,7 +318,8 @@ try {
     ok((await qa.modalTitle() || '').includes('Рейтинг'), 'открыта панель Leaderboard');
     txt = await page.eval(`document.querySelector('${LAST} .modal-body').innerText`);
     ok(txt.includes('Roma'), 'рейтинг наций содержит Roma');
-    for (const tab of ['Религии', 'Происхождения', 'Группы', 'Нации']) { await qa.clickIn(tab); }
+    ok(!(await page.eval(`document.querySelector('${LAST} .modal-body').innerText`)).includes('Группы') && await page.eval(`![...document.querySelectorAll('${LAST} .modal-body button')].some(t => t.textContent.trim() === 'Группы')`), 'в Leaderboard нет вкладки «Группы»');
+    for (const tab of ['Религии', 'Происхождения', 'Нации']) { await qa.clickIn(tab); }
     txt = await page.eval(`document.querySelector('${LAST} .modal-body').innerText`);
     ok(txt.includes('Roma') && txt.includes('1'), 'переключение вкладок Leaderboard работает');
     await qa.closeAllModals();
@@ -537,10 +538,11 @@ try {
     const origins0 = (await qa.state()).origins;
     const s = await qa.play('diverge_origin');
     ok((await qa.modalTitle() || '').includes('Новое происхождение'), 'диалог «Новое происхождение» открылся');
-    ok(await page.eval(`document.querySelectorAll('${LAST} select option').length`) >= 8, 'в диалоге выбор культуры');
+    ok(await page.eval(`document.querySelectorAll('${LAST} select').length`) === 0, 'в диалоге нет выбора культуры — только имя и цвет');
     await qa.clickIn('Выделить');
     const s2 = await qa.state();
     ok(s2.origins === origins0 + 1 && s2.phase === 'done' && s2.modal === 0, 'новое происхождение создано: ' + await page.eval(`window.__game.world.origins[window.__game.world.nations[${romaId}].originId].name`));
+    ok(await page.eval(`window.__game.world.origins[window.__game.world.nations[${romaId}].originId].kind`) === 'self', 'новое происхождение — «своё»');
     ok(s.phase === 'active' && s.modal === 1, 'фаза active до подтверждения в диалоге');
     await qa.endTurn();
     await errorsClean('B10 Diverge Origin');
@@ -674,6 +676,8 @@ try {
   await step('B15: Split Regular — выделение, диалог, новая нация', async () => {
     await qa.selectNation(romaId);
     const before = await qa.state();
+    // черта Divisive превращает Split в Collapse (автоматические расколы) — для ручного выделения она не нужна
+    await page.eval(`(() => { const w = window.__game.world; w.nations[${romaId}].leader.traits = ['the_great']; return true; })()`);
     let s = await qa.play('split_regular');
     ok(s.phase === 'active' && s.action === 'split' && s.mode === 'mark', 'Split: режим выделения (mark)');
     const limit = await page.eval(`window.__game.world.turn.action.limit`);
@@ -709,7 +713,7 @@ try {
     s = await qa.state();
     ok(s.nations === before.nations + 1 && s.modal === 0, 'новая нация создана из выделенных клеток (наций ' + before.nations + ' → ' + s.nations + ')');
     ok(s.areas.Roma < before.areas.Roma && s.areas.Colonia > 0, 'площади: Roma ' + before.areas.Roma + ' → ' + s.areas.Roma + ', Colonia ' + s.areas.Colonia);
-    ok(await page.eval(`(() => { const w = window.__game.world, ids = Object.values(w.nations).map(n => n.id); const c = Object.values(w.nations).find(n => n.name === 'Colonia'); return c && c.originId === w.nations[${romaId}].originId && w.selectedNationId === c.id; })()`), 'Colonia унаследовала Origin Roma и стала выбранной');
+    ok(await page.eval(`(() => { const w = window.__game.world; const c = Object.values(w.nations).find(n => n.name === 'Colonia'); if (!c || w.selectedNationId !== c.id) return false; const o = w.origins[c.originId]; return !!o && o.kind === 'from' && o.parentNationId === ${romaId} && o.parentName === 'Roma' && c.originId !== w.nations[${romaId}].originId; })()`), 'Colonia получила происхождение «От страны Roma» и стала выбранной');
     ok(s.phase === 'done', 'ход завершён (done)');
     await shot('13_after_split');
     await qa.endTurn();
@@ -759,7 +763,7 @@ try {
     ok(await page.eval("document.getElementById('btn-refresh').classList.contains('hidden')"), '«Другая карта» скрыта после розыгрыша (только до розыгрыша)');
     // Esc отменяет карту
     await qa.play('expand_medium');
-    ok((await page.eval(`!document.querySelector('#hint').classList.contains('hidden') && document.querySelector('#hint').textContent.includes('Ctrl')`)), 'подсказка в фазе рисования упоминает Ctrl');
+    ok((await page.eval(`!document.querySelector('#hint').classList.contains('hidden') && document.querySelector('#hint').textContent.includes('ЛКМ') && !document.querySelector('#hint').textContent.includes('Ctrl')`)), 'подсказка в фазе рисования про ЛКМ, без Ctrl');
     await page.key('Escape');
     await page.sleep(160);
     s = await qa.state();
@@ -837,7 +841,7 @@ try {
     await page.sleep(500);
     let s = await qa.state();
     ok(s && s.turn === savedTurn && s.mapId === 'earth', 'сохранение загружено из меню: ход ' + s.turn + ' (ожидался ' + savedTurn + ')');
-    ok(s.nations === st0.nations && s.groups === st0.groups, 'состояние восстановлено: наций ' + s.nations + ', групп ' + s.groups);
+    ok(s.nations === st0.nations && s.hasGroups === false, 'состояние восстановлено: наций ' + s.nations);
     ok(await page.eval(`document.querySelector('#menu').classList.contains('hidden') && !document.querySelector('.modal-backdrop')`), 'меню скрыто после загрузки');
     // Инспектор/панели работают после загрузки
     ok(await page.eval(`window.__game.renderer && window.__game.renderer.world === window.__game.world`), 'рендерер переключён на загруженный мир');
@@ -852,7 +856,7 @@ try {
     await page.waitFor('window.__game.world && document.querySelector("#menu").classList.contains("hidden")', { label: 'scenario loaded' });
     await page.sleep(500);
     s = await qa.state();
-    ok(s.turn === savedTurn && s.groups === 1, 'сценарий загружен: ход ' + s.turn + ', групп ' + s.groups);
+    ok(s.turn === savedTurn && s.nations === st0.nations && s.hasGroups === false, 'сценарий загружен: ход ' + s.turn + ', наций ' + s.nations);
     ok(await page.eval(`window.__game.world.forts.length >= 1 && window.__game.world.markers.length >= 1`), 'форты и маркеры восстановлены из сценария');
 
     // Удаление из меню: сценарий и сохранение

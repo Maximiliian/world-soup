@@ -475,10 +475,6 @@ export class CanvasRenderer {
         const f = n.faithId ? w.faiths[n.faithId] : null;
         if (f) { rgb = hexToRgb(f.color); a = 228; }
         else { rgb = [126, 134, 152]; a = 172; }
-      } else if (mode === 'groups') {
-        const g = n.groupId ? w.groups[n.groupId] : null;
-        if (g) { rgb = hexToRgb(g.color); a = 228; }
-        else { rgb = [150, 158, 174]; a = 64; }
       } else if (mode === 'fort') {
         rgb = [206, 220, 246]; a = 28;
       }
@@ -630,7 +626,6 @@ export class CanvasRenderer {
       if (mode === 'political') key = oid;
       else if (mode === 'origin') key = nat.originId || 0;
       else if (mode === 'faith') key = nat.faithId || 0;
-      else if (mode === 'groups') key = nat.groupId || 0;
       if (!key) continue;
       val[i] = key;
       any = true;
@@ -638,7 +633,6 @@ export class CanvasRenderer {
         if (mode === 'political') meta.set(key, { name: nat.name, color: nat.color, isTribe: !!nat.isTribe, kind: 'nation' });
         else if (mode === 'origin') { const o = w.origins[key]; meta.set(key, { name: o ? o.name : '—', color: o ? o.color : '#999999', kind: 'origin' }); }
         else if (mode === 'faith') { const f = w.faiths[key]; meta.set(key, { name: f ? f.name : '—', color: f ? f.color : '#999999', kind: 'faith' }); }
-        else { const g = w.groups[key]; meta.set(key, { name: g ? g.name : '—', color: g ? g.color : '#999999', kind: 'group' }); }
       }
     }
     if (!any) { this._labels = []; return; }
@@ -1080,7 +1074,7 @@ export class CanvasRenderer {
     const bordersOn = !!st.mechanics.enableBorders;
     if (bordersOn && this._borderPaths && this._borderPaths.size) {
       if (this.mode !== 'fort') {
-        ctx.strokeStyle = this.mode === 'groups' ? 'rgba(10, 16, 28, 0.55)' : 'rgba(10, 14, 24, 0.62)';
+        ctx.strokeStyle = 'rgba(10, 14, 24, 0.62)';
         ctx.lineWidth = 1.35 / zoom;
       } else {
         ctx.strokeStyle = 'rgba(10, 16, 28, 0.28)';
@@ -1360,7 +1354,7 @@ export class CanvasRenderer {
         const tx = p.x - width / 2 - yurtSize * 0.35;
         drawYurt(ctx, tx, p.y, yurtSize, '#ffffff', '#0b2429');
       }
-      if (lb.kind === 'faith' || lb.kind === 'origin' || lb.kind === 'group') {
+      if (lb.kind === 'faith' || lb.kind === 'origin') {
         // цветная точка под именем не нужна — цвет уже виден на территории
       }
     }
