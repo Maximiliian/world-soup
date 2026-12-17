@@ -66,11 +66,17 @@ export async function setupMenu(game) {
       return;
     }
     for (const m of items) {
+      const thumb = h('span', { class: 'vthumb', 'aria-hidden': 'true' });
+      if (!m.isCustom && m.id) {
+        thumb.appendChild(h('img', {
+          src: `maps/processed/${m.id}.terrain.png`, alt: '', loading: 'lazy', draggable: 'false',
+        }));
+      }
       const item = h('button', { class: 'vitem', title: 'Начать партию на этой карте' },
-        h('span', { class: 'vicon', text: '🗺' }),
+        thumb,
         h('span', { class: 'vgrow' },
           h('div', { class: 'vtitle', text: m.titleRu ? `${m.title} — ${m.titleRu}` : m.title }),
-          h('div', { class: 'vsub', text: `${m.width || 1000}×${Math.round(m.height || 500)} px${m.desc ? ' · ' + m.desc : ''}` })),
+          m.desc ? h('div', { class: 'vsub', text: m.desc }) : null),
       );
       item.addEventListener('click', () => game.startMapFromMenu({ ...m, isCustom: false }));
       mapList.appendChild(item);

@@ -82,7 +82,7 @@ export function randomVividColor(rng, avoidHs = []) {
 export function textColorFor(hex) {
   const [r, g, b] = hexToRgb(hex);
   const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-  return lum > 150 ? '#10131c' : '#ffffff';
+  return lum > 150 ? '#132a30' : '#ffffff';
 }
 
 export function withAlpha(hex, alpha) {

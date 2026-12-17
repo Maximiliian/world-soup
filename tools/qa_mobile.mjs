@@ -408,6 +408,51 @@ await step('Сохранение партии и модалка на телеф�
   errorsClean('модалки');
 });
 
+// ================================================================ 8b. P2: описание карты и размеры касания
+await step('P2: описание карты раскрывается тапом, кнопки ≥ 44 px, текст ≥ 12 px', async () => {
+  await page.eval(`(() => { const g = window.__game; g.world.turn.cardId = 'expand_large'; g.world.turn.phase = 'offer'; g.world.turn.action = null; g.refreshUI(); return true; })()`);
+  await page.sleep(250);
+  const before = await page.eval(`(() => { const tb = document.getElementById('turn-box'); const d = document.getElementById('card-desc'); return { exp: tb.classList.contains('expanded'), disp: getComputedStyle(d).display, clamp: getComputedStyle(d).webkitLineClamp }; })()`);
+  console.log('  ..  card before', JSON.stringify(before));
+  ok(!before.exp && before.disp !== 'block' && before.clamp === '2', 'описание карты по умолчанию свёрнуто в 2 строки');
+  await tapSel('#card-info');
+  await page.sleep(200);
+  const opened = await page.eval(`(() => { const tb = document.getElementById('turn-box'); const d = document.getElementById('card-desc'); return { exp: tb.classList.contains('expanded'), disp: getComputedStyle(d).display, clamp: getComputedStyle(d).webkitLineClamp, h: Math.round(d.getBoundingClientRect().height) }; })()`);
+  console.log('  ..  card opened', JSON.stringify(opened));
+  ok(opened.exp && opened.disp === 'block' && (opened.clamp === 'none' || opened.clamp === 'unset' || opened.clamp === ''), 'тап по карте хода раскрывает описание полностью');
+  await shot('06b-card-expanded');
+  await tapSel('#card-info');
+  await page.sleep(200);
+  ok(await page.eval(`!document.getElementById('turn-box').classList.contains('expanded')`), 'повторный тап сворачивает описание');
+  await tapSel('#card-info');
+  await page.sleep(150);
+  await page.eval(`(() => { const g = window.__game; g.world.turn.cardId = 'union'; g.refreshUI(); return true; })()`);
+  await page.sleep(150);
+  ok(await page.eval(`!document.getElementById('turn-box').classList.contains('expanded')`), 'новая карта снова показывает свёрнутое описание');
+  // размеры касания: видимые кнопки в доке и верхней панели, минимальный шрифт в HUD
+  const sizes = await page.eval(`(() => {
+    const small = [];
+    for (const el of document.querySelectorAll('#mobile-dock button, #topbar button, #inspector button')) {
+      const cs = getComputedStyle(el); if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+      const r = el.getBoundingClientRect(); if (r.width < 1 || r.height < 1) continue;
+      if (r.width < 44 || r.height < 44) small.push({ t: el.textContent.trim().slice(0, 12), w: Math.round(r.width), h: Math.round(r.height) });
+    }
+    let minFont = 999, minText = '';
+    for (const el of document.querySelectorAll('#topbar *, #mobile-dock *, #inspector *, #sheet-body *')) {
+      if (el.children.length) continue;
+      const t = (el.textContent || '').trim(); if (t.length < 2) continue;
+      const cs = getComputedStyle(el); if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+      const r = el.getBoundingClientRect(); if (r.width < 1 || r.height < 1) continue;
+      const fs = parseFloat(cs.fontSize); if (fs < minFont) { minFont = fs; minText = t.slice(0, 20); }
+    }
+    return { small, minFont: Math.round(minFont * 10) / 10, minText };
+  })()`);
+  console.log('  ..  sizes', JSON.stringify(sizes));
+  ok(sizes.small.length === 0, 'видимые кнопки HUD не меньше 44×44 px' + (sizes.small.length ? ': ' + JSON.stringify(sizes.small) : ''));
+  ok(sizes.minFont >= 12, 'минимальный текст HUD не меньше 12 px (' + sizes.minFont + 'px «' + sizes.minText + '»)');
+  errorsClean('P2 телефон');
+});
+
 // ================================================================ 9. PWA (только dist-сборка)
 if (MODE === 'dist') {
   await step('PWA: манифест, service worker, офлайн', async () => {

@@ -37,6 +37,7 @@ export function setupMobile(game) {
     moved: [],
     raf: 0,
     worldRef: null,
+    cardKey: '',
   };
 
   function coarsePointer() {
@@ -203,6 +204,15 @@ export function setupMobile(game) {
     const phase = w.turn.phase;
     const action = w.turn.action;
 
+    // Новая карта — описание снова свёрнуто.
+    const cardNameEl = document.getElementById('card-name');
+    const cardKey = cardNameEl ? cardNameEl.textContent : '';
+    if (cardKey !== state.cardKey) {
+      state.cardKey = cardKey;
+      const tb = document.getElementById('turn-box');
+      if (tb) tb.classList.remove('expanded');
+    }
+
     // 1) Главная кнопка (то же действие, что «Разыграть карту» на десктопе)
     const playShown = !!(e.btnPlayCard && !e.btnPlayCard.classList.contains('hidden'));
     const playEnabled = playShown && !e.btnPlayCard.disabled;
@@ -348,6 +358,13 @@ export function setupMobile(game) {
   backdrop?.addEventListener('click', closeSheet);
   mBrushRange?.addEventListener('input', () => game.setBrushRadius(Number(mBrushRange.value)));
   mBrushDec?.addEventListener('click', () => game.setBrushRadius(game.brushRadius - 1));
+  // Описание карты на телефоне: тап по карте хода раскрывает/сворачивает текст.
+  const cardInfo = $('#card-info');
+  cardInfo?.addEventListener('click', () => {
+    if (!state.active) return;
+    const tb = $('#turn-box');
+    if (tb) tb.classList.toggle('expanded');
+  });
   mBrushInc?.addEventListener('click', () => game.setBrushRadius(game.brushRadius + 1));
   mInside?.addEventListener('click', () => {
     game._touchInside = !game._touchInside;

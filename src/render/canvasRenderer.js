@@ -85,7 +85,7 @@ function polylabelCells(cells, gw, minX, maxX, minY, maxY) {
 }
 
 // ---------------------------------------------------------------- иконки (векторные, в screen-координатах)
-export function drawYurt(ctx, cx, cy, r, fill = '#ffffff', stroke = '#0e1322') {
+export function drawYurt(ctx, cx, cy, r, fill = '#ffffff', stroke = '#0b2429') {
   ctx.save();
   ctx.translate(cx, cy);
   ctx.lineWidth = Math.max(1, r * 0.24);
@@ -113,7 +113,7 @@ export function drawYurt(ctx, cx, cy, r, fill = '#ffffff', stroke = '#0e1322') {
   ctx.restore();
 }
 
-export function drawFortIcon(ctx, cx, cy, r, fill = '#f0b24a', stroke = '#121726') {
+export function drawFortIcon(ctx, cx, cy, r, fill = '#f0b24a', stroke = '#0b2429') {
   ctx.save();
   ctx.translate(cx, cy);
   ctx.lineWidth = Math.max(1, r * 0.22);
@@ -159,12 +159,12 @@ export function drawFortIcon(ctx, cx, cy, r, fill = '#f0b24a', stroke = '#121726
   ctx.restore();
 }
 
-export function drawMarkerIcon(ctx, cx, cy, r, glyph = '★', color = '#f3c969', stroke = '#0e1322') {
+export function drawMarkerIcon(ctx, cx, cy, r, glyph = '★', color = '#f3c969', stroke = '#0b2429') {
   ctx.save();
   ctx.translate(cx, cy);
   ctx.lineWidth = Math.max(1, r * 0.22);
   ctx.strokeStyle = stroke;
-  ctx.fillStyle = '#182138';
+  ctx.fillStyle = '#0b2429';
   ctx.beginPath();
   ctx.arc(0, 0, r, 0, Math.PI * 2);
   ctx.fill();
@@ -399,9 +399,9 @@ export class CanvasRenderer {
     b.fillStyle = this._oceanCss;
     b.fillRect(0, 0, w.width, w.height);
     const seaGrad = b.createLinearGradient(0, 0, 0, w.height);
-    seaGrad.addColorStop(0, 'rgba(6, 20, 44, 0.34)');
-    seaGrad.addColorStop(0.5, 'rgba(40, 110, 170, 0.10)');
-    seaGrad.addColorStop(1, 'rgba(6, 20, 44, 0.34)');
+    seaGrad.addColorStop(0, 'rgba(8, 38, 46, 0.26)');
+    seaGrad.addColorStop(0.5, 'rgba(120, 200, 210, 0.10)');
+    seaGrad.addColorStop(1, 'rgba(8, 38, 46, 0.26)');
     b.fillStyle = seaGrad;
     b.fillRect(0, 0, w.width, w.height);
     // суша: базовая заливка по векторным кольцам, затем биомы только внутри контура
@@ -412,13 +412,20 @@ export class CanvasRenderer {
     b.imageSmoothingEnabled = true;
     b.imageSmoothingQuality = 'high';
     const ter = this._terrainImg;
-    if (ter && ter.naturalWidth > 0) b.drawImage(ter, 0, 0, w.width, w.height);
-    else b.drawImage(this._biomeCanvas, 0, 0, w.width, w.height);
+    if (ter && ter.naturalWidth > 0) {
+      // лёгкое размытие подложки (в координатах мира): сглаживает квадратные пятна льда и снега
+      const canFilter = 'filter' in b;
+      if (canFilter) b.filter = 'blur(0.9px)';
+      b.drawImage(ter, 0, 0, w.width, w.height);
+      if (canFilter) b.filter = 'none';
+    } else {
+      b.drawImage(this._biomeCanvas, 0, 0, w.width, w.height);
+    }
     // озёра — внутри клипа суши (даже если контур озера выходит за берег)
     if (this._lakePath) {
       b.fillStyle = LAKE_CSS;
       b.fill(this._lakePath, 'evenodd');
-      b.strokeStyle = 'rgba(18, 48, 84, 0.45)';
+      b.strokeStyle = 'rgba(10, 52, 62, 0.42)';
       b.lineWidth = 0.7 / zRef;
       b.lineJoin = 'round';
       b.stroke(this._lakePath);
@@ -437,7 +444,7 @@ export class CanvasRenderer {
     // контур берегов (тёмная линия + светлый блик); ширина подобрана под масштаб просмотра
     b.lineJoin = 'round';
     b.lineCap = 'round';
-    b.strokeStyle = 'rgba(10, 22, 40, 0.42)';
+    b.strokeStyle = 'rgba(8, 40, 48, 0.42)';
     b.lineWidth = 1.25 / zRef;
     b.stroke(this._coastPath);
     b.strokeStyle = 'rgba(236, 246, 255, 0.18)';
@@ -975,8 +982,8 @@ export class CanvasRenderer {
 
     // Фон за картой
     const grad = ctx.createLinearGradient(0, 0, 0, vh);
-    grad.addColorStop(0, '#0a1120');
-    grad.addColorStop(1, '#0e1a30');
+    grad.addColorStop(0, '#0b2a32');
+    grad.addColorStop(1, '#0f343d');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, vw, vh);
 
@@ -996,7 +1003,7 @@ export class CanvasRenderer {
     ctx.shadowColor = 'rgba(0,0,0,0.55)';
     ctx.shadowBlur = 26 / zoom;
     ctx.shadowOffsetY = 6 / zoom;
-    ctx.fillStyle = '#1e3e68';
+    ctx.fillStyle = '#2a7482';
     ctx.fillRect(0, 0, w.width, w.height);
     ctx.restore();
 
@@ -1013,9 +1020,9 @@ export class CanvasRenderer {
       ctx.fillRect(0, 0, w.width, w.height);
       // лёгкая глубина океана: светлее у экватора, темнее к полюсам
       const seaGrad = ctx.createLinearGradient(0, 0, 0, w.height);
-      seaGrad.addColorStop(0, 'rgba(6, 20, 44, 0.34)');
-      seaGrad.addColorStop(0.5, 'rgba(40, 110, 170, 0.10)');
-      seaGrad.addColorStop(1, 'rgba(6, 20, 44, 0.34)');
+      seaGrad.addColorStop(0, 'rgba(8, 38, 46, 0.26)');
+      seaGrad.addColorStop(0.5, 'rgba(120, 200, 210, 0.10)');
+      seaGrad.addColorStop(1, 'rgba(8, 38, 46, 0.26)');
       ctx.fillStyle = seaGrad;
       ctx.fillRect(0, 0, w.width, w.height);
       // суша: базовая заливка по векторным кольцам, затем биомы только внутри контура
@@ -1351,7 +1358,7 @@ export class CanvasRenderer {
       ctx.fillText(lb.name, textX, p.y);
       if (lb.isTribe) {
         const tx = p.x - width / 2 - yurtSize * 0.35;
-        drawYurt(ctx, tx, p.y, yurtSize, '#ffffff', '#0e1322');
+        drawYurt(ctx, tx, p.y, yurtSize, '#ffffff', '#0b2429');
       }
       if (lb.kind === 'faith' || lb.kind === 'origin' || lb.kind === 'group') {
         // цветная точка под именем не нужна — цвет уже виден на территории

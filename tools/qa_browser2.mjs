@@ -329,12 +329,21 @@ try {
     const counts = await page.eval(`(() => { const r = document.querySelector('${LAST} .modal-body'); return { ranges: r.querySelectorAll('input[type=range]').length, checks: r.querySelectorAll('input[type=checkbox]').length, selects: r.querySelectorAll('select').length }; })()`);
     info('элементов настроек: ' + JSON.stringify(counts));
     ok(counts.ranges === 40 && counts.checks === 8 && counts.selects === 1, 'в настройках 40 слайдеров (вкл. Fort Radius), 8 чекбоксов, 1 селект (FPS)');
+    // вкладки настроек: Колода / Черты / Механика / Интерфейс
+    const setTabs = await page.eval(`(() => { const ts = [...document.querySelectorAll('${LAST} .settings-tabs .tab')]; return ts.map(t => t.textContent.trim()); })()`);
+    ok(JSON.stringify(setTabs) === JSON.stringify(['Колода', 'Черты', 'Механика', 'Интерфейс']), 'в настройках 4 вкладки: ' + JSON.stringify(setTabs));
+    ok(await page.eval(`!document.querySelector('${LAST} .settings-pane[data-pane="deck"]').classList.contains('hidden') && document.querySelector('${LAST} .settings-pane[data-pane="mech"]').classList.contains('hidden')`), 'по умолчанию открыта вкладка «Колода»');
+    ok(await page.eval(`!!document.querySelector('${LAST} .settings-foot .btn') && document.querySelector('${LAST} .settings-foot .btn').textContent.trim() === 'Сбросить по умолчанию'`), 'есть кнопка «Сбросить по умолчанию»');
     // слайдер карты Small Expand → 0
     const cardOrig = await page.eval(`window.__game.settings.cards.expand_small`);
     await page.eval(`(() => { const rows = [...document.querySelectorAll('${LAST} .slider-row')]; const row = rows.find(r => r.querySelector('label')?.textContent.includes('Small Expand')); const inp = row.querySelector('input[type=range]'); inp.value = '0'; inp.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await page.sleep(80);
     ok(await page.eval(`window.__game.settings.cards.expand_small === 0`), 'слайдер вероятности карты меняет settings.cards.expand_small (было ' + cardOrig + ' → 0)');
     await page.eval(`(() => { const rows = [...document.querySelectorAll('${LAST} .slider-row')]; const row = rows.find(r => r.querySelector('label')?.textContent.includes('Small Expand')); const inp = row.querySelector('input[type=range]'); inp.value = '${cardOrig}'; inp.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    // вкладка «Механика»
+    await page.eval(`(() => { const b = [...document.querySelectorAll('${LAST} .settings-tabs .tab')].find(x => x.textContent.trim() === 'Механика'); b.click(); return true; })()`);
+    await page.sleep(60);
+    ok(await page.eval(`!document.querySelector('${LAST} .settings-pane[data-pane="mech"]').classList.contains('hidden') && document.querySelector('${LAST} .settings-pane[data-pane="deck"]').classList.contains('hidden')`), 'вкладка «Механика» открывает свой раздел');
     // слайдер Mechanics → Migration Chance
     await page.eval(`(() => { const rows = [...document.querySelectorAll('${LAST} .slider-row')]; const row = rows.find(r => r.querySelector('label')?.textContent.includes('Шанс переселения')); const inp = row.querySelector('input[type=range]'); inp.value = '0.75'; inp.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     ok(Math.abs(await page.eval(`window.__game.settings.mechanics.migrationChance`) - 0.75) < 1e-6, 'слайдер Migration Chance меняет settings.mechanics.migrationChance');
@@ -344,6 +353,10 @@ try {
     await page.sleep(80);
     ok(await page.eval(`window.__game.settings.mechanics.showMarkerLabels === false`), 'чекбокс Show Marker Labels выключается');
     await page.eval(`(() => { const rows = [...document.querySelectorAll('${LAST} .slider-row')]; const row = rows.find(r => r.querySelector('label')?.textContent.includes('Подписи маркеров')); const c = row.querySelector('input[type=checkbox]'); c.click(); })()`);
+    // вкладка «Интерфейс»
+    await page.eval(`(() => { const b = [...document.querySelectorAll('${LAST} .settings-tabs .tab')].find(x => x.textContent.trim() === 'Интерфейс'); b.click(); return true; })()`);
+    await page.sleep(60);
+    ok(await page.eval(`!document.querySelector('${LAST} .settings-pane[data-pane="ui"]').classList.contains('hidden')`), 'вкладка «Интерфейс» открывает звук и изображение');
     // UI Scale
     await page.eval(`(() => { const rows = [...document.querySelectorAll('${LAST} .slider-row')]; const row = rows.find(r => r.querySelector('label')?.textContent.includes('Масштаб интерфейса')); const inp = row.querySelector('input[type=range]'); inp.value = '1.25'; inp.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await page.sleep(80);
@@ -356,6 +369,13 @@ try {
     await page.sleep(350);
     const persisted = await page.eval(`(async () => { const m = await import('./src/core/save.js'); const st = await m.loadStoredSettings(); return { fps: st.video.fpsLimit, ui: st.video.uiScale, mig: st.mechanics.migrationChance, f: st.cards.expand_small, s: st.mechanics.showMarkerLabels }; })()`);
     ok(persisted.fps === 60 && persisted.ui === 1 && Math.abs(persisted.mig - 0.6) < 1e-6 && persisted.f === cardOrig && persisted.s !== false, 'настройки сохранены в localStorage (persistSettings): ' + JSON.stringify(persisted));
+    // сброс по умолчанию: меняем значение и жмём кнопку
+    await page.eval(`window.__game.settings.cards.expand_small = 3`);
+    await page.eval(`(() => { const b = document.querySelector('${LAST} .settings-foot .btn'); b.click(); return true; })()`);
+    await page.sleep(120);
+    const afterReset = await page.eval(`(async () => { const m = await import('./src/config/balance.js'); const d = m.DEFAULT_SETTINGS(); const s = window.__game.settings; return { ok: s.cards.expand_small === d.cards.expand_small && Math.abs(s.mechanics.migrationChance - d.mechanics.migrationChance) < 1e-9 && s.video.fpsLimit === d.video.fpsLimit && s.video.uiScale === d.video.uiScale, f: s.cards.expand_small, d: d.cards.expand_small, fps: s.video.fpsLimit }; })()`);
+    ok(afterReset.ok, '«Сбросить по умолчанию» возвращает значения по умолчанию: ' + JSON.stringify(afterReset));
+    ok(await page.eval(`!!document.querySelector('${LAST} .settings-pane[data-pane="deck"]') && document.querySelectorAll('${LAST} .settings-tabs .tab').length === 4`), 'после сброса окно настроек перестроено и вкладки на месте');
     await qa.closeAllModals();
     const saved = await page.eval(`(async () => { const m = await import('./src/core/save.js'); const st = await m.loadStoredSettings(); return st.cards.expand_small; })()`);
     info('persisted expand_small=' + saved);

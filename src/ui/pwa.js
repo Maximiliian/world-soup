@@ -69,14 +69,14 @@ export function setupPwa() {
   }
 
   function ensureInstallBtn() {
-    const tabs = $('.menu-tabs');
-    if (!tabs || document.getElementById('btn-install-app')) return;
+    const slot = $('#menu-install-slot') || $('.menu-head');
+    if (!slot || document.getElementById('btn-install-app')) return;
     const btn = h('button', {
       id: 'btn-install-app', class: 'btn btn-sm', type: 'button', text: 'Установить приложение',
       title: 'Установить игру как приложение — запускается с домашнего экрана и работает офлайн',
     });
     btn.addEventListener('click', onInstallClick);
-    tabs.appendChild(btn);
+    slot.appendChild(btn);
     updateInstallBtn();
   }
   ensureInstallBtn();

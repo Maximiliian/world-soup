@@ -83,10 +83,16 @@ export function openMapMaker(game, existing = null, onSaved = null) {
   const body = h('div', { class: 'maker-wrap' });
   const toolbar = h('div', { class: 'maker-toolbar' });
   body.appendChild(toolbar);
+  const group = (label) => {
+    const g = h('div', { class: 'maker-group' }, h('span', { class: 'maker-group-label', text: label }));
+    toolbar.appendChild(g);
+    return g;
+  };
 
-  // ---- Имя
+  // ---- Группа «Карта»: имя и размер
+  const mapGroup = group('Карта');
   const nameInp = h('input', { class: 'input', type: 'text', value: state.name, maxlength: 48, placeholder: 'Название карты', style: { width: '12em' } });
-  toolbar.appendChild(nameInp);
+  mapGroup.appendChild(nameInp);
 
   // ---- Размеры (только для новой карты)
   const sizeWrap = h('span', { class: 'row gap' });
@@ -95,11 +101,11 @@ export function openMapMaker(game, existing = null, onSaved = null) {
   const applySize = h('button', { class: 'btn btn-sm', text: 'Применить размер', type: 'button' });
   if (isEdit) { wInp.disabled = true; hInp.disabled = true; applySize.disabled = true; applySize.title = 'Размер существующей карты изменить нельзя'; }
   sizeWrap.append(h('span', { class: 'small muted', text: 'Размер:' }), wInp, h('span', { class: 'small muted', text: '×' }), hInp, applySize);
-  toolbar.appendChild(sizeWrap);
+  mapGroup.appendChild(sizeWrap);
 
-  // ---- Кисти
+  // ---- Группа «Кисти»
   const brushWrap = h('div', { class: 'row gap wrap' });
-  toolbar.appendChild(brushWrap);
+  group('Кисти').appendChild(brushWrap);
   const toolBtns = [];
   const addToolBtn = (val, text, color) => {
     const b = h('button', { class: `btn btn-sm biome-btn${state.tool === val ? ' active' : ''}`, type: 'button', text, title: val === 'bucket' ? 'Заливка (Bucket)' : (val === 0 ? 'Ластик воды' : BIOME_NAMES[val]) });
@@ -117,17 +123,19 @@ export function openMapMaker(game, existing = null, onSaved = null) {
   for (const b of BIOME_LIST) addToolBtn(b, BIOME_NAMES[b].split('/')[0], rgbCss(b));
   addToolBtn('bucket', 'Заливка (Bucket)', '#9aa7c2');
 
-  // ---- Размер кисти
+  // ---- Группа «Размер кисти»
+  const brushSizeGroup = group('Размер кисти');
   const sizeSlider = h('input', { type: 'range', min: 1, max: 40, step: 1, value: state.brush, style: { width: '8em' }, title: 'Размер кисти в px карты' });
   const sizeOut = h('span', { class: 'small', text: String(state.brush), style: { minWidth: '2em', display: 'inline-block' } });
   sizeSlider.addEventListener('input', () => { state.brush = Number(sizeSlider.value); sizeOut.textContent = String(state.brush); updateCursorHint(); });
-  toolbar.append(h('span', { class: 'small muted', text: 'Кисть:' }), sizeSlider, sizeOut);
+  brushSizeGroup.append(sizeSlider, sizeOut);
 
-  // ---- Undo / Redo / Очистить
+  // ---- Группа «Действия»: Undo / Redo / Очистить
+  const actsGroup = group('Действия');
   const undoBtn = h('button', { class: 'btn btn-sm', type: 'button', text: '↩ Отменить', title: 'Отменить (Ctrl+Z)' });
   const redoBtn = h('button', { class: 'btn btn-sm', type: 'button', text: '↪ Повторить', title: 'Повторить (Ctrl+Y)' });
   const clearBtn = h('button', { class: 'btn btn-sm', type: 'button', text: 'Очистить в воду' });
-  toolbar.append(undoBtn, redoBtn, clearBtn);
+  actsGroup.append(undoBtn, redoBtn, clearBtn);
 
   // ---- Канвас
   const box = h('div', { class: 'maker-canvas-box' });
@@ -411,7 +419,7 @@ export function openMapMaker(game, existing = null, onSaved = null) {
   // ---- Сохранение
   const modal = openModal({
     title: isEdit ? `Редактор карт — редактирование «${existing.name}»` : 'Редактор карт — новая карта',
-    body, wide: true, dismissible: false, className: 'maker-modal',
+    body, wide: true, dismissible: false, className: 'maker-modal', backdropClass: 'maker-backdrop',
     buttons: [
       { label: 'Отмена', onClick: () => { modal.close(null); } },
       {

@@ -748,6 +748,12 @@ export function openLeaderboardModal(game) {
 
 // ================================================================ Settings
 export function openSettingsModal(game) {
-  const body = renderSettings(game, () => game.applySettings());
-  return openModal({ title: T.settings, body, wide: true });
+  const body = h('div', {});
+  const modal = openModal({ title: T.settings, body, wide: true });
+  const rebuild = () => {
+    body.innerHTML = '';
+    body.appendChild(renderSettings(game, () => game.applySettings(), { onReset: rebuild }));
+  };
+  rebuild();
+  return modal;
 }

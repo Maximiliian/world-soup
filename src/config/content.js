@@ -74,7 +74,7 @@ export const MAP_MODES = [
 ];
 
 export const BIOME_COLORS = {
-  0: [30, 62, 104],   // water
+  0: [42, 116, 130],  // water (#2a7482)
   1: [156, 191, 106], // plains
   2: [79, 138, 75],   // forest
   3: [217, 194, 122], // desert

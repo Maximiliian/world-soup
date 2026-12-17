@@ -100,10 +100,10 @@ export function hasOpenModal() { return modalStack.length > 0; }
 
 export function openModal({
   title = '', body = null, buttons = [], wide = false, narrow = false,
-  dismissible = true, onClose = null, className = '',
+  dismissible = true, onClose = null, className = '', backdropClass = '',
 } = {}) {
   const root = document.getElementById('modal-root');
-  const backdrop = h('div', { class: 'modal-backdrop' });
+  const backdrop = h('div', { class: `modal-backdrop${backdropClass ? ' ' + backdropClass : ''}` });
   const modal = h('div', { class: `modal${wide ? ' wide' : ''}${narrow ? ' narrow' : ''}${className ? ' ' + className : ''}`, role: 'dialog', 'aria-modal': 'true' });
   const head = h('div', { class: 'modal-head' }, h('h2', { text: title }));
   const closeBtn = h('button', { class: 'btn btn-ghost btn-sm', style: { marginLeft: 'auto' }, title: 'Закрыть', text: '✕' });
