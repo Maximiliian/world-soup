@@ -296,7 +296,7 @@ export function recordNotice(world, notice) {
     const summary = buildEpochSummary(world, ch, { ...entry, key, name: name || epochLabel(key) });
     ch.epochs.push({ ...summary });
     ch.currentEpoch = null;
-    ch.lastEpochSummary = summary;
+    ch.lastEpochSummary = ch.epochs[ch.epochs.length - 1];
     const ev = pushEvent(world, ch, {
       turn, epochKey: key, type: 'epoch', icon: '⏳', kind: 'info', text, refs: [], primary: null,
       data: { summaryKey: ch.epochs.length - 1, summary },
