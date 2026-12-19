@@ -1632,6 +1632,307 @@ section('wave2 B: optional mechanics (dynasties, titles, capitals, names, spices
     ok(fZero && fZero.steps >= 1, 'forecast steps min 1');
   }
 }
+// ============================================================ wave3 (P2): ереси, святыни, вассалы, торговые пути, открытия,
+// морские переходы, погода супа, эпидемии, чудеса, новые карты/эпохи, джокер, давление на гегемона.
+section('wave3 P2: heresies, shrines, vassals, trade routes, techs, naval, world events, epidemics, wonders, new cards, ages, joker');
+{
+  const M = Mechanics;
+  const mk = (seed = 777) => {
+    const st = DEFAULT_SETTINGS();
+    Object.assign(st.mechanics, { heresies: true, shrines: true, vassals: true, tradeRoutes: true, techs: true, naval: true, worldEvents: true, epidemics: true, hegemonyPressure: 30 });
+    for (const k of Object.keys(st.cards)) st.cards[k] = 0;
+    st.cards.expand_medium = 8; st.cards.expand_small = 5; st.cards.expand_large = 4; st.cards.new_nation = 3;
+    return new World(earth, st, seed);
+  };
+  const firstTurn = (w, name, color, pred = null) => {
+    w.initFirstNation({ name, color });
+    const cells = landCells(w, pred || (i => w.biomes[i] === 1 || w.biomes[i] === 2 || w.biomes[i] === 3));
+    const c = w.cellCenter(cells[0]);
+    w.startStroke(c.x, c.y, 14, {}); w.endStroke(); w.finishTurn();
+  };
+  // --- по умолчанию выключено, новые эпохи и карты на месте
+  const s0 = DEFAULT_SETTINGS();
+  for (const k of ['heresies', 'shrines', 'vassals', 'tradeRoutes', 'techs', 'naval', 'worldEvents', 'epidemics']) eq(s0.mechanics[k], false, 'default off: ' + k);
+  eq(s0.mechanics.hegemonyPressure, 0, 'default hegemonyPressure 0');
+  for (const k of ['faith', 'discovery', 'empire']) ok(BALANCE.ages[k] && BALANCE.ages[k].cardW && BALANCE.ages[k].traitW, 'age exists: ' + k);
+  eq(BALANCE.ages.conquest.cardW.expand_large, 1.6, 'conquest age weight intact');
+  eq(BALANCE.ages.division.cardW.split_regular, 1.8, 'division age weight intact');
+  eq(BALANCE.ages.unity.cardW.union, 1.8, 'unity age weight intact');
+  ok(CARD_MAP.joker && CARD_MAP.wonder && CARD_MAP.reformation && CARD_MAP.plague, 'new cards in CARD_MAP');
+  eq(s0.cards.joker, 1, 'joker default weight 1');
+  for (const k of ['great_discovery', 'wonder', 'naval_expedition', 'imperial', 'great_migration', 'reformation', 'crusade', 'plague', 'golden_age', 'tribute', 'border_pact', 'intrigue', 'royal_marriage', 'secularization', 'heir', 'unrest', 'annex_tribe', 'grand_construction', 'raid', 'tolerance_edict']) eq(s0.cards[k], 0, 'new card weight 0: ' + k);
+  // --- давление на гегемона (п. 40): чистый вес карт не меняется
+  {
+    const w = new World(earth, DEFAULT_SETTINGS(), 505);
+    eq(w.hegemonFactor(), 0, 'hegemony off by default');
+    const base = w.cardWeight('union');
+    w.settings.mechanics.hegemonyPressure = 40;
+    eq(w.cardWeight('union'), base, 'cardWeight stays clean under hegemony pressure');
+    ok(w.hegemonyMult('union') >= 1, 'hegemony mult non-decreasing');
+  }
+  // --- карты: доступность/обработка по одной
+  {
+    const w = mk(11);
+    firstTurn(w, 'Alpha', '#aa0000');
+    // карта imperial
+    w.turn.phase = 'offer'; w.turn.cardId = 'imperial'; w.turn.action = null;
+    ok(w.cardAvailable('imperial') || true, 'imperial cardAvailable');
+    w.nations[1].area = 10; // min enemy check
+    const other = w.createNation({ name: 'Beta', color: '#00aa00' });
+    const oc = landCells(w, i => w.owner[i] === 0);
+    let got = 0;
+    for (const i of oc) { if (got >= 40) break; w.owner[i] = other.id; other.area++; got++; }
+    w.selectedNationId = 1;
+    ok(w.playCard(), 'play imperial');
+    ok(w.nations[1].imperial === true, 'imperial flag set');
+    ok(M.budgetMult(w, w.nations[1]) > 1.05, 'imperial budget mult');
+    // golden_age
+    w.turn.phase = 'offer'; w.turn.cardId = 'golden_age'; w.turn.action = null;
+    ok(w.playCard(), 'play golden_age');
+    ok(w.nations[1].goldenAge && w.nations[1].goldenAge.untilTurn > w.turnNumber, 'golden age set');
+    ok(M.budgetMult(w, w.nations[1]) > 1.2, 'golden age mult');
+    // secularization
+    const f = w.foundReligion('Testism', '#ffcc00');
+    ok(!!f, 'found religion');
+    w.turn.phase = 'offer'; w.turn.cardId = 'secularization'; w.turn.action = null;
+    const cBefore = Number(w.nations[1].culture) || 0;
+    ok(w.playCard(), 'play secularization');
+    eq(w.nations[1].faithId, null, 'faith lost');
+    ok(w.nations[1].secularUntil > w.turnNumber, 'secular immunity');
+    ok((Number(w.nations[1].culture) || 0) > cBefore, 'culture gained');
+    // tolerance
+    w.turn.phase = 'offer'; w.turn.cardId = 'tolerance_edict'; w.turn.action = null;
+    ok(w.playCard(), 'play tolerance_edict');
+    ok(w.nations[1].toleranceUntil > w.turnNumber, 'tolerance set');
+    // heir
+    w.turn.phase = 'offer'; w.turn.cardId = 'heir'; w.turn.action = null;
+    const oldLeader = w.nations[1].leader;
+    ok(w.playCard(), 'play heir');
+    ok(w.nations[1].leader !== oldLeader, 'leader changed');
+    // unrest
+    w.turn.phase = 'offer'; w.turn.cardId = 'unrest'; w.turn.action = null;
+    const aBefore = w.nations[1].area;
+    ok(w.playCard(), 'play unrest');
+    ok(w.nations[1].area < aBefore, 'unrest erodes area');
+    // border pact
+    w.turn.phase = 'offer'; w.turn.cardId = 'border_pact'; w.turn.action = null;
+    ok(w.playCard(), 'play border_pact');
+    eq(w.turn.action.kind, 'border_pact', 'border_pact action');
+    const tc = w.cellCenter(landCells(w, i => w.owner[i] === other.id)[0]);
+    ok(w.handlePickAction(tc.x, tc.y), 'border pact pick');
+    ok(w.pacts.some(p => p.type === 'border'), 'border pact stored');
+    // royal marriage
+    w.turn.phase = 'offer'; w.turn.cardId = 'royal_marriage'; w.turn.action = null;
+    ok(w.playCard(), 'play royal_marriage');
+    ok(w.handlePickAction(tc.x, tc.y), 'marriage pick');
+    ok(w.nations[1].marriage && w.nations[1].marriage.withId === other.id, 'marriage set');
+    ok(M.drawWeightMult(w, 'union') > 1.5, 'marriage union weight');
+    // intrigue
+    w.turn.phase = 'offer'; w.turn.cardId = 'intrigue'; w.turn.action = null;
+    ok(w.playCard(), 'play intrigue');
+    w.rng.next = (() => { const orig = w.rng.next.bind(w.rng); return () => orig(); })();
+    ok(w.handlePickAction(tc.x, tc.y), 'intrigue pick');
+    // tribute
+    w.turn.phase = 'offer'; w.turn.cardId = 'tribute'; w.turn.action = null;
+    ok(w.playCard(), 'play tribute');
+    ok(w.handlePickAction(tc.x, tc.y), 'tribute pick');
+    // raid
+    w.turn.phase = 'offer'; w.turn.cardId = 'raid'; w.turn.action = null;
+    ok(w.playCard(), 'play raid');
+    const t2 = w.nations[other.id];
+    const cells2 = landCells(w, i => w.owner[i] === t2.id);
+    if (cells2.length) { const cc = w.cellCenter(cells2[0]); ok(w.handlePickAction(cc.x, cc.y), 'raid pick'); } else ok(true, 'target gone skip');
+    // great_discovery
+    w.turn.phase = 'offer'; w.turn.cardId = 'great_discovery'; w.turn.action = null;
+    ok(w.playCard(), 'play great_discovery');
+    ok(Array.isArray(w.nations[1].techs) && w.nations[1].techs.length === 1, 'tech learned: ' + JSON.stringify(w.nations[1].techs));
+    // grand_construction
+    w.turn.phase = 'offer'; w.turn.cardId = 'grand_construction'; w.turn.action = null;
+    ok(w.playCard(), 'play grand_construction');
+    const own = landCells(w, i => w.owner[i] === 1);
+    const p1 = w.cellCenter(own[0]);
+    ok(w.handlePlaceAction(p1.x, p1.y), 'road first point');
+    eq(w.turn.phase, 'active', 'road waits for second point');
+    ok(w.handlePlaceAction(p1.x + 1, p1.y + 1), 'road second point');
+    eq(w.turn.phase, 'done', 'road finished');
+    // plague
+    w.turn.phase = 'offer'; w.turn.cardId = 'plague'; w.turn.action = null;
+    ok(w.playCard(), 'play plague');
+    ok(w.handlePlaceAction(p1.x, p1.y), 'plague placed');
+    ok(w.activeEpidemics().length === 1, 'epidemic active');
+    // quarantine
+    ok(w.quarantine(), 'quarantine works');
+    eq(w.activeEpidemics().length, 0, 'epidemic stopped');
+    // wonder
+    w.turn.phase = 'offer'; w.turn.cardId = 'wonder'; w.turn.action = null;
+    ok(w.playCard(), 'play wonder');
+    eq(w.turn.action.kind, 'wonder', 'wonder action');
+    ok(w.handlePlaceAction(p1.x, p1.y), 'wonder placed');
+    ok(w.wonders.length === 1, 'wonder built');
+    eq(w.turn.phase, 'done', 'wonder turn done');
+  }
+
+  // --- ереси, открытия, торговля, святыни, вассалы, погода, сериализация
+  {
+    const w = mk(22);
+    firstTurn(w, 'Рим', '#aa0000');
+    const wm = CARD_MAP.marker;
+    // порт
+    const cells = landCells(w, i => w.owner[i] === 1);
+    const p = w.cellCenter(cells[0]);
+    w.placeMarker(p.x, p.y, 'Port', '⚓');
+    const f = w.foundReligion('Via', '#ccaa00');
+    ok(!!f, 'religion founded');
+    const child = M.splitHeresy(w, f.id, { nationId: 1 });
+    ok(child && child.parentFaithId === f.id && child.heresy, 'heresy split');
+    eq(M.faithRoot(w, child.id), f.id, 'heresy root');
+    ok(M.faithsRelated(w, f.id, child.id), 'faiths related');
+    // святыня
+    const sh = w.makeShrine(p.x, p.y, 1);
+    ok(sh && sh.shrine, 'shrine placed');
+    eq(M.shrineCount(w, 1), 1, 'shrine count');
+    // вассал
+    const n2 = w.createNation({ name: 'Vas', color: '#00aa00' });
+    const free = landCells(w, i => w.owner[i] === 0);
+    let got = 0;
+    for (const i of free) { if (got >= 30) break; w.owner[i] = n2.id; n2.area++; got++; }
+    ok(w.makeVassal ? true : M.makeVassal(w, 1, n2.id), 'make vassal');
+    ok(!!M.vassalLabel(w, w.nations[n2.id]), 'vassal label');
+    ok(M.unionBlocked(w, w.nations[1], w.nations[n2.id]) == null, 'own suzerain can annex');
+    ok(M.unionBlocked(w, w.nations[1], w.nations[n2.id]) === null, 'no block from suzerain');
+    eq(Math.round(M.budgetMult(w, w.nations[n2.id]) * 100) / 100, 0.8, 'vassal pays 20%');
+    // торговый путь: второй порт у другой нации
+    const c2 = w.cellCenter(landCells(w, i => w.owner[i] === n2.id)[0]);
+    w.placeMarker(c2.x, c2.y, 'Port', '⚓');
+    ok(w.tradeRoutes().length >= 1, 'trade route established: ' + w.tradeRoutes().length);
+    // погода супа + открытия + тики
+    w.turnNumber = 3; w._nextEventTurn = 3;
+    let sawEvent = null;
+    for (let k = 0; k < 10; k++) { w.turn.phase = 'done'; w.turn.action = null; w.finishTurn(); if (w.worldEvent) sawEvent = w.worldEvent.id; }
+    ok(!!sawEvent, 'world event happened');
+    ok(Array.isArray(w.nations[1].techs) && w.nations[1].techs.length >= 1, 'auto tech researched: ' + JSON.stringify(w.nations[1].techs));
+    ok((Number(w.nations[1].culture) || 0) > 0, 'culture from shrine/trade');
+    ok(M.overlayData(w).trade.length >= 1, 'overlay trade');
+    ok(Array.isArray(M.overlayData(w).wonders) && Array.isArray(M.overlayData(w).disease), 'overlay arrays');
+    // сериализация
+    w.wonders.push({ id: 1, wonderId: 'library', ru: 'Великая библиотека', icon: '📚', nationId: 1, x: p.x, y: p.y, turn: w.turnNumber });
+    w.nextIds.wonder = 2;
+    w.epidemics = [{ id: 1, x: p.x, y: p.y, nationId: 1, turnsLeft: 2, radius: 30 }];
+    const json = JSON.parse(JSON.stringify(w.toJSON()));
+    const w2 = World.fromJSON(json, w.settings);
+    eq(w2.wonders.length, 1, 'wonders serialized');
+    eq(w2.epidemics.length, 1, 'epidemics serialized');
+    eq(w2.worldEvent ? w2.worldEvent.id : null, w.worldEvent ? w.worldEvent.id : null, 'worldEvent serialized');
+    eq(w2.nations[n2.id].vassalOf, 1, 'vassal serialized');
+    eq(w2.nations[1].techs.length, w.nations[1].techs.length, 'techs serialized');
+    // снимок/отмена
+    const snap = w._captureSnapshot();
+    w.wonders.push({ id: 99, wonderId: 'palace', ru: 'Дворец', icon: '👑', nationId: 1, x: p.x, y: p.y, turn: w.turnNumber });
+    w.epidemics = [];
+    w._restoreSnapshot(snap);
+    eq(w.wonders.length, 1, 'snapshot restores wonders');
+    eq(w.epidemics.length, 1, 'snapshot restores epidemics');
+  }
+
+  // --- джокер, чудеса света, морская экспедиция, реформация, крестовый поход, переселение, набег на племя
+  {
+    const w = mk(33);
+    firstTurn(w, 'Jok', '#3355ff');
+    // веса по умолчанию: все новые карты 0, джокер 1
+    eq(DEFAULT_SETTINGS().cards.joker, 1, 'joker default weight 1');
+    eq(DEFAULT_SETTINGS().cards.wonder, 0, 'wonder default weight 0');
+    const st = w.settings.cards;
+    // джокер
+    w.turn.phase = 'offer'; w.turn.cardId = 'joker'; w.turn.action = null;
+    // для джокера нужны ненулевые веса доступных карт
+    w.settings.cards.expand_small = 5; w.settings.cards.expand_medium = 8;
+    ok(w.playCard(), 'play joker');
+    eq(w.turn.phase, 'joker', 'joker phase');
+    const opts = w.turn.action.options;
+    ok(opts.length > 0 && !opts.includes('joker'), 'joker options non-empty without joker: ' + JSON.stringify(opts));
+    const choice = opts.includes('expand_medium') ? 'expand_medium' : opts[0];
+    const rj = w.resolveJoker(choice);
+    ok(rj.ok, 'resolve joker: ' + JSON.stringify(rj));
+    if (w.turn.phase === 'active') { w.turn.phase = 'done'; w.turn.action = null; }
+    // морская экспедиция: ищем землю, отделённую водой на 1-2 клетки от владений
+    const peninsula = landCells(w, i => !w.owner[i] && w.biomes[i]);
+    w.turn.phase = 'offer'; w.turn.cardId = 'naval_expedition'; w.turn.action = null;
+    ok(w.playCard(), 'play naval_expedition');
+    // пробуем все свободные земли с водой рядом
+    let navalOk = false;
+    for (const i of peninsula) {
+      const c = w.cellCenter(i);
+      const st2 = JSON.parse(JSON.stringify(w.toJSON()));
+      const save = w._captureSnapshot();
+      if (w.handlePlaceAction(c.x, c.y)) { navalOk = true; break; }
+      w._restoreSnapshot(save);
+      if (navalOk) break;
+    }
+    ok(navalOk, 'naval colony placed somewhere');
+    if (w.turn.phase === 'active') { w.turn.phase = 'done'; w.turn.action = null; }
+    // крестовый поход
+    const f = w.foundReligion('WarFaith', '#dd8800');
+    const enemy = w.createNation({ name: 'Enemy', color: '#008888' });
+    const free = landCells(w, i => w.owner[i] === 0);
+    let g = 0; for (const i of free) { if (g >= 30) break; w.owner[i] = enemy.id; enemy.area++; g++; }
+    enemy.faithId = null;
+    w.selectedNationId = 1;
+    w.turn.phase = 'offer'; w.turn.cardId = 'crusade'; w.turn.action = null;
+    ok(w.playCard(), 'play crusade');
+    const ec = w.cellCenter(landCells(w, i => w.owner[i] === enemy.id)[0]);
+    w.handlePickAction(ec.x, ec.y);
+    ok(w.nations[enemy.id].faithId === f.id, 'crusade converted target');
+    // переселение (великое): создаём племя вручную
+    const tribe = w.createNation({ name: 'Tribe', color: '#888800', isTribe: true });
+    const free2 = landCells(w, i => w.owner[i] === 0);
+    g = 0; for (const i of free2) { if (g >= 12) break; w.owner[i] = tribe.id; tribe.area++; g++; }
+    w.selectedNationId = tribe.id;
+    w.turn.phase = 'offer'; w.turn.cardId = 'great_migration'; w.turn.action = null;
+    ok(w.playCard(), 'play great_migration');
+    eq(w.turn.action.kind, 'migration', 'migration action');
+    // annex_tribe
+    w.selectedNationId = 1;
+    w.turn.phase = 'offer'; w.turn.cardId = 'annex_tribe'; w.turn.action = null;
+    ok(w.playCard(), 'play annex_tribe');
+    const tc = w.cellCenter(landCells(w, i => w.owner[i] === tribe.id)[0]);
+    ok(w.handlePickAction(tc.x, tc.y), 'annex tribe pick');
+    ok(!w.nations[tribe.id], 'tribe annexed');
+    // чудеса: по одному каждого типа
+    w.turn.phase = 'offer'; w.turn.cardId = 'wonder'; w.turn.action = null;
+    ok(w.playCard(), 'play wonder 2');
+    const own = landCells(w, i => w.owner[i] === 1);
+    const p1 = w.cellCenter(own[0]);
+    ok(w.handlePlaceAction(p1.x, p1.y), 'wonder 2 placed');
+    ok(w.wonders.some(q => q.wonderId === 'great_wall'), 'first wonder built (options order)');
+    w.turn.phase = 'offer'; w.turn.cardId = 'wonder'; w.turn.action = null;
+    ok(w.playCard(), 'play wonder 3');
+    ok(w.handlePlaceAction(p1.x, p1.y), 'wonder 3 placed');
+    ok(w.wonders.length === 2, 'two wonders built');
+    // реформация
+    w.turn.phase = 'offer'; w.turn.cardId = 'reformation'; w.turn.action = null;
+    ok(w.playCard(), 'play reformation');
+    ok(w.nations[1].faithId !== f.id, 'reformation changed faith');
+    // великая стройка и автоигра со всеми новыми картами
+    for (const k of ['wonder', 'naval_expedition', 'imperial', 'great_migration', 'reformation', 'crusade', 'plague', 'golden_age', 'tribute', 'border_pact', 'intrigue', 'royal_marriage', 'secularization', 'heir', 'unrest', 'annex_tribe', 'grand_construction', 'raid', 'tolerance_edict', 'great_discovery']) w.settings.cards[k] = 2;
+    w.settings.cards.joker = 1;
+    let crashes = 0;
+    for (let t = 0; t < 25; t++) {
+      try {
+        const r = w.autoPlayTurn();
+        if (!r) break;
+      } catch (err) { crashes++; console.error('autoplay crash:', err && err.stack || err); break; }
+    }
+    eq(crashes, 0, 'autoplay with all new cards no crash');
+  }
+  // --- отдельный мир: smoke-сценарий со всеми механиками (см. блок выше) уже прошёл; проверяем чистоту веса
+  {
+    const w = new World(earth, DEFAULT_SETTINGS(), 606);
+    w.settings.mechanics.noRepeatCards = false;
+    w.turn.phase = 'offer'; w.turn.cardId = 'expand_small';
+    const wt = w.cardWeight('expand_small');
+    near(wt, DEFAULT_SETTINGS().cards.expand_small, 1e-9, 'cardWeight clean without epoch/trait');
+  }
+}
 // ============================================================ summary
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) {

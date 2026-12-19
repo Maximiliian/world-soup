@@ -108,6 +108,11 @@ export class World {
     this.season = null;     // 33: {id, ru, desc, sinceTurn, untilTurn}
     this._nextSeasonTurn = 1;
     this.lastAwaken = null; // 23: {nationId, x, y, cells, turn} — для анимации «искра»
+    // Волна 3 (P2): эпидемии, чудеса света, «погода супа».
+    this.epidemics = [];    // 35: [{id, x, y, nationId, turnsLeft, radius}]
+    this.wonders = [];      // 37: [{id, wonderId, ru, icon, nationId, x, y, turn}]
+    this.worldEvent = null; // 34: {id, ru, desc, sinceTurn, untilTurn}
+    this._nextEventTurn = 1;
     this._timeTravelDirty = false;
   }
 
@@ -509,6 +514,8 @@ export class World {
     }
     // Пакты и дань (п. 39): часть запаса кисти уходит сюзерену / приходит данником.
     budget *= Mechanics.tributeMult(this, nation);
+    // Волна 3: империя/золотой век/открытия/вассалы.
+    budget *= Mechanics.budgetMult(this, nation);
     return budget;
   }
 
@@ -551,6 +558,8 @@ export class World {
     mult *= Mechanics.capitalMult(this, old !== 0 ? this.nations[old] : null, idx);
     // Сезоны и климат (п. 33): стоимость биома зависит от погоды мира.
     mult *= Mechanics.seasonCostMult(this, idx);
+    // Волна 3: Великая стена/Дворец, Порох, королевский брак, великие события мира.
+    mult *= Mechanics.cellCostMult(this, idx, painter, old !== 0 ? this.nations[old] : null);
     return BALANCE.drawPower.baseCostPerCell * mult;
   }
 
@@ -598,7 +607,8 @@ export class World {
       case 'harvest_festival':
         return !!nation;
       default:
-        return false;
+        // Волна 3: карты ересей, чудес, открытий, дипломатии и джокер.
+        return Mechanics.cardAvailable(this, cardId);
     }
   }
 
@@ -672,7 +682,7 @@ export class World {
       if (!this.cardAvailable(c.id)) continue;
       // cardWeight — чистый вес (настройки × эпоха × черта), как и раньше; тематические множители
       // (кривая темпа, колода эпохи, давление на гегемона) применяются только при выпадении карты.
-      const w = this.cardWeight(c.id) * this.tempoMult(c.id) * this.epochDeckMult(c.id) * this.hegemonyMult(c.id) * Mechanics.noCapitalSplitMult(this, this.selectedNation(), c.id);
+      const w = this.cardWeight(c.id) * this.tempoMult(c.id) * this.epochDeckMult(c.id) * this.hegemonyMult(c.id) * Mechanics.noCapitalSplitMult(this, this.selectedNation(), c.id) * Mechanics.drawWeightMult(this, c.id);
       if (w > 0) entries.push({ key: c.id, weight: w });
     }
     // «Без повторов подряд» (п. 70): та же карта не выпадает два хода подряд (кроме карт эпох).
@@ -743,9 +753,12 @@ export class World {
       pacts: Array.isArray(this.pacts) ? deepClone(this.pacts) : [],
       season: this.season ? deepClone(this.season) : null,
       nextSeasonTurn: this._nextSeasonTurn || 1,
+      epidemics: deepClone(this.epidemics || []),
+      wonders: deepClone(this.wonders || []),
+      worldEvent: this.worldEvent ? deepClone(this.worldEvent) : null,
+      nextEventTurn: this._nextEventTurn || 1,
     };
   }
-
   _restoreSnapshot(s) {
     this.owner.set(s.owner);
     this.nations = deepClone(s.nations);
@@ -770,6 +783,10 @@ export class World {
     this.pacts = Array.isArray(s.pacts) ? deepClone(s.pacts) : [];
     this.season = s.season ? deepClone(s.season) : null;
     this._nextSeasonTurn = s.nextSeasonTurn || 1;
+    this.epidemics = deepClone(s.epidemics || []);
+    this.wonders = deepClone(s.wonders || []);
+    this.worldEvent = s.worldEvent ? deepClone(s.worldEvent) : null;
+    this._nextEventTurn = s.nextEventTurn || 1;
     this._markSet = new Set(this.turn.action && this.turn.action.marked ? this.turn.action.marked : []);
     this._stroke = null;
     this._lastPaint = null;
@@ -778,7 +795,7 @@ export class World {
   canCancel() {
     if (this.freeDraw || this.turn.phase === 'freedraw') return true;
     if (this.turn.action && this.turn.action.firstNation) return false;
-    return !!this._prePlay && (this.turn.phase === 'active' || this.turn.phase === 'done' || this.turn.phase === 'council');
+    return !!this._prePlay && (this.turn.phase === 'active' || this.turn.phase === 'done' || this.turn.phase === 'council' || this.turn.phase === 'joker');
   }
 
   playCard() {
@@ -913,7 +930,8 @@ export class World {
         return true;
       }
       default:
-        return false;
+        // Волна 3: ереси, чудеса, открытия, дипломатия, джокер и остальные карты колоды.
+        return Mechanics.applyCard(this, nation, def);
     }
   }
   // Случайные варианты для «Совета мудрецов» (взвешенный выбор без повторов).
@@ -1053,6 +1071,10 @@ export class World {
         turnGrowth: json.turnGrowth,
         harvestBonus: json.harvestBonus,
         burnBonus: this.burnBonus ? { ...this.burnBonus } : null,
+        epidemics: deepClone(this.epidemics || []),
+        wonders: deepClone(this.wonders || []),
+        worldEvent: this.worldEvent ? deepClone(this.worldEvent) : null,
+        nextEventTurn: this._nextEventTurn || 1,
         rngS: this.rng.s,
       },
     };
@@ -1100,6 +1122,10 @@ export class World {
       lastGrowth: d.lastGrowth ? deepClone(d.lastGrowth) : null,
       turnGrowth: d.turnGrowth ? { ...d.turnGrowth } : {},
       harvestBonus: d.harvestBonus ? { ...d.harvestBonus } : null,
+      epidemics: d.epidemics ? deepClone(d.epidemics) : [],
+      wonders: d.wonders ? deepClone(d.wonders) : [],
+      worldEvent: d.worldEvent ? deepClone(d.worldEvent) : null,
+      nextEventTurn: d.nextEventTurn || 1,
     };
     const w = World.fromJSON(json, this.settings);
     w.rng.s = d.rngS || 1;
@@ -1671,7 +1697,11 @@ export class World {
     if (!nation.faithId || !this.faiths[nation.faithId]) { this.notify('У выбранной нации нет религии.', 'warn'); return false; }
     const faith = this.faiths[nation.faithId];
     if (target.faithId === faith.id) { this.notify(`${target.name} уже исповедует «${faith.name}».`, 'info'); return false; }
+    // Волна 3: светские страны и родственные веры сопротивляются обращению.
+    const chk = Mechanics.canConvert(this, nation, target);
+    if (!chk.ok) { if (chk.msg) this.notify(chk.msg, 'warn'); return false; }
     target.faithId = faith.id;
+    Mechanics.onConverted(this, nation, target, faith);
     this.notify(`Религия «${faith.name}» распространена на ${target.name}.`, 'ok');
     this.turn.phase = 'done';
     return true;
@@ -1697,6 +1727,14 @@ export class World {
     const into = this.selectedNation();
     const target = this.nations[targetId];
     if (!into || !target || target.id === into.id) return false;
+    // Волна 3: вассал не может уйти к третьей силе; малую нацию большая делает вассалом.
+    const blocked = Mechanics.unionBlocked(this, into, target);
+    if (blocked) { this.notify(blocked, 'warn'); return false; }
+    if (Mechanics.shouldVassalize(this, into, target)) {
+      Mechanics.makeVassal(this, into.id, target.id);
+      this.turn.phase = 'done';
+      return true;
+    }
     const { owner } = this;
     for (let i = 0; i < owner.length; i++) {
       if (owner[i] === target.id) { owner[i] = into.id; }
@@ -1855,6 +1893,25 @@ export class World {
   autoPlayTurn(nationId = null) { return Mechanics.autoPlayTurn(this, nationId); }
   forecast(steps) { return Mechanics.forecast(this, steps); }
   nameLanguages() { return Mechanics.nameLanguageOf(this); }
+  // Волна 3 (P2): обёртки новых механик.
+  overlayData() { return Mechanics.overlayData(this); }
+  handlePickAction(wx, wy) { return Mechanics.handlePick(this, wx, wy); }
+  handlePlaceAction(wx, wy) { return Mechanics.handlePlace(this, wx, wy); }
+  resolveJoker(cardId) { return Mechanics.resolveJoker(this, cardId); }
+  makeShrine(wx, wy, nationId = null) { return Mechanics.placeShrine(this, wx, wy, nationId); }
+  buildWonder(wonderId, wx, wy) { return Mechanics.buildWonder(this, wonderId, wx, wy); }
+  startEpidemic(wx, wy, opts = {}) { return Mechanics.startEpidemic(this, wx, wy, opts); }
+  quarantine(epId = null) { return Mechanics.quarantine(this, epId); }
+  reformReligion(name = null, color = null) { return Mechanics.reformReligion(this, name, color); }
+  researchTech(nationId, id) {
+    const n = nationId && typeof nationId === 'object' ? nationId : this.nations[nationId];
+    return Mechanics.researchTech(this, n, id);
+  }
+  tradeRoutes() { return Mechanics.tradeRoutes(this); }
+  activeEpidemics() { return Mechanics.activeEpidemics(this); }
+  availableTechs(nation = this.selectedNation()) { return Mechanics.availableTechs(nation); }
+  availableWonders() { return Mechanics.availableWonders(this); }
+  heritage(nationId) { return Mechanics.vassalLabel(this, this.nations[nationId]); }
   // ------------------------------------------------------------- serialization
   toJSON() {
     return {
@@ -1900,6 +1957,10 @@ export class World {
       season: this.season ? deepClone(this.season) : null,
       nextSeasonTurn: this._nextSeasonTurn || 1,
       lastAwaken: this.lastAwaken ? { ...this.lastAwaken } : null,
+      epidemics: Array.isArray(this.epidemics) ? deepClone(this.epidemics) : [],
+      wonders: Array.isArray(this.wonders) ? deepClone(this.wonders) : [],
+      worldEvent: this.worldEvent ? deepClone(this.worldEvent) : null,
+      nextEventTurn: this._nextEventTurn || 1,
     };
   }
   static fromJSON(obj, settings = null) {
@@ -1928,7 +1989,7 @@ export class World {
       if (!Number.isFinite(f.radius) || f.radius === 55) f.radius = w.settings.mechanics.fortRadius;
     }
     w.markers = deepClone(obj.markers || []);
-    w.nextIds = { nation: 1, origin: 1, faith: 1, fort: 1, marker: 1, ...(obj.nextIds || {}) };
+    w.nextIds = { nation: 1, origin: 1, faith: 1, fort: 1, marker: 1, wonder: 1, epidemic: 1, ...(obj.nextIds || {}) };
     delete w.nextIds.group;
     // У каждой нации должно быть существующее происхождение.
     for (const n of Object.values(w.nations)) {
@@ -1988,6 +2049,10 @@ export class World {
     w.season = obj.season && typeof obj.season === 'object' ? deepClone(obj.season) : null;
     w._nextSeasonTurn = Number.isFinite(Number(obj.nextSeasonTurn)) ? Number(obj.nextSeasonTurn) : 1;
     w.lastAwaken = obj.lastAwaken && typeof obj.lastAwaken === 'object' ? { ...obj.lastAwaken } : null;
+    w.epidemics = Array.isArray(obj.epidemics) ? deepClone(obj.epidemics) : [];
+    w.wonders = Array.isArray(obj.wonders) ? deepClone(obj.wonders) : [];
+    w.worldEvent = obj.worldEvent && typeof obj.worldEvent === 'object' ? deepClone(obj.worldEvent) : null;
+    w._nextEventTurn = Number(obj.nextEventTurn) || 1;
     // Пересчёт площадей (защита от рассинхрона)
     for (const n of Object.values(w.nations)) n.area = 0;
     for (let i = 0; i < w.owner.length; i++) {

@@ -58,6 +58,13 @@ export const BALANCE = {
     age_conquest: 3, age_division: 3, age_unity: 3,
     // Новые карты колоды по умолчанию выключены (вес 0) — включаются пресетом или ползунком.
     council_of_sages: 0, harvest_festival: 0,
+    // Волна 3 (п. 44–66, 74): оставшиеся карты колоды по умолчанию выключены; джокер — редкий, вес 1.
+    great_discovery: 0, wonder: 0, naval_expedition: 0, imperial: 0, great_migration: 0,
+    reformation: 0, crusade: 0, plague: 0, golden_age: 0, tribute: 0, border_pact: 0,
+    intrigue: 0, royal_marriage: 0, secularization: 0, heir: 0, unrest: 0, annex_tribe: 0,
+    grand_construction: 0, raid: 0, tolerance_edict: 0,
+    age_faith: 0, age_discovery: 0, age_empire: 0,
+    joker: 1,
   },
 
   // Эпохи: множители весов карт и черт, пока эпоха активна
@@ -76,6 +83,22 @@ export const BALANCE = {
       name: 'Age of Unity', ru: 'Эпоха единства', color: '#5ad18a',
       cardW: { union: 1.8, found_religion: 1.3, adopt_religion: 1.3, spread_religion: 1.3 },
       traitW: { uniter: 1.9, tolerant: 1.4, peaceful: 1.2, divisive: 0.5 },
+    },
+    // 72. Новые эпохи: вера, открытия, империи.
+    faith: {
+      name: 'Age of Faith', ru: 'Эпоха веры', color: '#e0c05a',
+      cardW: { found_religion: 1.6, adopt_religion: 1.4, spread_religion: 1.6, reformation: 1.5, crusade: 1.4, secularization: 1.2, tolerance_edict: 1.2 },
+      traitW: { zealous: 2.0, tolerant: 1.5, uniter: 1.2, peaceful: 0.8 },
+    },
+    discovery: {
+      name: 'Age of Discovery', ru: 'Эпоха открытий', color: '#5ac8e0',
+      cardW: { great_discovery: 1.6, naval_expedition: 1.6, raid: 1.2, wonder: 1.2, grand_construction: 1.2 },
+      traitW: { expansionist: 1.6, conqueror: 1.2, isolationist: 0.7 },
+    },
+    empire: {
+      name: 'Age of Empires', ru: 'Эпоха империй', color: '#cf6fd0',
+      cardW: { imperial: 1.7, wonder: 1.5, tribute: 1.5, border_pact: 1.3, royal_marriage: 1.3, grand_construction: 1.3 },
+      traitW: { conqueror: 1.5, the_great: 1.5, uniter: 1.3, coward: 0.8, peaceful: 0.7 },
     },
   },
 
@@ -160,6 +183,69 @@ export const BALANCE = {
   cauldron: { speeds: [1, 3, 10], defaultSpeed: 3, spawnCells: 20, expandFrac: 0.5 },
   // 42. Прогноз: сколько ходов прогонять на копии мира.
   forecast: { steps: 8, maxSteps: 10 },
+  // ---- Волна 3 (P2): опциональные механики разделов 2–4.
+  // 19. Ереси: шанс за ход, минимум наций у религии, сопротивление обращению между родственными верами.
+  heresies: { chance: 0.12, minNations: 3, resistChance: 0.5, suffixes: ['(ересь)', '(раскол)'] },
+  // 20. Святыни: культура раз в N ходов, бонус к распространению.
+  shrines: { radius: 90, cultureEvery: 4, culture: 3, name: 'Святыня', icon: '⛩' },
+  // 22. Вассалы: доля запаса кисти вассала, уходящая сюзерену.
+  vassals: { tributePct: 0.2, maxSuzerainBonus: 0.6 },
+  // 30. Торговые пути: раз в N ходов приправы и культура обоим концам.
+  tradeRoutes: {
+    every: 3, spice: 6, culture: 1, maxDist: 320,
+    markerWords: ['port', 'market', 'порт', 'рынок', 'гавань', 'торг', 'пристань'],
+    icons: ['⚓', '⛵', '🏪', '💰'],
+  },
+  // 31. Открытия (технологии): стоимость в культуре и эффекты.
+  techs: {
+    cost: 8, autoCulture: 1,
+    list: [
+      { id: 'farming', ru: 'Земледелие', name: 'Farming', req: [], desc: 'Запас кисти +10%, расширения выпадают чаще.', cardW: { expand_small: 1.15, expand_medium: 1.15, expand_large: 1.15 }, budget: 1.1 },
+      { id: 'writing', ru: 'Письменность', name: 'Writing', req: ['farming'], desc: 'Культура +1 за ход, религии чаще.', cardW: { found_religion: 1.2, adopt_religion: 1.2, spread_religion: 1.2 }, culture: 1 },
+      { id: 'seafaring', ru: 'Мореходство', name: 'Seafaring', req: [], desc: 'Открывает «Морскую экспедицию» и заморские колонии.', cardW: { naval_expedition: 1.5 } },
+      { id: 'masonry', ru: 'Каменное зодчество', name: 'Masonry', req: ['farming'], desc: 'Открывает чудеса света.', cardW: { wonder: 1.5, build_castle: 1.2 } },
+      { id: 'gunpowder', ru: 'Порох', name: 'Gunpowder', req: ['writing', 'masonry'], desc: 'Захват чужой земли дешевле на 15%.', cardW: { expand_large: 1.15, raid: 1.4 }, foreignCost: 0.85 },
+    ],
+  },
+  // 32. Морские переходы и колонии.
+  naval: { maxWater: 3, colonyCells: 9, radiusPx: 40 },
+  // 34. «Погода супа»: великие события мира.
+  worldEvents: {
+    everyTurns: 12, duration: 4,
+    list: [
+      { id: 'reformation', ru: 'Реформация', desc: 'Религии распространяются легче, ереси чаще', cardW: { found_religion: 1.3, adopt_religion: 1.3, spread_religion: 1.4, crusade: 1.3, reformation: 1.4 }, costMult: {} },
+      { id: 'golden', ru: 'Золотой век', desc: 'Всё дешевле', cardW: { expand_small: 1.2, expand_medium: 1.2, expand_large: 1.2, wonder: 1.3, grand_construction: 1.3 }, costMult: { all: 0.9 } },
+      { id: 'plague', ru: 'Великая чума', desc: 'Новые территории дороже, катастрофы чаще', cardW: { disaster: 1.4, plague: 1.5, split_regular: 1.2 }, costMult: { all: 1.15 } },
+      { id: 'ice', ru: 'Ледниковый период', desc: 'Север дороже', cardW: { disaster: 1.15, raid: 1.2 }, costMult: { 5: 1.35, 8: 1.35, 2: 1.1 } },
+    ],
+  },
+  // 35. Эпидемии.
+  epidemics: { spreadPerTurn: 4, radiusCells: 3, turns: 3, quarantineCost: 400, maxActive: 3, jumpChance: 0.5 },
+  // 37. Чудеса света (по одному каждого типа на партию).
+  wonders: {
+    radiusPx: 70, wallCostMult: 1.6, palaceMult: 1.5,
+    list: [
+      { id: 'great_wall', ru: 'Великая стена', icon: '🧱', desc: 'Защищает область вокруг от захвата.' },
+      { id: 'lighthouse', ru: 'Александрийский маяк', icon: '🗼', desc: 'Открывает морские переходы рядом.' },
+      { id: 'library', ru: 'Великая библиотека', icon: '📚', desc: '+2 культуры за ход.' },
+      { id: 'great_temple', ru: 'Великий храм', icon: '🏛', desc: 'Усиливает распространение религии.' },
+      { id: 'colossus', ru: 'Колосс', icon: '🗿', desc: 'Бонус к приправам портов.' },
+      { id: 'gardens', ru: 'Висячие сады', icon: '🌿', desc: 'Население растёт быстрее.' },
+      { id: 'palace', ru: 'Дворец', icon: '👑', desc: 'Защита столицы.' },
+    ],
+  },
+  // 47. Провозглашение империи.
+  imperial: { minArea: 150, dp: 1.1, splitMult: 1.25, disasterMult: 1.2 },
+  // 52. Золотой век.
+  goldenAge: { turns: 3, dp: 1.25, ownCost: 0.85 },
+  // 53–56. Дань, интрига, брак.
+  tributeCard: { refuseBase: 0.35, immediateDp: 450 },
+  intrigue: { baseChance: 0.6 },
+  marriage: { turns: 6, unionMult: 2, borderCost: 0.8 },
+  crusade: { maxTargets: 3, riskPerTarget: 0.15 },
+  unrest: { share: 0.15 },
+  raid: { share: 0.12, maxCells: 30, risk: 0.3 },
+
   // Пресеты весов («Рецепты супа», п. 67). Частичные надстройки над DEFAULT_SETTINGS():
   // cards/traits/mechanics накладываются поверх значений по умолчанию.
   presets: [
@@ -257,6 +343,16 @@ export const DEFAULT_SETTINGS = () => ({
     cauldronSim: false,        // 41: режим «Котёл варится»
     cauldronAll: false,        // 41: ИИ играет за все нации (иначе — только за выбранную)
     cauldronSpeed: 3,          // 41: ходов в секунду (1/3/10)
+    // ---- Волна 3 (P2): опциональные механики — по умолчанию выключены.
+    hegemonyPressure: 0,       // 40: давление на гегемона, % суши порог (0 — выкл)
+    heresies: false,           // 19
+    shrines: false,            // 20
+    vassals: false,            // 22
+    tradeRoutes: false,        // 30
+    techs: false,              // 31: автоисследование за культуру и строгие требования карт
+    naval: false,              // 32: морские экспедиции без «Мореходства»
+    worldEvents: false,        // 34: «Погода супа»
+    epidemics: false,          // 35: самостоятельное распространение эпидемий
   },
   audio: { volume: BALANCE.audio.defaultVolume, master: true, sfx: true, sfxVolume: 1, musicVolume: 0, quietHour: false, vibrate: true },
   video: { uiScale: BALANCE.video.defaultUiScale, fpsLimit: BALANCE.video.defaultFpsLimit, motion: 'auto', theme: 'auto', mapStyle: 'atlas' },

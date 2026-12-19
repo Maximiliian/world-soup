@@ -150,6 +150,8 @@ class Game {
     this._booted = true;
     try { setupUiExtras(this); } catch (err) { console.warn('setupUiExtras', err); }
 
+    // Диагностическая панель ?debug=1 (п. 147).
+    this._setupDebugPanel();
     // Ссылки (п. 43, 143): ?map=id&seed=...&preset=...&continue=1, а также #w=<партия в base64>.
     try {
       const qs = new URLSearchParams(location.search);
@@ -175,6 +177,61 @@ class Game {
         await this.startMapFromMenu({ ...desc, isCustom: false }, { skipFirstDialog: qs.get('quick') === '1', skipConfirm: true, seed: seed != null && seed !== '' ? seed : undefined });
       }
     } catch { /* ignore */ }
+  }
+  // Диагностическая панель ?debug=1 (п. 147): FPS, время кадра, клетки/полигоны, сид, размер сохранения,
+  // версия сборки; кнопка «Скопировать лог» для баг-репортов. Включается только параметром в адресе.
+  _setupDebugPanel() {
+    try {
+      const qs = new URLSearchParams(location.search);
+      if (qs.get('debug') !== '1' || this._debugPanel) return;
+      const BUILD = (typeof window !== 'undefined' && window.__WSOUP_BUILD__) || 'v1.3 (волна 3)';
+      const box = document.createElement('div');
+      box.id = 'debug-panel';
+      box.style.cssText = 'position:fixed;right:8px;bottom:8px;z-index:99999;font:11px/1.35 ui-monospace,monospace;background:rgba(15,25,28,0.86);color:#d9f0e6;padding:8px 10px;border-radius:8px;max-width:360px;white-space:pre-wrap;pointer-events:auto;box-shadow:0 2px 10px rgba(0,0,0,0.35);';
+      const pre = document.createElement('div');
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.textContent = 'Скопировать лог';
+      btn.style.cssText = 'margin-top:6px;font:11px monospace;padding:2px 8px;cursor:pointer;';
+      box.append(pre, btn);
+      document.body.appendChild(box);
+      this._debugPanel = box;
+      let frames = 0, lastT = performance.now(), fps = 0, frameMs = 0;
+      const tick = (t) => { frames++; frameMs = t - lastT; lastT = t; requestAnimationFrame(tick); };
+      requestAnimationFrame(tick);
+      const render = () => {
+        fps = Math.round(frames * 2); frames = 0;
+        const w = this.world, r = this.renderer;
+        let saveKb = 0, nations = 0, turn = '—', epoch = '—', seed = '—', cells = '—', polys = '—', phase = '—';
+        try {
+          if (w) {
+            saveKb = Math.round(JSON.stringify(w.toJSON()).length / 1024);
+            nations = w.activeNationIds.length; turn = w.turnNumber; epoch = w.epoch || '—';
+            seed = w.seed; cells = w.gridW + '×' + w.gridH; polys = (w.polygons || []).length; phase = w.turn ? w.turn.phase : '—';
+          }
+        } catch { /* ignore */ }
+        const lines = [
+          `World Soup · диагностика · сборка ${BUILD}`,
+          `FPS: ${fps} · кадр: ${frameMs.toFixed(1)} мс`,
+          `Карта: ${w ? (w.mapId || '—') : 'не загружена'} · клетки ${cells} · полигонов ${polys}`,
+          `Сид: ${seed} · ход ${turn} · эпоха ${epoch} · фаза ${phase}`,
+          `Наций: ${nations} · сохранение: ~${saveKb} КБ`,
+          `Экран: ${window.innerWidth}×${window.innerHeight} · dpr ${window.devicePixelRatio || 1}`,
+        ];
+        box._log = lines.join('\n');
+        pre.textContent = box._log;
+      };
+      btn.addEventListener('click', () => {
+        const text = box._log || '';
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text);
+          else { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
+          btn.textContent = 'Скопировано';
+          setTimeout(() => { btn.textContent = 'Скопировать лог'; }, 1200);
+        } catch { /* ignore */ }
+      });
+      this._debugTimer = setInterval(render, 500);
+      render();
+    } catch (err) { console.warn('debug panel', err); }
   }
   // ---- ссылка-приглашение (п. 143)
   _readInviteHash() {
@@ -903,6 +960,9 @@ class Game {
       if (phase === 'council' && w.turn.action && w.turn.action.kind === 'council') {
         d += ' Выберите одну из вытянутых карт в открытом окне — остальные сгорят.';
       }
+      if (phase === 'joker' && w.turn.action && w.turn.action.kind === 'joker') {
+        d += ' Джокер: выберите любую доступную карту в открытом окне.';
+      }
       if (w.turn.action && w.turn.action.kind === 'migration' && phase === 'active' && w.turn.action.phase === 'erase') {
         d = 'Фаза 1/2 — стирание: зажмите ЛКМ и сотрите часть территории племени, затем отпустите кнопку.';
       } else if (w.turn.action && w.turn.action.kind === 'migration' && phase === 'active' && w.turn.action.phase === 'draw') {
@@ -981,6 +1041,7 @@ class Game {
     this.mobile?.sync();
     this.drainNotices();
     this._updateFitMargins();
+    this._syncOverlays();
     if (this.renderer) this.renderer.requestRender();
   }
 
@@ -1750,6 +1811,16 @@ class Game {
     } else if (action.kind === 'spread') {
       const ok = w.resolveSpread(targetId);
       if (ok) { this.audio.play('religion'); this._fx('religion', { nationId: w.selectedNationId }); this.renderer.invalidateAll(); this.refreshUI(); }
+    } else {
+      // Волна 3: дань, пакт о границах, интрига, династический брак, крестовый поход, набег, присоединение племени.
+      const ok = w.handlePickAction ? w.handlePickAction(wx, wy) : false;
+      if (ok) {
+        this.audio.play('click');
+        this.drainNotices();
+        this.renderer.invalidateAll();
+        this.refreshUI();
+        this.requestAutosave();
+      } else this.drainNotices();
     }
   }
 
@@ -1759,6 +1830,16 @@ class Game {
     if (!action) return;
     if (action.kind === 'place_fort') this.openPlaceFortDialog(wx, wy);
     else if (action.kind === 'place_marker') this.openPlaceMarkerDialog(wx, wy);
+    else if (['wonder', 'plague', 'naval_expedition', 'grand_construction'].includes(action.kind)) {
+      // Волна 3: размещение чудес света, очага эпидемии, колонии и дороги.
+      const ok = this.world.handlePlaceAction ? this.world.handlePlaceAction(wx, wy) : false;
+      if (ok) this.audio.play('click');
+      this.drainNotices();
+      this.audio.play(ok ? 'ok' : 'click');
+      this.renderer.invalidateAll();
+      this.refreshUI();
+      this.requestAutosave();
+    }
   }
 
   // Тап по карте на сенсорном экране (касание без смещения): цель Union/Spread, размещение или выбор нации.
@@ -1982,12 +2063,16 @@ class Game {
       case 'council':
         this.openCouncilDialog();
         break;
+      case 'joker':
+        this.openJokerDialog();
+        break;
       default: break;
     }
     if (kind === 'new_leader') { this.audio.play('leader'); }
     else if (kind === 'disaster') { this.audio.play('disaster'); flashScreen(); }
     else if (kind === 'settle_tribe') { this.audio.play('ok'); }
     else if (kind === 'harvest_festival') { this.audio.play('ok'); }
+    else if (['imperial', 'golden_age', 'secularization', 'tolerance_edict', 'great_discovery', 'reformation', 'heir', 'unrest'].includes(kind)) { this.audio.play('ok'); }
     else if (kind === 'age') {
       this.audio.play('age'); flashScreen();
       this._fx('age', { nation: w.selectedNation?.() });
@@ -2049,6 +2134,59 @@ class Game {
       },
     });
   }
+  // «Джокер» (п. 74): любая карта на выбор из доступных в колоде.
+  openJokerDialog() {
+    const w = this.world;
+    if (!w) return;
+    const action = w.turn.action;
+    if (w.turn.phase !== 'joker' || !action || action.kind !== 'joker') return;
+    const options = action.options || [];
+    const wrap = h('p', { class: 'muted', style: { margin: '0 0 0.6em' }, text: 'Джокер может стать любой доступной картой — выберите одну.' });
+    const list = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '0.5em', maxHeight: '60vh', overflowY: 'auto' } });
+    let modal = null;
+    const choose = (cardId) => {
+      const res = w.resolveJoker ? w.resolveJoker(cardId) : { ok: false };
+      if (!res.ok) { this.drainNotices(); this.audio.play('error'); return; }
+      this.audio.play('card');
+      this.drainNotices();
+      if (modal) modal.close(true);
+      this._afterCardPlayed(res.def, res.def.kind);
+    };
+    for (const id of options) {
+      const def = w.cardDef(id);
+      if (!def) continue;
+      const btn = h('button', { class: 'btn', type: 'button', style: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '0.2em', textAlign: 'left', whiteSpace: 'normal', padding: '0.6em 0.8em' } },
+        h('strong', { text: def.ru }),
+        h('span', { class: 'small muted', text: def.desc }));
+      btn.addEventListener('click', () => choose(id));
+      list.appendChild(btn);
+    }
+    const body = h('div', {}, wrap, list);
+    modal = openModal({
+      title: 'Джокер', body, dismissible: true, wide: true,
+      onClose: (res) => {
+        if (res != null) return;
+        if (w.turn.phase === 'joker' && w.turn.action && w.turn.action.kind === 'joker') this.cancelCurrentAction(true);
+      },
+    });
+  }
+  // Синхронизация данных оверлеев рендерера (торговые пути, чудеса, эпидемии, приправы).
+  _syncOverlays() {
+    const w = this.world, r = this.renderer;
+    if (!w || !r || typeof r.setOverlay !== 'function' || typeof w.overlayData !== 'function') return;
+    try {
+      const data = w.overlayData();
+      for (const id of ['trade', 'wonders', 'disease', 'spices']) {
+        const on = !!(r.overlays && r.overlays[id]);
+        r.setOverlay(id, on, on ? (data[id] || (id === 'spices' ? null : [])) : undefined);
+      }
+      if (data.trade && data.trade.length) {
+        // династические браки и экспедиции рендерер читает из отдельных списков
+        r.overlayData.marriages = data.trade.filter(x => x.kind === 'dynasty');
+        r.overlayData.expeditions = data.trade.filter(x => x.kind === 'expedition');
+      }
+    } catch (err) { console.warn('overlays', err); }
+  }
   onRefresh() {
     const w = this.world;
     if (!w) return;
@@ -2085,6 +2223,10 @@ class Game {
     }
     if (w.turn.phase === 'council') {
       toast('Сначала выберите карту в окне «Совет мудрецов».', 'warn');
+      return;
+    }
+    if (w.turn.phase === 'joker') {
+      toast('Сначала выберите карту в окне «Джокер».', 'warn');
       return;
     }
     if (w.turn.action && w.turn.action.kind === 'split' && w.turn.action.marked.length > 0) {

@@ -3,7 +3,7 @@
 // пока флаг не включён. Модуль не импортирует world.js (только BALANCE/content), чтобы не было циклов.
 import { BALANCE } from '../config/balance.js';
 import {
-  LEADER_NAMES, LANGUAGES_FOR_NAMES, CARD_MAP, TRAIT_MAP,
+  CARDS, LEADER_NAMES, LANGUAGES_FOR_NAMES, CARD_MAP, TRAIT_MAP,
   LEADER_NAMES_BY_LANG, DYNASTY_NAMES_BY_LANG, FAITH_PARTS_BY_LANG, MARKER_NAMES_BY_LANG,
 } from '../config/content.js';
 
@@ -647,6 +647,8 @@ export function onTurnFinished(w) {
   }
   tickPacts(w);
   if (mech(w).awakenDead) tryAutoAwaken(w);
+  // Волна 3: ереси, святыни, торговые пути, открытия, погода супа, эпидемии, чудеса, дипломатия.
+  tickWave3(w);
 }
 
 // ---------------------------------------------------------------- 41. «Котёл варится»: ИИ-ходы
@@ -931,4 +933,1144 @@ function pluralTurns(n) {
   if (b === 1) return 'ход';
   if (b >= 2 && b <= 4) return 'хода';
   return 'ходов';
+}
+
+
+// ================================================================ ВОЛНА 3 (P2): ереси, святыни, вассалы, торговые пути,
+// открытия, морские переходы, «погода супа», эпидемии, чудеса света, новые карты колоды и джокер.
+// Как и выше: всё опционально, флаги — settings.mechanics (по умолчанию выключены).
+const clamp01 = (v) => Math.max(0, Math.min(1, Number(v) || 0));
+function hexToRgbArr(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
+  if (!m) return [200, 170, 90];
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function siblingColor(hex, salt = 0) {
+  const [r, g, b] = hexToRgbArr(hex);
+  const shift = salt % 2 ? 20 : -20;
+  const f = (v) => Math.max(30, Math.min(240, Math.round(v * 0.82 + shift)));
+  return '#' + [f(r), f(g), f(b)].map(v => v.toString(16).padStart(2, '0')).join('');
+}
+function cellWorld(w, idx) { return w.cellCenter(idx); }
+function nationAtCell(w, idx) { return idx >= 0 && w.owner[idx] ? w.nations[w.owner[idx]] || null : null; }
+function cellsOfNation(w, nationId) {
+  const out = [];
+  for (let i = 0; i < w.owner.length; i++) if (w.owner[i] === nationId) out.push(i);
+  return out;
+}
+function eraseCells(w, nation, cells) {
+  let n = 0;
+  for (const idx of cells) {
+    if (w.owner[idx] !== nation.id) continue;
+    w.owner[idx] = 0; nation.area--; n++;
+  }
+  if (nation.area <= 0) w.killNation(nation.id);
+  return n;
+}
+
+// ---------------------------------------------------------------- 19. ереси
+export function faithRoot(w, faithId) {
+  let f = w.faiths[faithId], guard = 0;
+  while (f && f.parentFaithId != null && w.faiths[f.parentFaithId] && guard++ < 12) f = w.faiths[f.parentFaithId];
+  return f ? f.id : faithId;
+}
+export function faithsRelated(w, aId, bId) {
+  if (!aId || !bId || !w.faiths[aId] || !w.faiths[bId]) return false;
+  return aId === bId || faithRoot(w, aId) === faithRoot(w, bId);
+}
+// Отделить ересь от религии: новое вероучение с тем же корнем и родственным цветом.
+export function splitHeresy(w, parentFaithId, opts = {}) {
+  const parent = w.faiths[parentFaithId];
+  if (!parent) return null;
+  const H = BALANCE.heresies;
+  const suffix = w.rng.pick(H.suffixes || ['(ересь)']);
+  let name = opts.name || `${parent.name} ${suffix}`;
+  const taken = new Set(Object.values(w.faiths).map(f => f.name));
+  if (!opts.name && taken.has(name)) name = `${parent.name} ${suffix} ${Object.values(w.faiths).filter(f => f.parentFaithId === parent.id).length + 1}`;
+  const color = opts.color || siblingColor(parent.color, (w.nextIds.faith || 1));
+  const child = w.createFaith({ name, color, foundedBy: opts.nationId ?? parent.foundedBy ?? null });
+  child.parentFaithId = parent.id;
+  child.heresy = true;
+  parent.heresyCount = (parent.heresyCount || 0) + 1;
+  const nation = opts.nationId != null ? w.nations[opts.nationId] : null;
+  if (nation) nation.faithId = child.id;
+  w.notify(`От религии «${parent.name}» откололась ересь «${child.name}»${nation ? ' — её приняла ' + nation.name : ''}.`, 'warn');
+  return child;
+}
+function tickHeresies(w) {
+  if (!mech(w).heresies) return null;
+  if (w.turnNumber % 2 !== 1 || w.turnNumber < 3) return null;
+  const H = BALANCE.heresies;
+  const counts = {};
+  for (const id of w.activeNationIds) {
+    const n = w.nations[id];
+    const f = n.faithId && w.faiths[n.faithId];
+    if (!f || f.heresy) continue;
+    counts[f.id] = counts[f.id] || { n: 0, best: null };
+    counts[f.id].n++;
+    if (!counts[f.id].best || n.area > counts[f.id].best.area) counts[f.id].best = n;
+  }
+  const cands = Object.keys(counts).map(Number).filter(fid => counts[fid].n >= (H.minNations || 3) && (w.faiths[fid].heresyCount || 0) < 2);
+  if (!cands.length) return null;
+  if (w.rng.next() >= (H.chance ?? 0.12)) return null;
+  const pick = w.rng.pick(cands);
+  const best = counts[pick].best;
+  return splitHeresy(w, pick, { nationId: best ? best.id : undefined });
+}
+// Можно ли обратить цель в веру (ереси сопротивляются, светские страны защищены).
+export function canConvert(w, nation, target) {
+  if (!target) return { ok: false };
+  if ((target.secularUntil || 0) >= w.turnNumber || (target.toleranceUntil || 0) >= w.turnNumber) {
+    return { ok: false, msg: `${target.name}: указ о свободе веры не даёт обратить страну.` };
+  }
+  if (mech(w).heresies && nation && target.faithId && nation.faithId && faithsRelated(w, nation.faithId, target.faithId)) {
+    const rc = BALANCE.heresies.resistChance ?? 0.5;
+    if (w.rng.next() < rc) return { ok: false, msg: `${target.name} сопротивляется родственной вере: обращение не удалось.` };
+  }
+  return { ok: true };
+}
+export function onConverted(w, nation, target, faith) {
+  if (mech(w).heresies && faith && faith.heresy) w.notify(`${target.name} приняла ересь «${faith.name}».`, 'info');
+}
+
+// ---------------------------------------------------------------- 20. святыни и паломничества
+export function placeShrine(w, wx, wy, nationId = null) {
+  const idx = w.cellOfWorld(wx, wy);
+  if (idx < 0 || !w.biomes[idx]) { w.notify('Святыню можно поставить только на суше.', 'warn'); return null; }
+  const owner = w.owner[idx] ? w.nations[w.owner[idx]] : null;
+  const marker = {
+    id: w.nextIds.marker++, name: BALANCE.shrines.name || 'Святыня', x: wx, y: wy, icon: BALANCE.shrines.icon || '⛩',
+    notes: '', shrine: true, nationId: nationId != null ? nationId : (owner ? owner.id : 0),
+  };
+  w.markers.push(marker);
+  w.notify(`Основана святыня «${marker.name}»${owner ? ' на земле ' + owner.name : ''}.`, 'ok');
+  if (owner) recordStat(w, owner, 'built');
+  if (w.turn.action && (w.turn.action.kind === 'place_shrine')) w.turn.phase = 'done';
+  return marker;
+}
+export function shrineCount(w, nationId) {
+  return (w.markers || []).filter(m => m && m.shrine && m.nationId === nationId).length;
+}
+function tickShrines(w) {
+  if (!mech(w).shrines) return;
+  const S = BALANCE.shrines;
+  if (w.turnNumber % Math.max(1, S.cultureEvery || 4) !== 1) return;
+  for (const m of (w.markers || [])) {
+    if (!m || !m.shrine) continue;
+    const n = w.nations[m.nationId];
+    if (!n || n.area <= 0) continue;
+    n.culture = Math.round(((Number(n.culture) || 0) + (S.culture || 3)) * 10) / 10;
+    w.notify(`Паломники принесли ${S.culture} культуры в ${n.name} (святыня).`, 'info');
+  }
+}
+
+// ---------------------------------------------------------------- 22. вассалы и автономии
+export function suzerainOf(w, nation) {
+  if (!nation || !nation.vassalOf) return null;
+  return w.nations[nation.vassalOf] || null;
+}
+export function vassalsOf(w, suzerainId) {
+  return Object.values(w.nations).filter(n => n.vassalOf === suzerainId && n.area > 0);
+}
+export function shouldVassalize(w, into, target) {
+  if (!mech(w).vassals || !into || !target) return false;
+  return target.area > 0 && target.area > into.area * 0.6;
+}
+export function makeVassal(w, suzerainId, vassalId) {
+  const s = w.nations[suzerainId], v = w.nations[vassalId];
+  if (!s || !v || s.id === v.id) return false;
+  v.vassalOf = s.id;
+  if (s.vassalOf === v.id) s.vassalOf = null;
+  w.notify(`${v.name} становится вассалом ${s.name}: сохраняет имя и цвет, но платит ${Math.round((BALANCE.vassals.tributePct || 0.2) * 100)}% запаса кисти.`, 'ok');
+  return true;
+}
+export function releaseVassal(w, vassalId) {
+  const v = w.nations[vassalId];
+  if (!v || !v.vassalOf) return false;
+  const s = w.nations[v.vassalOf];
+  v.vassalOf = null;
+  w.notify(`${v.name} освобождается от вассальной зависимости${s ? ' от ' + s.name : ''}.`, 'info');
+  return true;
+}
+export function vassalLabel(w, nation) {
+  const s = suzerainOf(w, nation);
+  return s ? `вассал ${s.name}` : '';
+}
+// Можно ли поглотить цель: вассала нельзя присоединить к третьим силам.
+export function unionBlocked(w, into, target) {
+  if (mech(w).vassals && target.vassalOf && target.vassalOf !== into.id) {
+    return `Вассал ${target.name} не может быть присоединён к третьей силе (сюзерен — ${w.nations[target.vassalOf] ? w.nations[target.vassalOf].name : '—'}).`;
+  }
+  return null;
+}
+function tickVassals(w) {
+  for (const n of Object.values(w.nations)) {
+    if (!n.vassalOf) continue;
+    if (!w.nations[n.vassalOf] || w.nations[n.vassalOf].area <= 0) n.vassalOf = null;
+  }
+}
+
+// ---------------------------------------------------------------- 30. торговые пути
+function markerNation(w, m) {
+  const idx = w.cellOfWorld(m.x, m.y);
+  const o = idx >= 0 ? w.owner[idx] : 0;
+  return o && w.nations[o] ? o : 0;
+}
+export function isHarborMarker(m) {
+  if (!m) return false;
+  const cfg = BALANCE.tradeRoutes;
+  const nm = String(m.name || '').toLowerCase();
+  if (cfg.markerWords.some(x => nm.includes(x))) return true;
+  if ((cfg.icons || []).includes(String(m.icon || ''))) return true;
+  return m.shrine !== true && m.harbor === true;
+}
+export function tradeRoutes(w) {
+  const cfg = BALANCE.tradeRoutes;
+  const pts = [];
+  for (const m of (w.markers || [])) {
+    if (!isHarborMarker(m)) continue;
+    const nid = markerNation(w, m) || m.nationId || 0;
+    if (!nid || !w.nations[nid] || w.nations[nid].area <= 0) continue;
+    pts.push({ id: m.id, x: m.x, y: m.y, nationId: nid, name: m.name });
+  }
+  const used = new Set(), routes = [];
+  const pairs = [];
+  for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) {
+    if (pts[i].nationId === pts[j].nationId) continue;
+    const d = Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y);
+    if (d <= (cfg.maxDist || 320) && d > 1) pairs.push({ a: pts[i], b: pts[j], d });
+  }
+  pairs.sort((p, q) => p.d - q.d);
+  for (const p of pairs) {
+    if (used.has(p.a.id) || used.has(p.b.id)) continue;
+    used.add(p.a.id); used.add(p.b.id);
+    routes.push({
+      id: `${p.a.id}-${p.b.id}`, a: p.a.id, b: p.b.id, nationA: p.a.nationId, nationB: p.b.nationId,
+      from: { x: p.a.x, y: p.a.y }, to: { x: p.b.x, y: p.b.y },
+      label: `${p.a.name} — ${p.b.name}`,
+    });
+  }
+  return routes;
+}
+function tickTrade(w) {
+  if (!mech(w).tradeRoutes) return;
+  const cfg = BALANCE.tradeRoutes;
+  if (w.turnNumber % Math.max(1, cfg.every || 3) !== 1) return;
+  for (const r of tradeRoutes(w)) {
+    for (const nid of [r.nationA, r.nationB]) {
+      const n = w.nations[nid];
+      if (!n) continue;
+      n.culture = Math.round(((Number(n.culture) || 0) + (cfg.culture || 1)) * 10) / 10;
+      n.tradeSpices = (n.tradeSpices || 0) + (cfg.spice || 6);
+    }
+    const a = w.nations[r.nationA], b = w.nations[r.nationB];
+    if (a && b) w.notify(`Торговый путь ${a.name} — ${b.name} принёс приправы и культуру обоим концам.`, 'info');
+  }
+}
+
+// ---------------------------------------------------------------- 31. открытия (технологии)
+export function hasTech(nation, id) { return !!(nation && Array.isArray(nation.techs) && nation.techs.includes(id)); }
+export function techDef(id) { return (BALANCE.techs.list || []).find(t => t.id === id) || null; }
+export function availableTechs(nation) {
+  return (BALANCE.techs.list || []).filter(t => !hasTech(nation, t.id) && (t.req || []).every(r => hasTech(nation, r)));
+}
+export function researchTech(w, nation, id) {
+  if (!nation) return null;
+  const def = techDef(id);
+  if (!def || hasTech(nation, id)) return null;
+  if (!(def.req || []).every(r => hasTech(nation, r))) { w.notify(`Сначала нужно открытие «${techDef(def.req[0])?.ru || def.req[0]}».`, 'warn'); return null; }
+  if (!Array.isArray(nation.techs)) nation.techs = [];
+  nation.techs.push(id);
+  w.notify(`${nation.name} открывает «${def.ru}»: ${def.desc}`, 'ok');
+  return def;
+}
+export function canResearch(w, nation) {
+  // «Мореходство» и чудеса: при включённых открытиях чудеса требуют «Каменное зодчество»
+  return availableTechs(nation);
+}
+function tickTechs(w) {
+  for (const n of Object.values(w.nations)) {
+    if (n.area <= 0) continue;
+    if (!Array.isArray(n.techs)) n.techs = [];
+    if (!mech(w).techs) continue;
+    if (!n.research || hasTech(n, n.research)) {
+      const av = availableTechs(n);
+      n.research = av.length ? av[0].id : null;
+    }
+    if (!n.research) continue;
+    if (n.researchProgress == null) n.researchProgress = 0;
+    n.researchProgress += Math.max(1, BALANCE.techs.autoCulture || 1);
+    if (n.researchProgress >= (BALANCE.techs.cost || 8)) {
+      n.researchProgress = 0;
+      if (researchTech(w, n, n.research)) {
+        const av = availableTechs(n);
+        n.research = av.length ? av[0].id : null;
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------- 32. морские переходы и колонии
+export function hasLighthouseNear(w, nation, wx, wy) {
+  return (w.wonders || []).some(q => q.wonderId === 'lighthouse' && q.nationId === nation.id &&
+    Math.hypot(q.x - wx, q.y - wy) <= (BALANCE.wonders.radiusPx || 70) * 1.6);
+}
+// Есть ли путь по воде (не длиннее maxWater клеток) от владений нации до клетки idx.
+function waterDistance(w, nationId, idx) {
+  const { gridW, gridH, owner, biomes } = w;
+  const maxW = BALANCE.naval.maxWater || 3;
+  const startX = idx % gridW, startY = (idx / gridW) | 0;
+  const q = [[startX, startY, 0]], seen = new Set([idx]);
+  while (q.length) {
+    const [x, y, d] = q.shift();
+    const i = y * gridW + x;
+    if (owner[i] === nationId) return d;
+    if (biomes[i] && d > 0) continue; // суша без владельца — не пропускаем (кроме старта)
+    if (d >= maxW) continue;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= gridW || ny >= gridH) continue;
+      const ni = ny * gridW + nx;
+      if (seen.has(ni)) continue;
+      seen.add(ni);
+      q.push([nx, ny, d + 1]);
+    }
+  }
+  return -1;
+}
+export function placeNavalColony(w, wx, wy) {
+  const action = w.turn.action;
+  const nation = w.selectedNation();
+  if (!nation || !action || action.kind !== 'naval_expedition') return false;
+  const idx = w.cellOfWorld(wx, wy);
+  if (idx < 0 || !w.biomes[idx]) { w.notify('Колонию можно основать только на суше за водой.', 'warn'); return false; }
+  if (w.owner[idx] === nation.id) { w.notify('Эта земля уже ваша.', 'info'); return false; }
+  if (w.owner[idx] !== 0 && !hasLighthouseNear(w, nation, wx, wy)) { w.notify('Заморский плацдарм можно основать только на свободной земле.', 'warn'); return false; }
+  const strict = !!(mech(w).techs && w.settings?.mechanics?.naval !== true);
+  const seafaring = hasTech(nation, 'seafaring') || hasLighthouseNear(w, nation, wx, wy);
+  if (strict && !seafaring) { w.notify('Для морской экспедиции нужно открытие «Мореходство» (или Маяк рядом).', 'warn'); return false; }
+  const wd = waterDistance(w, nation.id, idx);
+  if (wd < 0 && !seafaring) { w.notify('Слишком далеко: колония должна быть за водой не дальше ' + (BALANCE.naval.maxWater || 3) + ' клеток от ваших владений.', 'warn'); return false; }
+  const center = w.cellCenter(idx);
+  const want = Math.max(1, BALANCE.naval.colonyCells || 9);
+  const radiusPx = Math.max(w.cellW, w.cellH) * Math.sqrt(want) * 1.05;
+  const { gridW, gridH, cellW, cellH, owner, biomes } = w;
+  const cgy = Math.floor(center.y / cellH), cgx = Math.floor(center.x / cellW);
+  const rgx = Math.ceil(radiusPx / cellW) + 1, rgy = Math.ceil(radiusPx / cellH) + 1;
+  const cands = [];
+  for (let gy = Math.max(0, cgy - rgy); gy <= Math.min(gridH - 1, cgy + rgy); gy++) {
+    for (let gx = Math.max(0, cgx - rgx); gx <= Math.min(gridW - 1, cgx + rgx); gx++) {
+      const i = gy * gridW + gx;
+      if (!biomes[i] || owner[i] !== 0) continue;
+      const d = Math.hypot((gx + 0.5) * cellW - center.x, (gy + 0.5) * cellH - center.y);
+      if (d > radiusPx) continue;
+      cands.push([d, i]);
+    }
+  }
+  cands.sort((a, b) => a[0] - b[0]);
+  let added = 0;
+  for (const [, i] of cands) {
+    if (added >= want) break;
+    owner[i] = nation.id; nation.area++; added++;
+  }
+  if (!added) { w.notify('Рядом нет свободной земли для колонии.', 'warn'); return false; }
+  // маршрут-стрелка от ближайшей своей клетки к колонии
+  let best = null, bd = Infinity;
+  for (let i = 0; i < owner.length; i += 1) {
+    if (owner[i] !== nation.id) continue;
+    const c = w.cellCenter(i);
+    const d = Math.hypot(c.x - center.x, c.y - center.y);
+    if (d > 0 && d < bd) { bd = d; best = c; }
+  }
+  if (!Array.isArray(nation.navalRoutes)) nation.navalRoutes = [];
+  if (best) nation.navalRoutes.push({ x1: best.x, y1: best.y, x2: center.x, y2: center.y, turn: w.turnNumber });
+  nation.colonies = (nation.colonies || 0) + 1;
+  w.notify(`${nation.name} основала заморскую колонию (${added} клеток).`, 'ok');
+  recordStat(w, nation, 'built');
+  w.turn.phase = 'done';
+  return true;
+}
+
+// ---------------------------------------------------------------- 34. «Погода супа»: великие события мира
+export function worldEventDef(id) { return (BALANCE.worldEvents.list || []).find(e => e.id === id) || null; }
+function tickWorldEvents(w) {
+  if (!mech(w).worldEvents) {
+    if (w.worldEvent) w.worldEvent = null;
+    return;
+  }
+  const E = BALANCE.worldEvents;
+  if (w.worldEvent && w.turnNumber >= (w.worldEvent.untilTurn || 0)) {
+    w.notify(`Великое событие «${w.worldEvent.ru}» завершилось.`, 'info');
+    w.worldEvent = null;
+  }
+  if (!w.worldEvent && w.turnNumber >= (w._nextEventTurn || 1) && w.turnNumber >= 3) {
+    const def = w.rng.pick(E.list);
+    w.worldEvent = { id: def.id, ru: def.ru, desc: def.desc, sinceTurn: w.turnNumber, untilTurn: w.turnNumber + (E.duration || 4) };
+    w._nextEventTurn = w.turnNumber + (E.everyTurns || 12);
+    w.notify(`Погода супа: «${def.ru}» — ${def.desc}. (до хода ${w.worldEvent.untilTurn})`, 'ok');
+  }
+}
+
+// ---------------------------------------------------------------- 35. эпидемии
+export function activeEpidemics(w) {
+  return (w.epidemics || []).filter(e => e && (e.turnsLeft || 0) > 0);
+}
+export function startEpidemic(w, wx, wy, opts = {}) {
+  const idx = w.cellOfWorld(wx, wy);
+  const nation = idx >= 0 ? nationAtCell(w, idx) : null;
+  if (!nation) { w.notify('Очаг эпидемии нужно указать на территории нации.', 'warn'); return null; }
+  if (!Array.isArray(w.epidemics)) w.epidemics = [];
+  if ((mech(w).epidemics) && w.epidemics.length >= (BALANCE.epidemics.maxActive || 3)) w.epidemics.shift();
+  const c = w.cellCenter(idx);
+  const ep = {
+    id: (w.nextIds.epidemic = (w.nextIds.epidemic || 0) + 1), x: c.x, y: c.y, nationId: nation.id,
+    turnsLeft: (BALANCE.epidemics.turns || 3) + (opts.extraTurns || 0),
+    radius: Math.max(w.cellW, w.cellH) * (BALANCE.epidemics.radiusCells || 3),
+  };
+  w.epidemics.push(ep);
+  w.notify(`Эпидемия вспыхнула в ${nation.name}! Очаг будет расползаться по границам и торговым путям.`, 'warn');
+  return ep;
+}
+export function quarantine(w, epId = null) {
+  const list = activeEpidemics(w);
+  if (!list.length) return false;
+  const ep = epId == null ? list[0] : list.find(e => e.id === epId);
+  if (!ep) return false;
+  const cost = BALANCE.epidemics.quarantineCost || 400;
+  const nation = w.selectedNation();
+  if (!nation || nation.id !== ep.nationId) { w.notify('Карантин может объявить только пострадавшая нация.', 'warn'); return false; }
+  if (w.turn.phase === 'active' && w.turn.budget >= cost) w.turn.budget -= cost;
+  else if ((Number(nation.culture) || 0) >= 0 && w.turn.phase !== 'active') { /* бесплатно вне хода рисования */ }
+  else if (w.turn.phase === 'active') { w.notify('Недостаточно запаса кисти для карантина.', 'warn'); return false; }
+  w.epidemics = (w.epidemics || []).filter(e => e.id !== ep.id);
+  w.notify(`${nation.name} сожгла карантин: волна эпидемии остановлена.`, 'ok');
+  return true;
+}
+function tickEpidemics(w) {
+  if (!Array.isArray(w.epidemics) || !w.epidemics.length) return;
+  const cfg = BALANCE.epidemics;
+  const spread = !!mech(w).epidemics;
+  const routes = mech(w).tradeRoutes ? tradeRoutes(w) : [];
+  const next = [];
+  for (const ep of w.epidemics) {
+    if (!ep || (ep.turnsLeft || 0) <= 0) continue;
+    const victim = w.nations[ep.nationId];
+    if (!victim || victim.area <= 0) { continue; }
+    // стираем до spreadPerTurn клеток рядом с очагом
+    const cells = cellsOfNation(w, victim.id)
+      .map(i => { const c = w.cellCenter(i); return [Math.hypot(c.x - ep.x, c.y - ep.y), i]; })
+      .filter(([d]) => d <= ep.radius)
+      .sort((a, b) => a[0] - b[0]);
+    let erased = 0;
+    const pool = cells.map(x => x[1]);
+    const want = Math.min(pool.length, Math.max(1, spread ? (cfg.spreadPerTurn || 4) : 3));
+    const picked = [];
+    for (let k = 0; k < want && pool.length; k++) {
+      const j = w.rng.int(0, pool.length - 1);
+      picked.push(pool.splice(j, 1)[0]);
+    }
+    erased = eraseCells(w, victim, picked);
+    if (erased) w.notify(`Эпидемия в ${victim.name}: стёрто ${erased} клеток.`, 'warn');
+    const didn = w.nations[victim.id];
+    if (spread && didn && didn.area > 0) {
+      // перескок по торговым путям
+      if (routes.length && w.rng.next() < (cfg.jumpChance ?? 0.5)) {
+        const via = routes.find(r => (r.nationA === didn.id || r.nationB === didn.id));
+        if (via) {
+          const otherId = via.nationA === didn.id ? via.nationB : via.nationA;
+          const other = w.nations[otherId];
+          if (other && other.area > 0 && !w.epidemics.some(e => e.nationId === otherId) && !next.some(e => e.nationId === otherId)) {
+            const oc = cellsOfNation(w, otherId);
+            if (oc.length) {
+              const c = w.cellCenter(w.rng.pick(oc));
+              next.push({ id: (w.nextIds.epidemic = (w.nextIds.epidemic || 0) + 1), x: c.x, y: c.y, nationId: otherId, turnsLeft: Math.max(1, (cfg.turns || 3) - 1), radius: ep.radius });
+              w.notify(`Эпидемия перекинулась по торговому пути на ${other.name}.`, 'warn');
+            }
+          }
+        }
+      }
+      // соседняя нация по границе
+      if (didn && didn.area > 0 && !next.some(e => e.nationId === didn.id) && w.rng.next() < 0.35) {
+        const adj = new Set();
+        for (const i of picked) {
+          const gx = i % w.gridW, gy = (i / w.gridW) | 0;
+          for (const j of [gx > 0 ? i - 1 : -1, gx < w.gridW - 1 ? i + 1 : -1, gy > 0 ? i - w.gridW : -1, gy < w.gridH - 1 ? i + w.gridW : -1]) {
+            if (j >= 0 && w.owner[j] && w.owner[j] !== didn.id) adj.add(w.owner[j]);
+          }
+        }
+        const adjIds = [...adj].filter(id => w.nations[id] && w.nations[id].area > 0);
+        if (adjIds.length) {
+          const nid = w.rng.pick(adjIds);
+          const c = w.cellCenter(picked[0]);
+          next.push({ id: (w.nextIds.epidemic = (w.nextIds.epidemic || 0) + 1), x: c.x, y: c.y, nationId: nid, turnsLeft: Math.max(1, (cfg.turns || 3) - 1), radius: ep.radius });
+          w.notify(`Зараза перешла по границе на ${w.nations[nid].name}.`, 'warn');
+        }
+      }
+    }
+    ep.turnsLeft--;
+    if (ep.turnsLeft > 0) next.push(ep);
+    else w.notify(`Эпидемия${w.nations[ep.nationId] ? ' в ' + w.nations[ep.nationId].name : ''} угасла.`, 'info');
+  }
+  w.epidemics = next;
+}
+export function epidemicOverlay(w) {
+  return activeEpidemics(w).map(e => ({ x: e.x, y: e.y, radius: e.radius || 30, intensity: 0.85, nationId: e.nationId }));
+}
+
+// ---------------------------------------------------------------- 37. чудеса света
+export function availableWonders(w) {
+  const built = new Set((w.wonders || []).map(q => q.wonderId));
+  return (BALANCE.wonders.list || []).filter(x => !built.has(x.id));
+}
+export function hasWonder(w, nation, wonderId) {
+  return !!nation && (w.wonders || []).some(q => q.wonderId === wonderId && q.nationId === nation.id);
+}
+export function buildWonder(w, wonderId, wx, wy) {
+  const nation = w.selectedNation();
+  if (!nation) return null;
+  const idx = w.cellOfWorld(wx, wy);
+  if (idx < 0 || w.owner[idx] !== nation.id) { w.notify('Чудо света можно построить только на своей территории.', 'warn'); return null; }
+  const def = (BALANCE.wonders.list || []).find(x => x.id === wonderId);
+  if (!def) return null;
+  if ((w.wonders || []).some(q => q.wonderId === wonderId)) { w.notify(`«${def.ru}» уже построено в другом месте мира.`, 'warn'); return null; }
+  if (!Array.isArray(w.wonders)) w.wonders = [];
+  const c = w.cellCenter(idx);
+  const q = { id: w.nextIds.wonder = (w.nextIds.wonder || 0) + 1, wonderId: def.id, ru: def.ru, icon: def.icon, nationId: nation.id, x: c.x, y: c.y, turn: w.turnNumber };
+  w.wonders.push(q);
+  w.notify(`${nation.name} возводит чудо света «${def.ru}»: ${def.desc}`, 'ok');
+  recordStat(w, nation, 'built');
+  w.turn.phase = 'done';
+  return q;
+}
+function tickWonders(w) {
+  for (const q of (w.wonders || [])) {
+    const n = w.nations[q.nationId];
+    if (!n || n.area <= 0) continue;
+    if (q.wonderId === 'library' && (q.lastCultureTurn || 0) !== w.turnNumber) {
+      q.lastCultureTurn = w.turnNumber;
+      if (mech(w).culture || true) n.culture = Math.round(((Number(n.culture) || 0) + 2) * 10) / 10;
+    }
+  }
+}
+
+// ---------------------------------------------------------------- общие множители
+export function budgetMult(w, nation) {
+  if (!nation) return 1;
+  let m = 1;
+  if (nation.imperial) m *= BALANCE.imperial.dp || 1.1;
+  if (nation.goldenAge && (nation.goldenAge.untilTurn || 0) >= w.turnNumber) m *= BALANCE.goldenAge.dp || 1.25;
+  if (mech(w).techs) {
+    for (const t of (BALANCE.techs.list || [])) if (t.budget && hasTech(nation, t.id)) m *= t.budget;
+  }
+  if (mech(w).vassals) {
+    const s = suzerainOf(w, nation);
+    if (s) m *= 1 - (BALANCE.vassals.tributePct || 0.2);
+    else {
+      const vs = vassalsOf(w, nation.id).length;
+      if (vs) m *= 1 + Math.min(BALANCE.vassals.maxSuzerainBonus || 0.6, vs * (BALANCE.vassals.tributePct || 0.2));
+    }
+  }
+  return m;
+}
+export function cellCostMult(w, idx, painter, oldNation) {
+  let m = 1;
+  const c = w.cellCenter(idx);
+  // чудеса-защитники (Великая стена, Дворец у столицы) — обороняющегося
+  if (oldNation) {
+    for (const q of (w.wonders || [])) {
+      if (q.nationId !== oldNation.id || q.wonderId !== 'great_wall') continue;
+      if (Math.hypot(c.x - q.x, c.y - q.y) <= (BALANCE.wonders.radiusPx || 70)) m *= BALANCE.wonders.wallCostMult || 1.6;
+    }
+    if (oldNation.capital && hasWonder(w, oldNation, 'palace')) {
+      const r = (BALANCE.capitals.radiusPx || 18) * (BALANCE.wonders.palaceMult || 1.5);
+      if (Math.hypot(c.x - oldNation.capital.x, c.y - oldNation.capital.y) <= r) m *= BALANCE.capitals.costMult || 2.5;
+    }
+    if (painter && mech(w).techs && hasTech(painter, 'gunpowder')) m *= 0.85;
+    // королевский брак: общая граница дешевле для обеих
+    const mb = painter && painter.marriage;
+    if (mb && mb.withId === oldNation.id && (mb.untilTurn || 0) >= w.turnNumber) m *= BALANCE.marriage.borderCost || 0.8;
+  }
+  if (mech(w).techs && painter) {
+    for (const t of (BALANCE.techs.list || [])) if (t.foreignCost && hasTech(painter, t.id) && oldNation) m *= t.foreignCost;
+  }
+  if (w.worldEvent) {
+    const def = worldEventDef(w.worldEvent.id);
+    if (def && def.costMult) {
+      if (def.costMult.all) m *= def.costMult.all;
+      if (def.costMult[w.biomes[idx]]) m *= def.costMult[w.biomes[idx]];
+    }
+  }
+  return m;
+}
+export function drawWeightMult(w, cardId) {
+  let m = 1;
+  const nation = w.selectedNation ? w.selectedNation() : null;
+  if (nation) {
+    if (nation.imperial && ['split_regular', 'split_small', 'disaster'].includes(cardId)) m *= BALANCE.imperial.splitMult || 1.25;
+    if (cardId === 'disaster' && nation.imperial) m *= (BALANCE.imperial.disasterMult || 1.2) / (BALANCE.imperial.splitMult || 1.25) || 1;
+    if (mech(w).techs) {
+      for (const t of (BALANCE.techs.list || [])) if (t.cardW && t.cardW[cardId] && hasTech(nation, t.id)) m *= t.cardW[cardId];
+      if (cardId === 'wonder' && !hasTech(nation, 'masonry') && (BALANCE.traitW || true)) m *= 0.6;
+      if (cardId === 'naval_expedition' && !hasTech(nation, 'seafaring') && !hasWonder(w, nation, 'lighthouse')) m *= 0.75;
+    }
+    if (cardId === 'union' && nation.marriage && (nation.marriage.untilTurn || 0) >= w.turnNumber) m *= BALANCE.marriage.unionMult || 2;
+    if (cardId === 'heir' && (mech(w).dynasties || (nation.dynasty && nation.dynasty.rulers > 1))) m *= 1.2;
+  }
+  if (w.worldEvent) {
+    const def = worldEventDef(w.worldEvent.id);
+    if (def && def.cardW && def.cardW[cardId]) m *= def.cardW[cardId];
+  }
+  return m;
+}
+
+// ---------------------------------------------------------------- 44–66, 74. новые карты колоды
+function otherNations(w, nation) {
+  return w.activeNationIds.filter(id => id !== nation.id && w.nations[id].area > 0).map(id => w.nations[id]);
+}
+function randomOtherCell(w, nation, pred = null) {
+  const cands = [];
+  for (let i = 0; i < w.owner.length; i++) {
+    const o = w.owner[i];
+    if (!o || o === nation.id || !w.nations[o] || w.nations[o].area <= 0) continue;
+    if (pred && !pred(w.nations[o], i)) continue;
+    cands.push(i);
+  }
+  return cands.length ? w.cellCenter(w.rng.pick(cands)) : null;
+}
+function smallUnrest(w, nation, share = null, label = 'Смута') {
+  if (!nation || nation.area < 4) return 0;
+  const frac = share != null ? share : (BALANCE.unrest.share || 0.15);
+  const want = Math.max(1, Math.floor(nation.area * frac));
+  const chunk = w.randomChunk(nation.id, want, 1, { keepRemainderConnected: true });
+  if (!chunk.length) return 0;
+  const n = eraseCells(w, nation, chunk);
+  if (n) w.notify(`${label}: ${nation.name} теряет ${n} клеток окраин.`, 'warn');
+  return n;
+}
+function forceTribute(w, from, to, pct = BALANCE.tributeCard && 0.25) {
+  const turn = w.turnNumber + 1;
+  from.tributeOwed = { to: to.id, pct, turn };
+  to.tributeIn = { from: from.id, pct, turn };
+  w.notify(`${from.name} обязуется платить дань ${to.name}: ${Math.round(pct * 100)}% запаса кисти следующего хода.`, 'ok');
+}
+function forceBorderPact(w, a, b) {
+  if (!Array.isArray(w.pacts)) w.pacts = [];
+  const ex = w.pacts.find(p => p.type === 'border' && ((p.a === a.id && p.b === b.id) || (p.a === b.id && p.b === a.id)) && (p.untilTurn || 0) >= w.turnNumber);
+  if (ex) { w.notify(`Пакт о границах между ${a.name} и ${b.name} уже действует.`, 'info'); return ex; }
+  const pact = { id: (w.nextPacts = (w.nextPacts || 0) + 1), type: 'border', a: a.id, b: b.id, sinceTurn: w.turnNumber, untilTurn: w.turnNumber + (BALANCE.pacts.borderTurns || 4) };
+  w.pacts.push(pact);
+  w.notify(`Пакт о границах между ${a.name} и ${b.name} заключён (до хода ${pact.untilTurn}).`, 'ok');
+  return pact;
+}
+function provokeSplit(w, target, share = 0.2) {
+  if (!target || target.area < 12) return null;
+  const want = Math.max(3, Math.min(target.area - 8, Math.floor(target.area * share)));
+  const chunk = w.randomChunk(target.id, want, 3, { keepRemainderConnected: true });
+  if (!chunk.length) return null;
+  const origin = w.originFromNation(target);
+  const child = w.createNation({ name: w.randomNationName(), color: w.randomColor(), originId: origin.id, faithId: target.faithId });
+  for (const idx of chunk) {
+    if (w.owner[idx] !== target.id) continue;
+    w.owner[idx] = child.id; target.area--; child.area++;
+  }
+  recordStat(w, target, 'splits');
+  w.notify(`Интрига удалась: от ${target.name} откололась ${child.name}.`, 'warn');
+  return child;
+}
+// Применить карту волны 3: возвращает true, если вид карты обработан (аналог switch в world._applyPlayedCard).
+export function applyCard(w, nation, def) {
+  const kind = def.kind;
+  const needNation = () => { if (!nation) { w.notify('Сначала выберите нацию.', 'warn'); return false; } return true; };
+  switch (kind) {
+    case 'great_discovery': {
+      if (!needNation()) return false;
+      if (!Array.isArray(nation.techs)) nation.techs = [];
+      const opts = availableTechs(nation);
+      if (!opts.length) { w.notify(`Все открытия уже сделаны — ${nation.name} получает 3 культуры.`, 'info'); nation.culture = Math.round(((Number(nation.culture) || 0) + 3) * 10) / 10; w.turn.phase = 'done'; return true; }
+      const want = opts.find(t => t.id === nation.research) || opts[0];
+      researchTech(w, nation, want.id);
+      w.turn.phase = 'done';
+      return true;
+    }
+    case 'wonder': {
+      if (!needNation()) return false;
+      const av = availableWonders(w);
+      if (!av.length) {
+        // «Великая стройка»: чудеса закончились — культура и приправы нации
+        nation.culture = (Number(nation.culture) || 0) + 4;
+        w.notify(`Все чудеса света уже построены: ${nation.name} получает 4 культуры.`, 'info');
+        w.turn.phase = 'done';
+        return true;
+      }
+      w.turn.phase = 'active';
+      w.turn.action = { kind: 'wonder', mode: 'place', options: av.map(x => x.id) };
+      return true;
+    }
+    case 'naval_expedition': {
+      if (!needNation()) return false;
+      w.turn.phase = 'active';
+      w.turn.action = { kind: 'naval_expedition', mode: 'place' };
+      return true;
+    }
+    case 'imperial': {
+      if (!needNation()) return false;
+      const minArea = BALANCE.imperial.minArea || 150;
+      nation.imperial = true;
+      w.notify(`${nation.name} провозглашает себя империей! +10% к запасу кисти навсегда, но расколы и катастрофы станут чаще.`, 'ok');
+      w.turn.phase = 'done';
+      return true;
+    }
+    case 'great_migration': {
+      if (!needNation()) return false;
+      if (nation.area < 2) { w.notify('Нечего переселять: у нации слишком мало земли.', 'warn'); return false; }
+      w.turn.phase = 'active';
+      w.turn.budget = 0; w.turn.budgetMax = 0;
+      w.turn.action = { kind: 'migration', mode: 'erase', phase: 'erase', erased: 0, areaBefore: nation.area, great: true };
+      return true;
+    }
+    case 'reformation': {
+      if (!needNation()) return false;
+      if (!nation.faithId || !w.faiths[nation.faithId]) { w.notify('У нации нет религии — реформировать нечего.', 'warn'); return false; }
+      if (!reformReligion(w)) { w.turn.phase = 'done'; return false; }
+      return true;
+    }
+    case 'crusade': {
+      if (!needNation()) return false;
+      if (!nation.faithId || !w.faiths[nation.faithId]) { w.notify('Для крестового похода нужна религия.', 'warn'); return false; }
+      if (!otherNations(w, nation).some(n => n.faithId !== nation.faithId)) { w.notify('Все соседи уже исповедуют вашу веру.', 'info'); w.turn.phase = 'done'; return true; }
+      w.turn.phase = 'active';
+      w.turn.action = { kind: 'crusade', mode: 'pick', left: BALANCE.crusade.maxTargets || 3, done: 0 };
+      return true;
+    }
+    case 'plague': {
+      w.turn.phase = 'active';
+      w.turn.action = { kind: 'plague', mode: 'place' };
+      return true;
+    }
+    case 'golden_age': {
+      if (!needNation()) return false;
+      nation.goldenAge = { untilTurn: w.turnNumber + (BALANCE.goldenAge.turns || 3) };
+      w.notify(`Золотой век ${nation.name}: +25% к запасу кисти и дешевле развитие своей земли (до хода ${nation.goldenAge.untilTurn}).`, 'ok');
+      w.turn.phase = 'done';
+      return true;
+    }
+    case 'tribute': {
+      if (!needNation()) return false;
+      w.turn.phase = 'active';
+      w.turn.action = { kind: 'tribute', mode: 'pick' };
+      return true;
+    }
+    case 'border_pact': {
+      if (!needNation()) return false;
+      w.turn.phase = 'active';
+      w.turn.action = { kind: 'border_pact', mode: 'pick' };
+      return true;
+    }
+    case 'intrigue': {
+      if (!needNation()) return false;
+      w.turn.phase = 'active';
+      w.turn.action = { kind: 'intrigue', mode: 'pick' };
+      return true;
+    }
+    case 'royal_marriage': {
+      if (!needNation()) return false;
+      w.turn.phase = 'active';
+      w.turn.action = { kind: 'royal_marriage', mode: 'pick' };
+      return true;
+    }
+    case 'secularization': {
+      if (!needNation()) return false;
+      nation.secularUntil = w.turnNumber + 3;
+      nation.faithId = null;
+      nation.culture = Math.round(((Number(nation.culture) || 0) + 4) * 10) / 10;
+      w.notify(`${nation.name} становится светским государством: религия утрачена, +4 культуры, 3 хода иммунитета к обращению.`, 'ok');
+      w.turn.phase = 'done';
+      return true;
+    }
+    case 'heir': {
+      if (!needNation()) return false;
+      const prev = nation.leader || {};
+      const oldTrait = (prev.traits && prev.traits[0]) || null;
+      const nl = w.generateLeader();
+      if (oldTrait) nl.traits = [oldTrait];
+      if (nation.dynasty) {
+        nation.dynasty.rulers = (nation.dynasty.rulers || 1) + 1;
+        nl.name = `${w.randomLeaderName()} ${romanFor(nation.dynasty.rulers)}`;
+      }
+      nl.yearsInPower = 0; nl.areaGained = 0; nl.title = null;
+      nation.leader = nl;
+      w.notify(`${nation.name}: новый лидер ${nl.name} — наследник${oldTrait && TRAIT_MAP[oldTrait] ? ' с чертой «' + TRAIT_MAP[oldTrait].name + '»' : ''}${nation.dynasty ? ', ' + dynastyLabel(w, nation) : ''}.`, 'info');
+      w.turn.phase = 'done';
+      return true;
+    }
+    case 'unrest': {
+      if (!needNation()) return false;
+      smallUnrest(w, nation, BALANCE.unrest.share || 0.15, 'Смута');
+      w.turn.phase = 'done';
+      return true;
+    }
+    case 'annex_tribe': {
+      if (!needNation()) return false;
+      if (!otherNations(w, nation).some(n => n.isTribe)) { w.notify('Поблизости нет племён для присоединения.', 'info'); w.turn.phase = 'done'; return true; }
+      w.turn.phase = 'active';
+      w.turn.action = { kind: 'annex_tribe', mode: 'pick' };
+      return true;
+    }
+    case 'grand_construction': {
+      if (!needNation()) return false;
+      w.turn.phase = 'active';
+      w.turn.action = { kind: 'grand_construction', mode: 'place', point: null };
+      return true;
+    }
+    case 'raid': {
+      if (!needNation()) return false;
+      w.turn.phase = 'active';
+      w.turn.action = { kind: 'raid', mode: 'pick' };
+      return true;
+    }
+    case 'tolerance_edict': {
+      if (!needNation()) return false;
+      nation.toleranceUntil = w.turnNumber + 3;
+      w.notify(`${nation.name}: указ о веротерпимости — все религии дают культуру, чужое обращение не действует (3 хода).`, 'ok');
+      if (mech(w).culture) nation.culture = Math.round(((Number(nation.culture) || 0) + 1) * 10) / 10;
+      w.turn.phase = 'done';
+      return true;
+    }
+    case 'joker': {
+      const options = rollJokerOptions(w);
+      w.turn.phase = 'joker';
+      w.turn.action = { kind: 'joker', mode: 'choose', options };
+      return true;
+    }
+    default: return false;
+  }
+}
+// Доступность карт волны 3 (вызывается из world.cardAvailable как запасной вариант).
+export function cardAvailable(w, cardId) {
+  const def = CARD_MAP[cardId];
+  if (!def) return false;
+  const nation = w.selectedNation();
+  const kind = def.kind;
+  const other = !!nation && otherNations(w, nation).length > 0;
+  switch (kind) {
+    case 'great_discovery': return !!nation;
+    case 'wonder': return !!nation;
+    case 'naval_expedition': return !!nation && nation.area > 0;
+    case 'imperial': return !!nation && !nation.imperial && nation.area >= Math.floor((BALANCE.imperial.minArea || 150) * 0.5);
+    case 'great_migration': return !!nation && nation.area >= 2;
+    case 'reformation': return !!nation && !!nation.faithId && !!w.faiths[nation.faithId];
+    case 'crusade': return !!nation && !!nation.faithId && !!w.faiths[nation.faithId] && otherNations(w, nation).some(n => n.faithId !== nation.faithId);
+    case 'plague': return w.activeNationIds.length > 0;
+    case 'golden_age': return !!nation;
+    case 'tribute':
+    case 'border_pact':
+    case 'intrigue':
+    case 'royal_marriage':
+    case 'raid': return !!nation && other;
+    case 'secularization': return !!nation && (!!nation.faithId || true);
+    case 'heir': return !!nation;
+    case 'unrest': return !!nation && nation.area >= 6;
+    case 'annex_tribe': return !!nation && otherNations(w, nation).some(n => n.isTribe);
+    case 'grand_construction': return !!nation && nation.area >= 4;
+    case 'tolerance_edict': return !!nation;
+    case 'joker': return true;
+    default: return false;
+  }
+}
+// Варианты для джокера: все доступные карты с ненулевым весом (кроме самого джокера, совета и миграции).
+export function rollJokerOptions(w) {
+  const entries = [];
+  for (const c of CARDS) {
+    if (!c || c.id === 'joker' || c.kind === 'council' || c.kind === 'joker' || c.id === 'migration') continue;
+    if (c.kind === 'age' && !BALANCE.ages[c.age]) continue;
+    if (!w.cardAvailable(c.id)) continue;
+    const wt = w.cardWeight(c.id);
+    if (wt > 0) entries.push({ key: c.id, weight: wt });
+  }
+  if (!entries.length) {
+    for (const id of ['expand_small', 'expand_medium', 'expand_large', 'new_nation', 'new_tribe', 'marker', 'new_leader', 'disaster']) {
+      if (w.cardAvailable(id)) entries.push({ key: id, weight: 1 });
+    }
+  }
+  // сортируем по весу убыв. и возвращаем до 12 вариантов
+  entries.sort((a, b) => b.weight - a.weight);
+  return entries.slice(0, 12).map(e => e.key);
+}
+export function resolveJoker(w, cardId) {
+  const action = w.turn.action;
+  if (w.turn.phase !== 'joker' || !action || action.kind !== 'joker') return { ok: false, reason: 'none' };
+  const options = action.options || [];
+  if (!options.includes(cardId)) return { ok: false, reason: 'invalid' };
+  const def = w.cardDef(cardId);
+  if (!def || !w.cardAvailable(cardId)) return { ok: false, reason: 'unplayable' };
+  w.turn.cardId = cardId;
+  w.turn.phase = 'offer';
+  w.turn.action = null;
+  const ok = w._applyPlayedCard(def);
+  if (!ok) {
+    w.turn.cardId = 'joker';
+    w.turn.phase = 'joker';
+    w.turn.action = action;
+    return { ok: false, reason: 'unplayable' };
+  }
+  return { ok: true, def, action: w.turn.action };
+}
+// Реформация: отделить ересь от религии нации (имя и цвет — по выбору игрока или случайные).
+export function reformReligion(w, name = null, color = null) {
+  const nation = w.selectedNation();
+  if (!nation || !nation.faithId || !w.faiths[nation.faithId]) { w.notify('У нации нет религии для реформации.', 'warn'); return null; }
+  const parentId = nation.faithId;
+  const child = splitHeresy(w, parentId, { nationId: nation.id, name: name || null, color: color || null });
+  if (!child) return null;
+  nation.culture = Math.round(((Number(nation.culture) || 0) + 2) * 10) / 10;
+  w.turn.phase = 'done';
+  return child;
+}
+// Клик по карте для карт волны 3 (режимы pick/place).
+export function handlePick(w, wx, wy) {
+  const action = w.turn.action, nation = w.selectedNation();
+  if (!action || !nation) return false;
+  const idx = w.cellOfWorld(wx, wy);
+  const target = idx >= 0 ? nationAtCell(w, idx) : null;
+  const kind = action.kind;
+  if (kind === 'crusade') {
+    if (!target || target.id === nation.id) { w.notify('Кликните по территории другой нации.', 'warn'); return false; }
+    if (!nation.faithId || !w.faiths[nation.faithId]) return false;
+    if (target.faithId === nation.faithId) { w.notify(`${target.name} уже исповедует вашу веру.`, 'info'); return false; }
+    const chk = canConvert(w, nation, target);
+    if (!chk.ok) { w.notify(chk.msg || 'Обращение не удалось.', 'warn'); return false; }
+    target.faithId = nation.faithId;
+    action.left = (action.left || 1) - 1;
+    action.done = (action.done || 0) + 1;
+    w.notify(`Крестовый поход: ${target.name} обратилась в «${w.faiths[nation.faithId].name}» (осталось целей: ${Math.max(0, action.left)}).`, 'ok');
+    const risk = (BALANCE.crusade.riskPerTarget || 0.15) * action.done;
+    if (w.rng.next() < risk) smallUnrest(w, nation, 0.1, 'Крестовый поход обернулся катастрофой');
+    const more = otherNations(w, nation).some(n => n.faithId !== nation.faithId);
+    if (action.left <= 0 || !more) w.turn.phase = 'done';
+    return true;
+  }
+  if (!target || target.id === nation.id) { w.notify('Кликните по территории другой нации.', 'warn'); return false; }
+  switch (kind) {
+    case 'tribute': {
+      const p = clamp01((BALANCE.tributeCard.refuseBase || 0.35) + (target.area > nation.area ? 0.2 : -0.15) + (target.leader && target.leader.traits[0] === 'conqueror' ? 0.15 : 0));
+      if (w.rng.next() < p) {
+        w.notify(`${target.name} отказалась платить дань ${nation.name}!`, 'warn');
+        smallUnrest(w, target, 0.1, 'Отказ от дани');
+      } else forceTribute(w, target, nation, 0.25);
+      w.turn.phase = 'done';
+      return true;
+    }
+    case 'border_pact': forceBorderPact(w, nation, target); w.turn.phase = 'done'; return true;
+    case 'intrigue': {
+      const p = clamp01((BALANCE.intrigue.baseChance || 0.6) + (nation.area - target.area) / Math.max(1, nation.area + target.area) * 0.4);
+      if (w.rng.next() < p && target.area >= 12) provokeSplit(w, target, 0.2);
+      else { w.notify(`Интрига против ${target.name} провалилась: заговор раскрыт.`, 'warn'); smallUnrest(w, nation, 0.1, 'Провал интриги'); }
+      w.turn.phase = 'done';
+      return true;
+    }
+    case 'royal_marriage': {
+      nation.marriage = { withId: target.id, untilTurn: w.turnNumber + (BALANCE.marriage.turns || 6) };
+      target.marriage = { withId: nation.id, untilTurn: w.turnNumber + (BALANCE.marriage.turns || 6) };
+      w.notify(`Династический союз: ${nation.name} и ${target.name} породнились (до хода ${nation.marriage.untilTurn}). Шанс унии вырос, общая граница дешевле.`, 'ok');
+      w.turn.phase = 'done';
+      return true;
+    }
+    case 'annex_tribe': {
+      if (!target.isTribe) { w.notify('Кликните по племени.', 'warn'); return false; }
+      for (let i = 0; i < w.owner.length; i++) if (w.owner[i] === target.id) w.owner[i] = nation.id;
+      nation.area += target.area;
+      w.notify(`${nation.name} мирно присоединила племя ${target.name}.`, 'ok');
+      recordStat(w, nation, 'unions');
+      w.killNation(target.id);
+      w.turn.phase = 'done';
+      return true;
+    }
+    case 'raid': {
+      const share = BALANCE.raid.share || 0.12;
+      const want = Math.min(BALANCE.raid.maxCells || 30, Math.max(1, Math.floor(target.area * share)));
+      const chunk = w.randomChunk(target.id, want, 1, { keepRemainderConnected: true });
+      if (!chunk.length) { w.notify('Набег не удался: не удалось захватить клетки.', 'info'); w.turn.phase = 'done'; return true; }
+      let got = 0;
+      for (const i of chunk) { if (w.owner[i] !== target.id) continue; w.owner[i] = nation.id; target.area--; nation.area++; got++; }
+      w.notify(`Набег ${nation.name} на ${target.name}: захвачено ${got} клеток.`, 'ok');
+      if (target.area <= 0) w.killNation(target.id);
+      if (w.rng.next() < (BALANCE.raid.risk || 0.3)) smallUnrest(w, nation, 0.08, 'Набег обернулся катастрофой');
+      w.turn.phase = 'done';
+      return true;
+    }
+    default: return false;
+  }
+}
+export function handlePlace(w, wx, wy) {
+  const action = w.turn.action, nation = w.selectedNation();
+  if (!action) return false;
+  switch (action.kind) {
+    case 'wonder': {
+      if (!nation) return false;
+      const opts = action.options || [];
+      const free = opts.filter(id => !(w.wonders || []).some(q => q.wonderId === id));
+      if (!free.length) { w.turn.phase = 'done'; return true; }
+      return !!buildWonder(w, free[0], wx, wy);
+    }
+    case 'plague': {
+      const ep = startEpidemic(w, wx, wy);
+      if (!ep) return false;
+      w.turn.phase = 'done';
+      return true;
+    }
+    case 'naval_expedition': return placeNavalColony(w, wx, wy);
+    case 'grand_construction': {
+      if (!nation) return false;
+      const idx = w.cellOfWorld(wx, wy);
+      if (idx < 0 || w.owner[idx] !== nation.id) { w.notify('Дорогу можно проложить только по своей территории.', 'warn'); return false; }
+      const c = w.cellCenter(idx);
+      if (!action.point) {
+        action.point = { x: c.x, y: c.y };
+        w.notify('Первый конец дороги отмечен. Укажите второй на своей территории (или тот же — отмена).', 'info');
+        return true;
+      }
+      const d = Math.hypot(c.x - action.point.x, c.y - action.point.y);
+      const nodes = Math.max(1, Math.round(d / Math.max(w.cellW, w.cellH)));
+      const gain = Math.min(10, 1 + nodes);
+      nation.culture = Math.round(((Number(nation.culture) || 0) + gain) * 10) / 10;
+      nation.tradeSpices = (nation.tradeSpices || 0) + gain * 2;
+      nation.roads = (nation.roads || 0) + 1;
+      const mx = (action.point.x + c.x) / 2, my = (action.point.y + c.y) / 2;
+      if (mx !== c.x || my !== c.y) {
+        w.markers.push({ id: w.nextIds.marker++, name: 'Дорога', x: mx, y: my, icon: '🛤', notes: '', nationId: nation.id });
+      }
+      w.notify(`Великая стройка в ${nation.name}: дорога на ${nodes} узлов принесла ${gain} культуры и ${gain * 2} припасов.`, 'ok');
+      w.turn.phase = 'done';
+      return true;
+    }
+    default: return false;
+  }
+}
+// Авто-действие ИИ для карт волны 3 (для «Котла» и прогноза).
+function autoWave3(w, nation, a) {
+  const other = otherNations(w, nation);
+  const tryPick = (list) => {
+    for (const n of list) {
+      const cells = cellsOfNation(w, n.id);
+      for (let k = 0; k < Math.min(6, cells.length); k++) {
+        const c = w.cellCenter(w.rng.pick(cells));
+        if (handlePick(w, c.x, c.y)) return true;
+      }
+    }
+    return false;
+  };
+  const own = cellsOfNation(w, nation.id);
+  const ownPoint = () => own.length ? w.cellCenter(w.rng.pick(own)) : randomLandCell(w);
+  switch (a.kind) {
+    case 'great_discovery': {
+      const id = ((a.options && a.options[0]) || null);
+      if (id && researchTech(w, nation, id)) w.turn.phase = 'done';
+      else w.turn.phase = 'done';
+      return;
+    }
+    case 'joker': {
+      const choice = pickStrategyCard(w, nation, a.options || []);
+      if (!choice || !resolveJoker(w, choice).ok) { w.turn.phase = 'done'; }
+      return;
+    }
+    case 'wonder': {
+      const p = ownPoint();
+      if (!p || !handlePlace(w, p.x, p.y)) w.turn.phase = 'done';
+      return;
+    }
+    case 'naval_expedition':
+    case 'plague': {
+      // ищем сушу за водой / свободную землю
+      let done = false;
+      for (let k = 0; k < 30 && !done; k++) {
+        const i = w.rng.int(0, w.owner.length - 1);
+        if (!w.biomes[i]) continue;
+        const c = w.cellCenter(i);
+        if (handlePlace(w, c.x, c.y)) done = true;
+      }
+      if (!done) w.turn.phase = 'done';
+      return;
+    }
+    case 'grand_construction': {
+      const p1 = ownPoint(), p2 = ownPoint();
+      if (!p1) { w.turn.phase = 'done'; return; }
+      handlePlace(w, p1.x, p1.y);
+      if (w.turn.phase === 'active') { if (!p2 || !handlePlace(w, p2.x, p2.y)) w.turn.phase = 'done'; }
+      return;
+    }
+    case 'crusade': {
+      let guard = 0;
+      while (w.turn.phase === 'active' && guard++ < 5) {
+        if (!tryPick(other)) break;
+      }
+      w.turn.phase = 'done';
+      return;
+    }
+    case 'annex_tribe': {
+      const tribes = other.filter(n => n.isTribe);
+      if (!tryPick(tribes)) w.turn.phase = 'done';
+      return;
+    }
+    case 'raid': {
+      const cands = other.slice().sort((x, y) => x.area - y.area);
+      if (!tryPick(cands)) w.turn.phase = 'done';
+      return;
+    }
+    default: {
+      if (!tryPick(other)) w.turn.phase = 'done';
+    }
+  }
+}
+// Общий тик дипломатии волны 3 в конце хода.
+function tickDiplomacy(w) {
+  for (const n of Object.values(w.nations)) {
+    if (n.goldenAge && (n.goldenAge.untilTurn || 0) < w.turnNumber) { n.goldenAge = null; }
+    if (n.marriage && ((n.marriage.untilTurn || 0) < w.turnNumber || !w.nations[n.marriage.withId])) n.marriage = null;
+    if (n.secularUntil && n.secularUntil < w.turnNumber) n.secularUntil = 0;
+    if (n.toleranceUntil && n.toleranceUntil < w.turnNumber) n.toleranceUntil = 0;
+  }
+  tickVassals(w);
+}
+// Оверлей-данные для рендерера: торговые пути (с морскими экспедициями и династическими браками),
+// чудеса, очаги болезней, тепловая сетка приправ.
+export function overlayData(w) {
+  const trade = [];
+  if (mech(w).tradeRoutes) {
+    for (const r of tradeRoutes(w)) trade.push({ from: r.from, to: r.to, label: r.label, kind: 'trade' });
+  }
+  for (const n of Object.values(w.nations || {})) {
+    for (const r of (n.navalRoutes || [])) trade.push({ from: { x: r.x1, y: r.y1 }, to: { x: r.x2, y: r.y2 }, kind: 'expedition' });
+    if (n.marriage && w.nations[n.marriage.withId] && n.id < n.marriage.withId) {
+      const a = n.capital || n.lastCenter, b = w.nations[n.marriage.withId].capital || w.nations[n.marriage.withId].lastCenter;
+      if (a && b) trade.push({ from: { x: a.x, y: a.y }, to: { x: b.x, y: b.y }, kind: 'dynasty' });
+    }
+  }
+  const wonders = (w.wonders || []).map(q => ({ x: q.x, y: q.y, name: q.ru, icon: q.icon }));
+  let spices = null;
+  if (mech(w).spices) {
+    if (w._spicesTurn !== w.turnNumber) recomputeSpices(w);
+    const grid = new Float32Array(w.gridW * w.gridH);
+    let max = 0;
+    for (const n of Object.values(w.nations || {})) max = Math.max(max, (n.spices && n.spices.total) || 0);
+    if (max > 0) {
+      for (let i = 0; i < w.owner.length; i++) {
+        const n = w.owner[i] ? w.nations[w.owner[i]] : null;
+        if (n && n.spices) grid[i] = Math.min(1, (n.spices.total || 0) / max);
+      }
+      spices = grid;
+    }
+  }
+  return { trade, wonders, disease: epidemicOverlay(w), spices };
+}
+// Общий тик волны 3 (вызывается из onTurnFinished).
+function tickWave3(w) {
+  try { tickHeresies(w); } catch (err) { console.warn('heresies', err); }
+  try { tickShrines(w); } catch (err) { console.warn('shrines', err); }
+  try { tickTrade(w); } catch (err) { console.warn('tradeRoutes', err); }
+  try { tickTechs(w); } catch (err) { console.warn('techs', err); }
+  try { tickWorldEvents(w); } catch (err) { console.warn('worldEvents', err); }
+  try { tickEpidemics(w); } catch (err) { console.warn('epidemics', err); }
+  try { tickWonders(w); } catch (err) { console.warn('wonders', err); }
+  try { tickDiplomacy(w); } catch (err) { console.warn('diplomacy', err); }
 }
