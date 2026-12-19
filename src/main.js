@@ -167,10 +167,22 @@ class Game {
   }
 
   // ================================================================ autosave
+  // Автосохранение: дебаунс + запуск в простое (requestIdleCallback), чтобы сериализация
+  // 600+ КБ мира не попадала в жест/штрих. Во время рисования запись откладывается.
   requestAutosave(delay = 350) {
     if (!this.world) return;
-    if (this._autosaveTimer) clearTimeout(this._autosaveTimer);
-    this._autosaveTimer = setTimeout(() => { this._autosaveTimer = 0; this._writeAutosaveNow(); }, delay);
+    if (this._autosaveTimer) { clearTimeout(this._autosaveTimer); this._autosaveTimer = 0; }
+    if (this._autosaveIdle && typeof cancelIdleCallback === 'function') { cancelIdleCallback(this._autosaveIdle); this._autosaveIdle = 0; }
+    this._autosaveTimer = setTimeout(() => {
+      this._autosaveTimer = 0;
+      const run = () => {
+        this._autosaveIdle = 0;
+        if (this._drawing) { this.requestAutosave(1200); return; }
+        this._writeAutosaveNow();
+      };
+      if (typeof requestIdleCallback === 'function') this._autosaveIdle = requestIdleCallback(run, { timeout: 2000 });
+      else run();
+    }, delay);
   }
 
   async _writeAutosaveNow() {
@@ -192,6 +204,7 @@ class Game {
 
   flushAutosave() {
     if (this._autosaveTimer) { clearTimeout(this._autosaveTimer); this._autosaveTimer = 0; }
+    if (this._autosaveIdle && typeof cancelIdleCallback === 'function') { cancelIdleCallback(this._autosaveIdle); this._autosaveIdle = 0; }
     if (!this.world || !Object.keys(this.world.nations).length) return;
     this._writeAutosaveNow();
   }
@@ -422,8 +435,8 @@ class Game {
       if (firstDraw) kick = `Ход ${w.turnNumber} · Основание страны`;
       else if (w.freeDraw) kick = `Ход ${w.turnNumber} · Свободное рисование`;
       else if (epochInfo) kick = `Ход ${w.turnNumber} · ${epochInfo.name}`;
-      if (w.turn.action && w.turn.action.kind === 'migration' && w.turn.action.phase === 'erase') kick += ' · Migration: стирание';
-      else if (w.turn.action && w.turn.action.kind === 'migration' && w.turn.action.phase === 'draw') kick += ' · Migration: рисование';
+      if (w.turn.action && w.turn.action.kind === 'migration' && w.turn.action.phase === 'erase') kick += ' · Переселение: стирание';
+      else if (w.turn.action && w.turn.action.kind === 'migration' && w.turn.action.phase === 'draw') kick += ' · Переселение: рисование';
       this.el.cardKicker.textContent = kick;
       if (epochInfo && !firstDraw) this.el.cardKicker.style.color = epochInfo.color; else this.el.cardKicker.style.color = '';
     }
@@ -560,9 +573,10 @@ class Game {
     const T = !!this.isTouch;
     let text = '';
     if (w.isFirstDraw()) {
-      text = (sel && sel.area > 0)
-        ? (T ? 'Дорисуйте территорию или нажмите «Готово».' : 'Дорисуйте территорию мышью или нажмите «Готово», чтобы получить первую карту.')
-        : (T ? 'Нарисуйте пальцем стартовую территорию страны.' : 'Зажмите ЛКМ и нарисуйте стартовую территорию своей страны.');
+      // На ПК ту же инструкцию уже показывает карточка хода (#turn-box) — не дублируем её плашкой поверх карты.
+      text = T
+        ? ((sel && sel.area > 0) ? 'Дорисуйте территорию или нажмите «Готово».' : 'Нарисуйте пальцем стартовую территорию страны.')
+        : '';
     } else if (w.freeDraw || phase === 'freedraw') {
       text = T
         ? 'Свободное рисование: рисуйте без ограничений. «Выйти» — к колоде.'
@@ -586,11 +600,11 @@ class Game {
         case 'migration':
           text = action.phase === 'erase'
             ? (T
-              ? 'Migration, фаза 1/2: проведите пальцем по территории племени, чтобы стереть часть.'
-              : 'Migration, фаза 1/2: зажмите ЛКМ и сотрите кистью часть территории племени, затем отпустите кнопку.')
+              ? 'Переселение, фаза 1/2: проведите пальцем по территории племени, чтобы стереть часть.'
+              : 'Переселение, фаза 1/2: зажмите ЛКМ и сотрите кистью часть территории племени, затем отпустите кнопку.')
             : (T
-              ? 'Migration, фаза 2/2: нарисуйте пальцем территорию племени в новом месте.'
-              : 'Migration, фаза 2/2: нарисуйте территорию племени в новом месте.');
+              ? 'Переселение, фаза 2/2: нарисуйте пальцем территорию племени в новом месте.'
+              : 'Переселение, фаза 2/2: нарисуйте территорию племени в новом месте.');
           break;
         case 'union':
           text = T
@@ -696,17 +710,28 @@ class Game {
     const vw = window.innerWidth, vh = window.innerHeight;
     const vis = (el) => !!el && !el.classList.contains('hidden');
     let top = 96, bottom = 40, left = 20, right = 20;
+    // Сначала — только чтение геометрии (один проход, без вставки записей стилей между чтениями,
+    // иначе браузер делает принудительный пересчёт раскладки на каждом getBoundingClientRect).
     const tb = this.el.topbar;
-    if (vis(tb) && tb.getBoundingClientRect().width > 0) {
-      top = Math.max(top, Math.round(tb.getBoundingClientRect().bottom) + 8);
-      document.documentElement.style.setProperty('--topbar-h', Math.round(tb.getBoundingClientRect().bottom) + 'px');
-    }
     const turn = document.getElementById('turn-box');
-    if (vis(turn)) bottom = Math.max(bottom, Math.round(vh - turn.getBoundingClientRect().top) + 10);
     const sb = this.el.sideButtons;
-    if (vis(sb)) right = Math.max(right, Math.round(vw - sb.getBoundingClientRect().left) + 8);
     const ot = this.el.overlayToggles;
-    if (vis(ot)) left = Math.max(left, Math.round(ot.getBoundingClientRect().width) + 16);
+    const tbR = vis(tb) ? tb.getBoundingClientRect() : null;
+    const turnR = vis(turn) ? turn.getBoundingClientRect() : null;
+    const sbR = vis(sb) ? sb.getBoundingClientRect() : null;
+    const otR = vis(ot) ? ot.getBoundingClientRect() : null;
+    // Затем — запись.
+    if (tbR && tbR.width > 0) {
+      const tbBottom = Math.round(tbR.bottom);
+      top = Math.max(top, tbBottom + 8);
+      if (this._topbarH !== tbBottom) {
+        this._topbarH = tbBottom;
+        document.documentElement.style.setProperty('--topbar-h', tbBottom + 'px');
+      }
+    }
+    if (turnR) bottom = Math.max(bottom, Math.round(vh - turnR.top) + 10);
+    if (sbR) right = Math.max(right, Math.round(vw - sbR.left) + 8);
+    if (otR) left = Math.max(left, Math.round(otR.width) + 16);
     if (Math.abs((r.fitMargin.top - top) + (r.fitMargin.bottom - bottom) + (r.fitMargin.x - left) + ((r.fitMargin.right ?? r.fitMargin.x) - right)) > 1) {
       r.setFitMargin(top, bottom, left, right);
     }
@@ -1224,7 +1249,8 @@ class Game {
     }
     if (this.renderer) this.renderer._labelsDirty = true;
     this.refreshUI();
-    this.requestAutosave(500);
+    // После штриха не пишем сразу: серия штрихов подряд должна схлопнуться в одну запись.
+    this.requestAutosave(1500);
   }
 
   // Выбор цели для Union / Spread (клик мышью или тап).
@@ -1354,6 +1380,10 @@ class Game {
       const tag = ev.target && ev.target.tagName;
       const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
       if (ev.code === 'Space' && !typing) {
+        // Пробел — панорамирование карты (зажали + ЛКМ). На сфокусированных кнопках/ссылках
+        // не перехватываем: Space должен нажимать их как обычно (меню, модалки).
+        const onControl = !!(ev.target && ev.target.closest && ev.target.closest('button, a, [role="button"], input[type="checkbox"], input[type="radio"], summary'));
+        if (onControl) return;
         this._spaceDown = true;
         if (!document.querySelector('.modal-backdrop')) ev.preventDefault();
       }

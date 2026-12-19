@@ -38,6 +38,7 @@ OUT = ROOT / "maps" / "processed"
 KG_PATH = RAW / "Beck_KG_V1_present_0p0083.tif"
 RIVERS_PATH = RAW / "ne_10m_rivers_lake_centerlines.geojson"
 LAKES_PATH = RAW / "ne_10m_lakes.geojson"
+LAND10_PATH = RAW / "ne_10m_land.geojson"  # Natural Earth 1:10m land (PD) — чётче берега
 MAX_RIVER_RANK = 7  # scalerank Natural Earth: 1 — самые крупные, 10 — ручьи (для 1000px карты не нужны)
 
 # Biome ids: 0 water, 1 plains, 2 forest, 3 desert, 4 mountains, 5 tundra/ice,
@@ -49,6 +50,7 @@ BIOME_NAMES = {
 
 MAP_SPECS = [
     {"id": "earth", "title": "Earth", "source": "ne", "bbox": [-180, -90, 180, 90], "width": 1000, "seed": 11},
+    {"id": "europe", "title": "Europe", "source": "ne", "bbox": [-25, 33, 48, 72], "width": 1000, "seed": 17},
     {"id": "flooded_earth", "title": "Flooded Earth +70m", "source": "etopo", "bbox": [-180, -90, 180, 90], "width": 1000, "seed": 23},
     {"id": "afro_eurasia", "title": "Afro-Eurasia", "source": "ne", "bbox": [-25, -40, 150, 75], "width": 1000, "seed": 37},
     {"id": "east_asia", "title": "East Asia", "source": "ne", "bbox": [95, 5, 150, 55], "width": 1000, "seed": 41},
@@ -56,6 +58,29 @@ MAP_SPECS = [
     {"id": "pangea", "title": "Pangea", "source": "pangea", "width": 1000, "seed": 67},
     {"id": "west_africa", "title": "West Africa", "source": "ne", "bbox": [-20, 0, 20, 30], "width": 1000, "seed": 71},
     {"id": "north_america", "title": "North America", "source": "ne", "bbox": [-170, 5, -50, 75], "width": 1000, "seed": 83},
+    # --- Phase 2: Europe close-ups, macro-regions, continents (Natural Earth 1:10m, Public Domain)
+    {"id": "mediterranean", "title": "Mediterranean", "source": "ne", "bbox": [-11, 28.5, 42, 47.5], "width": 1000, "seed": 97},
+    {"id": "british_isles", "title": "British Isles", "source": "ne", "bbox": [-12, 48.5, 3.5, 61.5], "width": 1000, "seed": 101},
+    {"id": "scandinavia", "title": "Scandinavia", "source": "ne", "bbox": [3, 53.5, 33, 72], "width": 1000, "seed": 103},
+    {"id": "iberia", "title": "Iberia", "source": "ne", "bbox": [-10.5, 34.5, 4.5, 44.5], "width": 1000, "seed": 107},
+    {"id": "italy", "title": "Italy", "source": "ne", "bbox": [6, 36, 19, 47.5], "width": 1000, "seed": 109},
+    {"id": "balkans", "title": "Balkans", "source": "ne", "bbox": [12, 34, 31, 49.5], "width": 1000, "seed": 113},
+    {"id": "anatolia", "title": "Anatolia & Levant", "source": "ne", "bbox": [24, 28, 46, 43.5], "width": 1000, "seed": 127},
+    {"id": "middle_east", "title": "Middle East", "source": "ne", "bbox": [25, 11, 64, 42], "width": 1000, "seed": 131},
+    {"id": "africa", "title": "Africa", "source": "ne", "bbox": [-20, -37, 54, 38], "width": 1000, "seed": 137},
+    {"id": "south_asia", "title": "South Asia", "source": "ne", "bbox": [60, 5, 98, 37], "width": 1000, "seed": 139},
+    {"id": "southeast_asia", "title": "Southeast Asia", "source": "ne", "bbox": [91, -11.5, 142, 24], "width": 1000, "seed": 149},
+    {"id": "china", "title": "China", "source": "ne", "bbox": [72, 16, 136, 55], "width": 1000, "seed": 151},
+    {"id": "japan_korea", "title": "Japan & Korea", "source": "ne", "bbox": [122, 24, 148, 47], "width": 1000, "seed": 157},
+    {"id": "central_asia", "title": "Central Asia", "source": "ne", "bbox": [46, 30, 88, 50], "width": 1000, "seed": 163},
+    {"id": "south_america", "title": "South America", "source": "ne", "bbox": [-83, -57, -33, 14], "width": 900, "seed": 167},
+    {"id": "central_america", "title": "Central America", "source": "ne", "bbox": [-120, 5, -77, 33], "width": 1000, "seed": 173},
+    {"id": "caribbean", "title": "Caribbean", "source": "ne", "bbox": [-90, 8, -58, 28], "width": 1000, "seed": 179},
+    {"id": "australia", "title": "Australia & New Zealand", "source": "ne", "bbox": [110, -48, 180, -8], "width": 1000, "seed": 181},
+    {"id": "greenland_arctic", "title": "Greenland & Arctic", "source": "ne", "bbox": [-75, 55, 5, 85], "width": 1000, "seed": 191},
+    {"id": "himalaya", "title": "Himalaya & Tibet", "source": "ne", "bbox": [64, 20, 100, 41], "width": 1000, "seed": 193},
+    {"id": "doggerland", "title": "Doggerland -70m", "source": "etopo", "bbox": [-8, 49, 12, 62], "width": 1000, "seed": 197, "iso": -70.0},
+    {"id": "sundaland", "title": "Sundaland -70m", "source": "etopo", "bbox": [95, -10, 140, 23], "width": 1000, "seed": 199, "iso": -70.0},
 ]
 
 REGION_LABELS = {
@@ -90,6 +115,114 @@ REGION_LABELS = {
         ("Alaska", -150, 64), ("Greenland", -42, 72), ("Central America", -88, 14),
     ],
     "pangea": [("Panthalassa", 500, 60), ("Tethys", 610, 470)],
+    # --- Phase 2
+    "europe": [
+        ("Iceland", -18.5, 64.8), ("British Isles", -2.5, 54), ("Iberia", -3.8, 40.2),
+        ("France", 2.5, 46.5), ("Central Europe", 12, 50), ("Italy", 12.5, 42.8),
+        ("Scandinavia", 15, 62), ("Balkans", 21, 43), ("Eastern Europe", 30, 52),
+        ("Anatolia", 33, 39),
+    ],
+    "mediterranean": [
+        ("Iberia", -3, 40), ("Maghreb", -2, 32), ("Italy", 12.5, 42.8), ("Greece", 22.5, 39),
+        ("Anatolia", 33, 39), ("Levant", 36, 33), ("Egypt", 30, 27), ("North Africa", 9, 32),
+    ],
+    "british_isles": [
+        ("Scotland", -4, 57), ("England", -1.5, 52.8), ("Wales", -3.8, 52.3), ("Ireland", -8, 53.3),
+        ("Ulster", -6.7, 54.6), ("Hebrides", -7, 57.5), ("Cornwall", -4.8, 50.5),
+    ],
+    "scandinavia": [
+        ("Norway", 8.5, 61.3), ("Sweden", 15.5, 62), ("Finland", 26, 63), ("Denmark", 9.3, 56),
+        ("Lapland", 26, 68), ("Baltic", 20, 57.3),
+    ],
+    "iberia": [
+        ("Portugal", -8.1, 39.6), ("Spain", -3.7, 40.2), ("Catalonia", 1.7, 41.7),
+        ("Andalusia", -4.5, 37.5), ("Galicia", -8, 42.8), ("Balearic Islands", 2.9, 39.6),
+    ],
+    "italy": [
+        ("Italy", 12.3, 42.8), ("Sicily", 14, 37.5), ("Sardinia", 9, 40), ("Corsica", 9.1, 42.1),
+        ("Alps", 10.5, 46.2), ("Cap Bon", 10.8, 36.8),
+    ],
+    "balkans": [
+        ("Greece", 22.3, 39), ("Bulgaria", 25, 42.7), ("Romania", 25, 46), ("Serbia", 20.8, 44),
+        ("Croatia", 15.5, 45.2), ("Hungary", 19.5, 47), ("Bosnia", 17.8, 44), ("Albania", 20, 41),
+        ("Moldova", 28.5, 47.2),
+    ],
+    "anatolia": [
+        ("Anatolia", 33, 39), ("Cyprus", 33.2, 35.1), ("Syria", 38, 35), ("Lebanon", 35.8, 34),
+        ("Mesopotamia", 43, 33.5), ("Black Sea", 34, 42.8), ("Armenian Highlands", 41.5, 39.3),
+    ],
+    "middle_east": [
+        ("Arabian Peninsula", 45, 23), ("Iran", 54, 33), ("Mesopotamia", 44, 33), ("Levant", 36, 32.5),
+        ("Anatolia", 33, 39), ("Egypt", 30, 27), ("Caucasus", 44.5, 41.8), ("Persian Gulf", 51, 27),
+    ],
+    "africa": [
+        ("North Africa", 10, 28), ("West Africa", -4, 12), ("Central Africa", 20, 0),
+        ("East Africa", 38, 5), ("Southern Africa", 25, -27), ("Sahel", 5, 15),
+        ("Madagascar", 46.8, -19), ("Congo", 22, -3), ("Ethiopia", 39, 9),
+    ],
+    "south_asia": [
+        ("India", 78.5, 22), ("Pakistan", 68.5, 29), ("Bangladesh", 90.3, 23.7), ("Sri Lanka", 80.7, 7.8),
+        ("Himalaya", 84, 29.5), ("Ganges", 85, 25), ("Deccan", 77, 18), ("Indus", 69, 26.5),
+        ("Nepal", 84, 28),
+    ],
+    "southeast_asia": [
+        ("Indochina", 104, 17), ("Malay Peninsula", 102, 4), ("Sumatra", 101, -1), ("Java", 110, -7.3),
+        ("Borneo", 114, 1), ("Sulawesi", 121, -2), ("Philippines", 122, 13), ("New Guinea", 137, -4.5),
+        ("Thailand", 101, 15), ("Vietnam", 106, 16),
+    ],
+    "china": [
+        ("China", 105, 34), ("Manchuria", 126, 45), ("Mongolia", 103, 46), ("Tibet", 88, 32),
+        ("Xinjiang", 84, 41), ("Gobi", 103, 42.5), ("Sichuan", 103, 30.5), ("Shandong", 118.5, 36.3),
+        ("Korea", 127, 38.5),
+    ],
+    "japan_korea": [
+        ("Honshu", 138.5, 36.5), ("Hokkaido", 142.8, 43.3), ("Kyushu", 131, 32.5), ("Shikoku", 133.5, 33.7),
+        ("Korea", 127.5, 37.5), ("Jeju", 126.5, 33.4),
+    ],
+    "central_asia": [
+        ("Kazakhstan", 67, 48), ("Uzbekistan", 64, 42), ("Turkmenistan", 59, 39), ("Kyrgyzstan", 74, 41.5),
+        ("Tajikistan", 71, 38.5), ("Caspian Sea", 50.5, 41.5), ("Aral Sea", 59.5, 45),
+        ("Tian Shan", 78, 42), ("Steppe", 68, 50),
+    ],
+    "south_america": [
+        ("Brazil", -52, -10), ("Amazon", -61, -4), ("Andes", -70, -20), ("Argentina", -64, -34),
+        ("Pampas", -60, -35), ("Patagonia", -69, -46), ("Colombia", -73, 4), ("Venezuela", -66, 7),
+        ("Peru", -75, -10), ("Bolivia", -64, -17), ("Guiana", -58, 4), ("Tierra del Fuego", -68.5, -53.5),
+    ],
+    "central_america": [
+        ("Mexico", -102, 23), ("Yucatan", -88.5, 20), ("Central America", -87, 14), ("Panama", -80, 8.5),
+        ("Cuba", -79, 21.8), ("Hispaniola", -71, 19), ("Jamaica", -77.3, 18.1),
+        ("Baja California", -113, 27), ("Gulf of Mexico", -90, 25), ("Florida", -81.5, 28.5),
+    ],
+    "caribbean": [
+        ("Cuba", -79, 21.8), ("Hispaniola", -71, 19), ("Jamaica", -77.3, 18.1), ("Puerto Rico", -66.5, 18.2),
+        ("Lesser Antilles", -61.5, 15), ("Bahamas", -76.5, 24), ("Trinidad", -61.3, 10.4),
+        ("Yucatan", -88.5, 20),
+    ],
+    "australia": [
+        ("Australia", 134, -25), ("Western Australia", 121, -26), ("Queensland", 144, -20),
+        ("New South Wales", 147, -32.5), ("Victoria", 144, -37), ("Tasmania", 146.5, -42),
+        ("New Zealand", 172.5, -41.5), ("North Island", 175.5, -38.5), ("South Island", 170.5, -43.5),
+        ("Great Sandy Desert", 124, -21),
+    ],
+    "greenland_arctic": [
+        ("Greenland", -42, 72), ("Iceland", -18.5, 64.8), ("Svalbard", 16, 78.5), ("Jan Mayen", -8.5, 71),
+        ("Arctic Ocean", -10, 84), ("Baffin Bay", -62, 74), ("Denmark Strait", -28, 67),
+    ],
+    "himalaya": [
+        ("Tibet", 88, 32), ("Himalaya", 84, 28.8), ("Nepal", 84, 28), ("Bhutan", 90.4, 27.5),
+        ("Lhasa", 91, 29.7), ("Everest", 86.9, 27.99), ("Kashmir", 75.5, 34), ("Assam", 92.5, 26.2),
+        ("Tarim Basin", 83, 39),
+    ],
+    "doggerland": [
+        ("Britain", -2, 53), ("Doggerland", 1.5, 54.5), ("Denmark", 9.3, 56), ("Netherlands", 5.5, 52.3),
+        ("France", 2.5, 49.5), ("Norway", 7, 60.5), ("Germany", 10, 51), ("Channel River", -2, 50),
+    ],
+    "sundaland": [
+        ("Sumatra", 101, -1), ("Java", 110, -7.3), ("Borneo", 114, 1), ("Malay Peninsula", 102, 4),
+        ("Sundaland", 106, 3), ("Indochina", 104, 14), ("Philippines", 122, 13), ("Sulawesi", 121, -2),
+        ("New Guinea", 137, -5),
+    ],
 }
 
 
@@ -554,7 +687,11 @@ def equirect_terrain(spec, width, height, polygons, kg, elev, rivers_feats=None,
     lat2 = np.broadcast_to(lat_line[:, None], (RH, RW)).astype(np.float32)
     lat_abs = np.abs(lat2)
     kg_arr = kg.sample(np.broadcast_to(lon_line[None, :], (RH, RW)), lat2)
-    biome_px = tr.fill_water_biome(tr.kg_biome(kg_arr), lat_abs)
+    lat_fill = lat_abs
+    if float(spec.get("iso", 70.0)) < 0:
+        # осушенный шельф: без ровной широтной границы биомов — «волнистый» край шумом
+        lat_fill = np.zeros_like(lat_abs)  # осушенный шельф — ровные равнины, без широтной полосы
+    biome_px = tr.fill_water_biome(tr.kg_biome(kg_arr), lat_fill)
     biome_px = tr.biome_override_mountains(biome_px, elev, kg_arr)
     dx_m = (lon_max - lon_min) / RW * 111320.0 * np.maximum(0.05, np.cos(np.radians(lat2)))
     dy_m = (lat_max - lat_min) / RH * 111320.0
@@ -617,6 +754,7 @@ def build_ne_map(spec, ne_features, feature_bboxes, etopo=None, kg=None, rivers_
     width = float(spec["width"])
     height = round(width / aspect, 2)
     proj = project_factory(spec, height)
+    eps = float(spec.get("eps", 0.38 if spec.get("detail", "10m") == "10m" else 0.45))
 
     # clip polygons to bbox in lon/lat, then project
     clipped = []
@@ -634,7 +772,7 @@ def build_ne_map(spec, ne_features, feature_bboxes, etopo=None, kg=None, rivers_
                 if ri == 0 and ring_area(c) < 1e-4:
                     continue
                 projected = [proj(lon, lat) for lon, lat in c]
-                projected = simplify_ring(projected, 0.45)
+                projected = simplify_ring(projected, eps)
                 projected = [(round(x, 1), round(y, 1)) for x, y in projected]
                 if len(projected) >= 3:
                     rings_out.append(projected)
@@ -699,9 +837,11 @@ def build_flooded_map(spec, etopo, kg, rivers_feats=None, lakes_feats=None):
     W, H = et.W, et.H
     SUB = 4  # sub-samples per world pixel side
     SW, SH = hw * SUB, hh * SUB
-    # позиции суб-выборок в пикселях ETOPO (ближайший пиксель)
-    col_idx = np.minimum(W - 1, ((np.arange(SW) + 0.5) * (W / SW)).astype(np.int32))
-    rows_idx = np.minimum(H - 1, ((np.arange(SH) + 0.5) * (H / SH)).astype(np.int32))
+    # позиции суб-выборок в пикселях ETOPO (ближайший пиксель); учитывает bbox карты
+    lon_s = lon_min + (np.arange(SW) + 0.5) / SW * (lon_max - lon_min)
+    lat_s = lat_max - (np.arange(SH) + 0.5) / SH * (lat_max - lat_min)
+    col_idx = np.clip(np.round((lon_s + 180.0) * 60.0 - 0.5), 0, W - 1).astype(np.int32)
+    rows_idx = np.clip(np.round((90.0 - lat_s) * 60.0 - 0.5), 0, H - 1).astype(np.int32)
     samples = np.empty((SH, SW), dtype=np.float32)
     for r0 in range(0, SH, 200):
         r1 = min(SH, r0 + 200)
@@ -716,17 +856,22 @@ def build_flooded_map(spec, etopo, kg, rivers_feats=None, lakes_feats=None):
     pad = np.pad(elev, 1, mode="edge")
     smooth = (pad[:-2, :-2] + pad[:-2, 1:-1] + pad[:-2, 2:] + pad[1:-1, :-2] + 2 * pad[1:-1, 1:-1] +
               pad[1:-1, 2:] + pad[2:, :-2] + pad[2:, 1:-1] + pad[2:, 2:]) / 10.0
-    land_np = (smooth > 70.0)
+    land_np = (smooth > float(spec.get("iso", 70.0)))
     land_np &= (smooth > -9000)
     # поле высот для визуального слоя terrain (разрешение 2x мира = 2000x1000)
+    RW2, RH2 = terrain_dims(width, height)
     elev_t = samples.reshape(hh * 2, 2, hw * 2, 2).mean(axis=(1, 3)).astype(np.float32)
+    if elev_t.shape[0] < RH2:
+        elev_t = np.pad(elev_t, ((0, RH2 - elev_t.shape[0]), (0, 0)), mode="edge")
+    elif elev_t.shape[0] > RH2:
+        elev_t = elev_t[:RH2]
     del samples
     print(f"  elevation field ready ({time.time() - t0:.1f}s), land fraction {land_np.mean():.4f}", flush=True)
 
     # marching squares iso 70 on the smoothed field (sub-pixel intersections).
     # Поле окружается рамкой воды (ниже iso), чтобы контуры, упирающиеся в край карты
     # (Антарктида, материки у границы региональных карт), замыкались по рамке, а не рвались.
-    iso = 70.0
+    iso = float(spec.get("iso", 70.0))  # +70 = море поднято на 70 м; -70 = море ниже на 70 м (шельф — суша)
     f = np.full((hh + 2, hw + 2), -12000.0, dtype=np.float32)
     f[1:-1, 1:-1] = smooth
     hh1, hw1 = hh + 1, hw + 1
@@ -911,10 +1056,21 @@ def feature_bboxes(features):
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
+    args = [a for a in sys.argv[1:]]
+    no_thumbs = "--no-thumbs" in args
+    args = [a for a in args if not a.startswith("--")]
+    if "--thumbs" in sys.argv[1:] or "--thumbs-only" in sys.argv[1:]:
+        write_all_thumbs()
+        if "--thumbs-only" in sys.argv[1:]:
+            return
+    if "--thumbs-only" in sys.argv[1:]:
+        return
     ne = json.loads((RAW / "ne_50m_land.geojson").read_text(encoding="utf-8"))["features"]
     ne_boxes = feature_bboxes(ne)
+    ne10 = None
+    ne10_boxes = None
     etopo_path = RAW / "ETOPO_2022_v1_60s_N90W180_surface.tif"
-    only = set(sys.argv[1:])
+    only = set(args)
     need_eq = [s for s in MAP_SPECS if (not only or s["id"] in only) and s["source"] in ("ne", "etopo")]
     etopo = None
     kg = None
@@ -936,7 +1092,15 @@ def main():
             continue
         t0 = time.time()
         if spec["source"] == "ne":
-            data = build_ne_map(spec, ne, ne_boxes, etopo, kg, rivers_feats, lakes_feats)
+            use10 = spec.get("detail", "10m") == "10m" and LAND10_PATH.exists()
+            if use10:
+                if ne10 is None:
+                    print("loading Natural Earth 1:10m land...", flush=True)
+                    ne10 = json.loads(LAND10_PATH.read_text(encoding="utf-8"))["features"]
+                    ne10_boxes = feature_bboxes(ne10)
+                data = build_ne_map(spec, ne10, ne10_boxes, etopo, kg, rivers_feats, lakes_feats)
+            else:
+                data = build_ne_map(spec, ne, ne_boxes, etopo, kg, rivers_feats, lakes_feats)
         elif spec["source"] == "pangea":
             data = build_pangea_map(spec)
         elif spec["source"] == "etopo":
@@ -953,6 +1117,11 @@ def main():
               f"rivers {len(data.get('rivers') or [])} lakes {len(data.get('lakes') or [])} "
               f"size {path.stat().st_size // 1024} KB in {time.time() - t0:.1f}s", flush=True)
         built.add(spec["id"])
+        if not no_thumbs:
+            try:
+                write_thumb(spec["id"])
+            except Exception as exc:  # noqa: BLE001
+                print(f"  WARN thumb {spec['id']}: {exc}", flush=True)
     write_index(built)
 
 
@@ -997,7 +1166,167 @@ INDEX_META = {
         "desc": "Суперконтинент с Панталассой и Тетисом (собственный сглаженный контур, процедурный рельеф).",
         "source": "собственный контур по CC0-растру",
     },
+
+    "europe": {
+        "titleRu": "Европа",
+        "desc": "Европа крупным планом: Британские острова, Иберия, Италия, Скандинавия, Балканы, Восточная Европа и Анатолия; чёткие берега 1:10m, рельеф, реки и озёра.",
+        "source": "Natural Earth 1:10m Land (Public Domain) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "mediterranean": {
+        "titleRu": "Средиземноморье",
+        "desc": "Бассейн Средиземного моря: Иберия, Италия, Греция, Анатолия, Левант и Северная Африка.",
+        "source": "Natural Earth 1:10m Land (Public Domain) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "british_isles": {
+        "titleRu": "Британские острова",
+        "desc": "Великобритания и Ирландия крупным планом: Англия, Шотландия, Уэльс, Гебриды, Корнуолл.",
+        "source": "Natural Earth 1:10m Land (Public Domain) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "scandinavia": {
+        "titleRu": "Скандинавия",
+        "desc": "Норвегия, Швеция, Финляндия, Дания и Лапландия: фьорды, озёра, тайга и тундра.",
+        "source": "Natural Earth 1:10m Land (Public Domain) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "iberia": {
+        "titleRu": "Иберия",
+        "desc": "Пиренейский полуостров: Испания, Португалия, Каталония, Андалусия и Балеары.",
+        "source": "Natural Earth 1:10m Land (Public Domain) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "italy": {
+        "titleRu": "Италия",
+        "desc": "Апеннинский полуостров, Сицилия, Сардиния, Корсика, Альпы и мыс Бон в Тунисе.",
+        "source": "Natural Earth 1:10m Land (Public Domain) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "balkans": {
+        "titleRu": "Балканы",
+        "desc": "Балканский полуостров и Карпаты: Греция, Болгария, Румыния, Сербия, Хорватия, Венгрия.",
+        "source": "Natural Earth 1:10m Land (Public Domain) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "anatolia": {
+        "titleRu": "Анатолия и Левант",
+        "desc": "Малая Азия, Кипр, Левант, Северная Месопотамия и Армянское нагорье.",
+        "source": "Natural Earth 1:10m Land (Public Domain) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "middle_east": {
+        "titleRu": "Ближний Восток",
+        "desc": "Аравия, Иран, Месопотамия, Левант, Кавказ, Египет и Персидский залив.",
+        "source": "Natural Earth 1:10m Land (Public Domain) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "africa": {
+        "titleRu": "Африка",
+        "desc": "Континент целиком: Сахель, Конго, Эфиопия, Южная Африка и Мадагаскар.",
+        "source": "Natural Earth 1:10m Land (Public Domain) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "south_asia": {
+        "titleRu": "Южная Азия",
+        "desc": "Индостан: Индия, Пакистан, Бангладеш, Шри-Ланка, Гималаи и Непал.",
+        "source": "Natural Earth 1:10m Land (Public Domain) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "southeast_asia": {
+        "titleRu": "Юго-Восточная Азия",
+        "desc": "Индокитай, Малайский полуостров, Индонезия, Филиппины и Новая Гвинея.",
+        "source": "Natural Earth 1:10m Land (Public Domain) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "china": {
+        "titleRu": "Китай",
+        "desc": "Китай, Маньчжурия, Монголия, Тибет, Синьцзян, Гоби и Корея.",
+        "source": "Natural Earth 1:10m Land (Public Domain) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "japan_korea": {
+        "titleRu": "Япония и Корея",
+        "desc": "Японский архипелаг (Хонсю, Хоккайдо, Кюсю, Сикоку), Корейский полуостров и Чеджу.",
+        "source": "Natural Earth 1:10m Land (Public Domain) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "central_asia": {
+        "titleRu": "Центральная Азия",
+        "desc": "Казахстан, Узбекистан, Туркмения, Киргизия, Таджикистан, Каспий, Арал и Тянь-Шань.",
+        "source": "Natural Earth 1:10m Land (Public Domain) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "south_america": {
+        "titleRu": "Южная Америка",
+        "desc": "Амазония, Анды, Пампы, Патагония, Гвиана и Огненная Земля.",
+        "source": "Natural Earth 1:10m Land (Public Domain) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "central_america": {
+        "titleRu": "Центральная Америка",
+        "desc": "Мексика, Юкатан, Центральная Америка, Куба, Гаити, Ямайка и Флорида.",
+        "source": "Natural Earth 1:10m Land (Public Domain) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "caribbean": {
+        "titleRu": "Карибы",
+        "desc": "Большие и Малые Антильские острова, Багамы, Тринидад и Юкатан.",
+        "source": "Natural Earth 1:10m Land (Public Domain) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "australia": {
+        "titleRu": "Австралия и Новая Зеландия",
+        "desc": "Австралийский континент, Тасмания и обе части Новой Зеландии.",
+        "source": "Natural Earth 1:10m Land (Public Domain) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "greenland_arctic": {
+        "titleRu": "Гренландия и Арктика",
+        "desc": "Гренландия, Исландия, Свальбард, Ян-Майен и арктические проливы.",
+        "source": "Natural Earth 1:10m Land (Public Domain) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "himalaya": {
+        "titleRu": "Гималаи и Тибет",
+        "desc": "Тибет, Гималаи, Непал, Бутан, Кашмир, Эверест и Таримская впадина.",
+        "source": "Natural Earth 1:10m Land (Public Domain) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "doggerland": {
+        "titleRu": "Доггерленд (−70 м)",
+        "desc": "Северное море при уровне моря на 70 м ниже современного: Доггерленд — суша, Британия соединена с Европой (NOAA ETOPO 2022, CC0).",
+        "source": "NOAA ETOPO 2022 (CC0-1.0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "sundaland": {
+        "titleRu": "Сундаланд (−70 м)",
+        "desc": "Юго-Восточная Азия при уровне моря на 70 м ниже современного: Суматра, Ява и Борнео — один полуостров (NOAA ETOPO 2022, CC0).",
+        "source": "NOAA ETOPO 2022 (CC0-1.0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
 }
+
+
+THUMB_W, THUMB_H = 240, 120
+
+
+def write_thumb(map_id):
+    """Миниатюра карты 240x120 из terrain.png: вписать без обрезки, поля — цвет океана.
+    Палитровая PNG (128 цветов) — лёгкая для меню."""
+    from PIL import Image
+    ter_path = OUT / f"{map_id}.terrain.png"
+    if not ter_path.exists():
+        return None
+    im = Image.open(ter_path).convert("RGB")
+    sw, sh = im.size
+    scale = min(THUMB_W / float(sw), THUMB_H / float(sh))
+    nw, nh = max(1, int(round(sw * scale))), max(1, int(round(sh * scale)))
+    resample = getattr(Image, "Resampling", Image).LANCZOS
+    small = im.resize((nw, nh), resample)
+    canvas = Image.new("RGB", (THUMB_W, THUMB_H), tr.OCEAN_RGB)
+    canvas.paste(small, ((THUMB_W - nw) // 2, (THUMB_H - nh) // 2))
+    out = OUT / f"{map_id}.thumb.png"
+    q = canvas.quantize(colors=128, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+    q.save(out, optimize=True)
+    return out.name
+
+
+def write_all_thumbs():
+    """Пересобрать миниатюры для всех карт в maps/processed (старых и новых)."""
+    ids = []
+    for spec in MAP_SPECS:
+        ids.append(spec["id"])
+    for pth in sorted(OUT.glob("*.terrain.png")):
+        mid = pth.name[: -len(".terrain.png")]
+        if mid not in ids:
+            ids.append(mid)
+    n = 0
+    for mid in ids:
+        if not (OUT / f"{mid}.terrain.png").exists():
+            continue
+        name = write_thumb(mid)
+        if name:
+            n += 1
+            print(f"thumb {name}: {(OUT / name).stat().st_size // 1024} KB", flush=True)
+    print(f"thumbs: {n}", flush=True)
 
 
 def write_index(built):
@@ -1018,6 +1347,7 @@ def write_index(built):
             continue
         prev_entry = prev.get(mid, {})
         if mid not in built and prev_entry and prev_entry.get("version") == 2:
+            prev_entry.setdefault("thumb", f"{mid}.thumb.png")
             items.append(prev_entry)
             continue
         d = json.loads(jpath.read_text(encoding="utf-8"))
@@ -1034,6 +1364,7 @@ def write_index(built):
             "height": d["height"],
             "source": meta.get("source", ""),
             "terrain": ter.get("src") or "",
+            "thumb": f"{mid}.thumb.png",
             "rivers": len(d.get("rivers") or []),
             "lakes": len(d.get("lakes") or []),
             "polygons": st.get("polygons", 0),

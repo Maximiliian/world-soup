@@ -39,17 +39,74 @@ export function setToastLimit(n) { toastLimit = Math.max(1, n | 0); }
 export function toast(text, kind = 'info', ms = 3200) {
   const root = document.getElementById('toasts');
   if (!root) return;
-  while (root.children.length >= toastLimit) root.firstChild.remove();
-  const el = h('div', { class: `toast ${kind === 'info' ? '' : kind}`, text });
-  root.appendChild(el);
-  setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .25s'; }, ms - 250);
-  setTimeout(() => el.remove(), ms);
+  // Дедупликация: одинаковый тост не копится — обновляем таймер уже показанного.
+  let el = Array.from(root.children).find((c) => c.dataset.toastText === String(text) && c.dataset.toastKind === kind);
+  if (el) {
+    if (el._toastTimer) clearTimeout(el._toastTimer);
+    if (el._toastHideTimer) clearTimeout(el._toastHideTimer);
+    el.style.opacity = '';
+    el.style.transition = '';
+  } else {
+    while (root.children.length >= toastLimit) root.firstChild.remove();
+    el = h('div', { class: `toast ${kind === 'info' ? '' : kind}`, text });
+    el.dataset.toastText = String(text);
+    el.dataset.toastKind = kind;
+    root.appendChild(el);
+  }
+  el._toastHideTimer = setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .25s'; }, Math.max(300, ms - 250));
+  el._toastTimer = setTimeout(() => el.remove(), ms);
+}
+
+// ------------------------------------------------------------ подсказки при наведении (настройка «Подсказки при наведении»)
+let _tipsEnabled = true;
+let _titleObserver = null;
+export function tooltipsEnabled() { return _tipsEnabled; }
+// Включает/выключает и HTML-подсказки (infoTip), и нативные title: при выключении title
+// временно переносятся в data-tip-title (включая появляющиеся позже), при включении — возвращаются.
+export function setTooltipsEnabled(v) {
+  const on = v !== false;
+  if (_tipsEnabled === on) return;
+  _tipsEnabled = on;
+  document.documentElement.classList.toggle('no-tips', !on);
+  if (!on) {
+    hideTooltip();
+    for (const el of document.querySelectorAll('[title]')) {
+      if (!el.hasAttribute('data-tip-title')) el.setAttribute('data-tip-title', el.getAttribute('title'));
+      el.removeAttribute('title');
+    }
+    if (!_titleObserver && typeof MutationObserver !== 'undefined') {
+      const scrub = (el) => {
+        if (!el || el.nodeType !== 1 || !el.hasAttribute('title')) return;
+        if (!el.hasAttribute('data-tip-title')) el.setAttribute('data-tip-title', el.getAttribute('title'));
+        el.removeAttribute('title');
+      };
+      _titleObserver = new MutationObserver((muts) => {
+        if (_tipsEnabled) return;
+        for (const m of muts) {
+          if (m.type === 'attributes') { scrub(m.target); continue; }
+          for (const n of m.addedNodes || []) {
+            if (n.nodeType !== 1) continue;
+            scrub(n);
+            for (const el of n.querySelectorAll ? n.querySelectorAll('[title]') : []) scrub(el);
+          }
+        }
+      });
+      _titleObserver.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['title'] });
+    }
+  } else {
+    if (_titleObserver) { _titleObserver.disconnect(); _titleObserver = null; }
+    for (const el of document.querySelectorAll('[data-tip-title]')) {
+      const t = el.getAttribute('data-tip-title');
+      el.removeAttribute('data-tip-title');
+      if (t != null && !el.hasAttribute('title')) el.setAttribute('title', t);
+    }
+  }
 }
 
 export function showTooltip(text, x, y) {
   const tip = document.getElementById('tooltip');
   if (!tip) return;
-  if (!text) { tip.classList.add('hidden'); return; }
+  if (!_tipsEnabled || !text) { tip.classList.add('hidden'); return; }
   tip.innerHTML = text;
   tip.classList.remove('hidden');
   const r = tip.getBoundingClientRect();

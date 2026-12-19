@@ -29,6 +29,13 @@ export function setupMobile(game) {
   const mInside = $('#m-inside');
   const sheetClose = $('#sheet-close');
   const mMainMenu = $('#m-main-menu');
+  // Клон «Случайной нации» рядом с «Разыграть карту» (оригинал #btn-random-nation живёт в #turn-actions,
+  // который в мобильной раскладке скрыт). Клик переадресуется оригиналу, видимость — в sync().
+  const mRandom = h('button', {
+    id: 'm-random', class: 'btn hidden', type: 'button',
+    title: 'Случайная существующая нация', text: 'Случайная нация',
+  });
+  if (mPlay && mPlay.parentNode) mPlay.parentNode.insertBefore(mRandom, mPlay.nextSibling);
 
   const state = {
     active: false,
@@ -217,12 +224,29 @@ export function setupMobile(game) {
     const playShown = !!(e.btnPlayCard && !e.btnPlayCard.classList.contains('hidden'));
     const playEnabled = playShown && !e.btnPlayCard.disabled;
     const playLabel = e.btnPlayCard ? e.btnPlayCard.textContent : 'Разыграть карту';
-    const playVisible = playShown && (playEnabled || w.isFirstDraw());
+    // Карта в offer, но нация не выбрана (например ?map=earth&quick=1): главная кнопка остаётся видимой,
+    // но неактивной с пояснением; «Другая карта» в этом состоянии не показывается.
+    const noNationOffer = playShown && !playEnabled && !w.isFirstDraw() && phase === 'offer';
+    const playVisible = playShown && (playEnabled || w.isFirstDraw() || noNationOffer);
     if (mPlay) {
       mPlay.classList.toggle('hidden', !playVisible);
       mPlay.disabled = !playEnabled;
-      mPlay.textContent = playLabel || 'Разыграть карту';
-      mPlay.title = e.btnPlayCard ? (e.btnPlayCard.title || '') : '';
+      mPlay.textContent = noNationOffer ? 'Разыграть карту' : (playLabel || 'Разыграть карту');
+      mPlay.title = noNationOffer ? 'Сначала выберите или создайте нацию' : (e.btnPlayCard ? (e.btnPlayCard.title || '') : '');
+    }
+
+    // 1б) «Случайная нация» — только в игре и когда есть выбранная нация (в меню/без нации скрыта)
+    const origRandom = document.getElementById('btn-random-nation');
+    const selNation = w.selectedNation ? w.selectedNation() : null;
+    const randomVisible = !!(
+      origRandom && !origRandom.disabled && !origRandom.classList.contains('hidden') &&
+      !(document.getElementById('turn-actions')?.classList.contains('hidden')) &&
+      selNation && w.activeNationIds && w.activeNationIds.length
+    );
+    if (mRandom) {
+      mRandom.classList.toggle('hidden', !randomVisible);
+      mRandom.disabled = !randomVisible;
+      if (origRandom && origRandom.title) mRandom.title = origRandom.title;
     }
 
     // 2) Завершение хода
@@ -238,7 +262,7 @@ export function setupMobile(game) {
     }
 
     // 3) «Другая карта» — только пока карта не разыграна (в активной фазе её заменяет «Отмена»)
-    const refreshHidden = !e.btnRefresh || !!(e.btnRefresh.disabled) || e.btnRefresh.classList.contains('hidden') || phase !== 'offer';
+    const refreshHidden = noNationOffer || !e.btnRefresh || !!(e.btnRefresh.disabled) || e.btnRefresh.classList.contains('hidden') || phase !== 'offer';
     if (mRefresh) {
       mRefresh.classList.toggle('hidden', refreshHidden);
       if (e.btnRefresh && e.btnRefresh.textContent) mRefresh.textContent = e.btnRefresh.textContent;
@@ -342,6 +366,11 @@ export function setupMobile(game) {
 
   // ------------------------------------------------------------ bindings
   mPlay?.addEventListener('click', () => { game.audio?.unlock?.(); game.onPlayCard(); sync(); });
+  mRandom.addEventListener('click', () => {
+    game.audio?.unlock?.();
+    document.getElementById('btn-random-nation')?.click();
+    sync();
+  });
   mRefresh?.addEventListener('click', () => { game.audio?.unlock?.(); game.onRefresh(); sync(); });
   mEnd?.addEventListener('click', () => { game.audio?.unlock?.(); game.onEndTurn(); sync(); });
   mCancel?.addEventListener('click', () => { game.audio?.unlock?.(); game.cancelCurrentAction(); sync(); });

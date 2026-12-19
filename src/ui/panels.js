@@ -4,7 +4,7 @@ import {
   CARDS, CARD_MAP, TRAITS, TRAIT_MAP, MAP_MODES, BIOME_NAMES,
 } from '../config/content.js';
 import {
-  h, toast, openModal, confirmDialog, formDialog, showTooltip, hideTooltip,
+  h, toast, openModal, confirmDialog, formDialog, showTooltip, hideTooltip, setTooltipsEnabled,
 } from './dom.js';
 import { textColorFor } from '../core/colors.js';
 import { validateName } from '../core/save.js';
@@ -53,6 +53,8 @@ export function infoTip(el, text) {
 export function renderInspector(game) {
   const root = document.getElementById('inspector');
   if (!root) return;
+  // Держим подсказки (HTML + нативные title) в согласии с настройкой «Подсказки при наведении».
+  setTooltipsEnabled(game.settings?.mechanics?.tooltips !== false);
   const world = game.world;
   if (!world) { root.classList.add('hidden'); root.innerHTML = ''; game.onInspectorRendered?.(); return; }
   root.classList.remove('hidden');
@@ -73,7 +75,8 @@ export function renderInspector(game) {
   const inspKey = insp.kind + ':' + insp.id;
   if (game._inspKey !== inspKey) { game._inspKey = inspKey; game._inspExpanded = false; game._inspCollapsed = false; }
   if (insp.kind === 'none') {
-    root.appendChild(h('div', { class: 'empty-hint', text: 'Кликните по нации на карте, чтобы открыть инспектор.' }));
+    const touchUi = document.documentElement.classList.contains('m-layout');
+    root.appendChild(h('div', { class: 'empty-hint', text: touchUi ? 'Коснитесь нации на карте, чтобы открыть инспектор.' : 'Кликните по нации на карте, чтобы открыть инспектор.' }));
     game.onInspectorRendered?.();
     return;
   }
@@ -364,25 +367,32 @@ function renderMarkerInspector(game, root, m) {
 export function openListsModal(game) {
   const world = game.world;
   if (!world) return;
-  const body = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '0.5em' } });
+  const body = h('div', { class: 'lists-body' });
   const search = h('input', { class: 'input', type: 'search', placeholder: 'Поиск по названиям...', autocomplete: 'off' });
   body.appendChild(search);
-  const content = h('div');
+  const content = h('div', { class: 'lists-sections' });
   body.appendChild(content);
 
   const render = () => {
     const q = search.value.trim().toLowerCase();
     content.innerHTML = '';
     const match = (name) => !q || name.toLowerCase().includes(q);
+    // Секция: заголовок + сетка в 2 колонки (.vlist), ограниченная по высоте.
+    const section = (title, emptyText, rows) => {
+      content.appendChild(h('div', { class: 'section-title', text: title }));
+      if (!rows.length) { content.appendChild(h('div', { class: 'empty-list', text: emptyText })); return null; }
+      const grid = h('div', { class: 'vlist lists-grid' });
+      for (const r of rows) grid.appendChild(r);
+      content.appendChild(grid);
+      return grid;
+    };
     // Нации
-    content.appendChild(h('div', { class: 'section-title', text: `Нации (${Object.keys(world.nations).length})` }));
     const nations = Object.values(world.nations).filter(n => match(n.name)).sort((a, b) => b.area - a.area);
-    if (!nations.length) content.appendChild(h('div', { class: 'empty-list', text: 'Нет наций.' }));
-    for (const n of nations) {
+    section(`Нации (${Object.keys(world.nations).length})`, 'Нет наций.', nations.map(n => {
       const trait = TRAIT_MAP[n.leader.traits[0]];
-      const row = h('button', { class: 'vitem' },
+      const row = h('button', { class: 'vitem', title: n.name },
         swatch(n.color),
-        h('span', { class: 'vgrow' }, h('div', { class: 'vtitle', text: n.name + (n.isTribe ? ' ⛺' : '') }), h('div', { class: 'vsub', text: `${n.area} клеток · лидер ${n.leader.name} (${trait ? trait.name : '—'})` })));
+        h('span', { class: 'vgrow' }, h('div', { class: 'vtitle', text: n.name + (n.isTribe ? ' ⛺' : '') }), h('div', { class: 'vsub', text: `${n.area} клеток · лидер ${n.leader.name} (${trait ? (trait.ru || trait.name) : '—'})` })));
       row.addEventListener('click', () => {
         world.selectNation(n.id);
         game.inspector = { kind: 'nation', id: n.id };
@@ -392,44 +402,41 @@ export function openListsModal(game) {
         game.renderer?.flyToNation(n.id);
         modal.close();
       });
-      content.appendChild(row);
-    }
+      return row;
+    }));
     // Происхождения
-    content.appendChild(h('div', { class: 'section-title', text: `Происхождения (${Object.keys(world.origins).length})` }));
-    for (const o of Object.values(world.origins).filter(o => match(o.name))) {
+    const origins = Object.values(world.origins).filter(o => match(o.name));
+    section(`Происхождения (${Object.keys(world.origins).length})`, 'Происхождений пока нет.', origins.map(o => {
       const cnt = Object.values(world.nations).filter(n => n.originId === o.id).length;
-      const row = h('button', { class: 'vitem' }, swatch(o.color),
+      const row = h('button', { class: 'vitem', title: o.name }, swatch(o.color),
         h('span', { class: 'vgrow' }, h('div', { class: 'vtitle', text: o.name }), h('div', { class: 'vsub', text: `наций: ${cnt}` })));
       row.addEventListener('click', () => { game.inspector = { kind: 'origin', id: o.id }; renderInspector(game); modal.close(); });
-      content.appendChild(row);
-    }
+      return row;
+    }));
     // Религии
-    content.appendChild(h('div', { class: 'section-title', text: `Религии (${Object.keys(world.faiths).length})` }));
-    if (!Object.keys(world.faiths).length) content.appendChild(h('div', { class: 'empty-list', text: 'Религий пока нет.' }));
-    for (const f of Object.values(world.faiths).filter(f => match(f.name))) {
+    const faiths = Object.values(world.faiths).filter(f => match(f.name));
+    section(`Религии (${Object.keys(world.faiths).length})`, 'Религий пока нет.', faiths.map(f => {
       const cnt = Object.values(world.nations).filter(n => n.faithId === f.id).length;
-      const row = h('button', { class: 'vitem' }, swatch(f.color),
+      const row = h('button', { class: 'vitem', title: f.name }, swatch(f.color),
         h('span', { class: 'vgrow' }, h('div', { class: 'vtitle', text: f.name }), h('div', { class: 'vsub', text: `наций: ${cnt}` })));
       row.addEventListener('click', () => { game.inspector = { kind: 'faith', id: f.id }; renderInspector(game); modal.close(); });
-      content.appendChild(row);
-    }
+      return row;
+    }));
     // Форты и маркеры
-    content.appendChild(h('div', { class: 'section-title', text: `Форты (${world.forts.length})` }));
-    if (!world.forts.length) content.appendChild(h('div', { class: 'empty-list', text: 'Фортов нет.' }));
-    for (const f of world.forts.filter(f => match(f.name))) {
-      const row = h('button', { class: 'vitem' }, h('span', { class: 'vicon', text: '🏰' }),
+    const forts = world.forts.filter(f => match(f.name));
+    section(`Форты (${world.forts.length})`, 'Фортов нет.', forts.map(f => {
+      const row = h('button', { class: 'vitem', title: f.name }, h('span', { class: 'vicon', text: '🏰' }),
         h('span', { class: 'vgrow' }, h('div', { class: 'vtitle', text: f.name }), h('div', { class: 'vsub', text: `владелец: ${world.nations[f.nationId]?.name || '—'} · радиус ${Math.round(f.radius)} px` })));
       row.addEventListener('click', () => { game.inspector = { kind: 'fort', id: f.id }; renderInspector(game); modal.close(); });
-      content.appendChild(row);
-    }
-    content.appendChild(h('div', { class: 'section-title', text: `Маркеры (${world.markers.length})` }));
-    if (!world.markers.length) content.appendChild(h('div', { class: 'empty-list', text: 'Маркеров нет.' }));
-    for (const m of world.markers.filter(m => match(m.name))) {
-      const row = h('button', { class: 'vitem' }, h('span', { class: 'vicon', text: m.icon }),
+      return row;
+    }));
+    const markers = world.markers.filter(m => match(m.name));
+    section(`Маркеры (${world.markers.length})`, 'Маркеров нет.', markers.map(m => {
+      const row = h('button', { class: 'vitem', title: m.name }, h('span', { class: 'vicon', text: m.icon }),
         h('span', { class: 'vgrow' }, h('div', { class: 'vtitle', text: m.name }), h('div', { class: 'vsub', text: 'маркер' })));
       row.addEventListener('click', () => { game.inspector = { kind: 'marker', id: m.id }; renderInspector(game); modal.close(); });
-      content.appendChild(row);
-    }
+      return row;
+    }));
   };
   search.addEventListener('input', render);
   render();
@@ -462,7 +469,7 @@ export async function reviveFromDead(game, deadIndex, viaDeathList = true) {
   }
   if (avail.kind === 'split') {
     game.pendingSplitRevive = deadIndex;
-    if (viaDeathList) toast(`Возрождение «${dead.name}»: закрасьте часть территории нации кистью и завершите Split.`, 'info', 4200);
+    if (viaDeathList) toast(`Возрождение «${dead.name}»: закрасьте часть территории нации кистью и завершите раскол.`, 'info', 4200);
     return dead;
   }
   toast(T.reviveOnlyCard, 'warn');
@@ -478,7 +485,7 @@ export function openDeadModal(game) {
   body.append(info, search, list);
   const render = () => {
     const avail = revivalAvailability(world);
-    info.textContent = avail.kind ? 'Сейчас можно возродить нацию: нажмите «Возродить».' : 'Возрождение доступно, когда выпадет карта New Nation или Split.';
+    info.textContent = avail.kind ? 'Сейчас можно возродить нацию: нажмите «Возродить».' : 'Возрождение доступно, когда выпадет карта «Новая нация» или «Раскол».';
     const q = search.value.trim().toLowerCase();
     list.innerHTML = '';
     const rows = world.deadNations.map((d, idx) => ({ d, idx })).filter(({ d }) => !q || d.name.toLowerCase().includes(q));
@@ -614,7 +621,12 @@ export function openSettingsModal(game) {
   const modal = openModal({ title: T.settings, body, wide: true });
   const rebuild = () => {
     body.innerHTML = '';
-    body.appendChild(renderSettings(game, () => game.applySettings(), { onReset: rebuild }));
+    // Настройка «Подсказки при наведении» гасит и HTML-подсказки, и нативные title.
+    setTooltipsEnabled(game.settings?.mechanics?.tooltips !== false);
+    body.appendChild(renderSettings(game, () => {
+      setTooltipsEnabled(game.settings?.mechanics?.tooltips !== false);
+      game.applySettings();
+    }, { onReset: rebuild }));
   };
   rebuild();
   return modal;

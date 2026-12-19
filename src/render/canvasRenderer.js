@@ -191,12 +191,23 @@ export class CanvasRenderer {
     this.cam = { x: world.width / 2, y: world.height / 2, zoom: 1 };
     this.minZoom = 0.3;
     this.maxZoom = 48;
-    // Ограничение DPR и адаптивное качество (включаются на сенсорных устройствах из mobile.js)
+    // Ограничение DPR и адаптивное качество (включено для всех устройств; mobile.js может уточнить dprCap)
     this.dprCap = 2;
-    this.adaptiveDpr = false;
+    this.adaptiveDpr = true;
     this._perfPrev = 0;
     this._perfAcc = 0;
     this._perfFrames = 0;
+    this._lowDetail = false;       // постоянное упрощение кадра на медленных (софтверных) устройствах
+    // Интерактивный («облегчённый») кадр: пока идёт жест/штрих, рисуем без тени, сглаживания high и векторных берегов.
+    this._fastDeadline = 0;
+    this._wasFast = false;
+    this._bgGrad = null;
+    this._terrPending = false;     // территория крупной нации ещё не пересобрана после штриха
+    this._baseToken = 0;
+    this._baseTimer = 0;
+    this._basePending = null;
+    this._baseStage = null;
+    this._lblVal = null; this._lblSeen = null; this._lblQueue = null;
     // Отступы, которые занимает HUD (fitMap и перелёты камеры не прячут карту под панели)
     this.fitMargin = { top: 104, bottom: 40, x: 20 };
     this.pointer = { sx: 0, sy: 0, wx: 0, wy: 0, inside: false };
@@ -254,9 +265,28 @@ export class CanvasRenderer {
     this.requestRender();
   }
 
+  // Отметка «идёт интерактивный жест/штрих»: облегчённый кадр действует ~140 мс после последнего вызова,
+  // затем следующий кадр рисуется в полном качестве.
+  touchInteractive(ms = 140) {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    this._fastDeadline = Math.max(this._fastDeadline, now + ms);
+  }
+  isInteractive() {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    return now < this._fastDeadline;
+  }
+
   // ------------------------------------------------------------ build static layers
   _buildStatic() {
     const w = this.world;
+    this._bgGrad = null;
+    this._terrPending = false;
+    this._fastDeadline = 0;
+    this._baseToken++;
+    this._basePending = null;
+    this._baseStage = null;
+    this._terrPending = false;
+    if (this._baseTimer) { clearTimeout(this._baseTimer); this._baseTimer = 0; }
     const gw = w.gridW, gh = w.gridH, n = gw * gh;
     // 1) Канвас биомов (логическая сетка) — потом растягивается с билинейным сглаживанием.
     //    Вода в этой канве заменяется базовым цветом суши, чтобы у берега не было синего ореола:
@@ -384,11 +414,35 @@ export class CanvasRenderer {
   // Статическая подложка карты (океан, векторная суша, сглаженные биомы, тонкий контур берегов)
   // рисуется один раз в offscreen-канвас с запасом по разрешению: кадр стоит один drawImage,
   // а не заливку/клип/обводку 11 тысяч вершин.
-  _buildBase() {
+  // Отложенная сборка подложки: старт карты не ждёт её синхронно (первый кадр рисуется
+  // упрощённым путём — векторный берег + биомы), затем подложка строится в следующем тике и подменяется.
+  _scheduleBase() {
+    if (this._baseTimer || this._basePending || !this._hasPolygons) return;
+    const token = this._baseToken;
+    // Шаг 1 — после первого кадра мира; шаг 2 — следующим тиком, чтобы ни один тик не блокировал UI надолго.
+    this._baseTimer = setTimeout(() => {
+      this._baseTimer = 0;
+      if (token !== this._baseToken || !this.world) return;
+      this._baseDirty = false;
+      if (!this._basePart1()) return;
+      this._basePending = { token };
+      this._baseTimer = setTimeout(() => {
+        this._baseTimer = 0;
+        const p = this._basePending; this._basePending = null;
+        if (!p || p.token !== this._baseToken || !this.world) return;
+        this._buildBaseFinish();
+        this.requestRender();
+      }, 60);
+    }, 60);
+  }
+
+  // Шаг 1: океан + суша + биомы (самая тяжёлая часть: clip + drawImage рельефа).
+  _basePart1() {
     const w = this.world;
-    this._baseDirty = false;
-    if (!this._hasPolygons) { this._baseCanvas = null; return; }
-    const scale = this.dpr >= 2 ? 3 : 2;
+    if (!this._hasPolygons) { this._baseCanvas = null; return false; }
+    // Подложка 2× мира: на high-DPI (dpr 2) это ровно 1:1 к пикселям экрана при масштабе 1,
+    // а при приближении контур дорисовывается вектором. Раньше при dpr≥2 брали 3× (3000×1500 = 4,5 млн px).
+    const scale = 2;
     const zRef = Math.max(0.4, Math.min((this.viewW - 40) / w.width, (this.viewH - 144) / w.height));
     const cv = document.createElement('canvas');
     cv.width = Math.max(1, Math.round(w.width * scale));
@@ -413,14 +467,22 @@ export class CanvasRenderer {
     b.imageSmoothingQuality = 'high';
     const ter = this._terrainImg;
     if (ter && ter.naturalWidth > 0) {
-      // лёгкое размытие подложки (в координатах мира): сглаживает квадратные пятна льда и снега
-      const canFilter = 'filter' in b;
-      if (canFilter) b.filter = 'blur(0.9px)';
+      // без canvas-фильтра blur (на софтверном растре это дорого): мягкость даёт билинейное растяжение 2×
       b.drawImage(ter, 0, 0, w.width, w.height);
-      if (canFilter) b.filter = 'none';
     } else {
       b.drawImage(this._biomeCanvas, 0, 0, w.width, w.height);
     }
+    this._baseStage = { cv, b, scale, zRef };
+    return true;
+  }
+
+  // Шаг 2: озёра, реки, контур берегов — и публикация подложки.
+  _buildBaseFinish() {
+    const st = this._baseStage;
+    if (!st) return;
+    this._baseStage = null;
+    const w = this.world;
+    const { cv, b, scale, zRef } = st;
     // озёра — внутри клипа суши (даже если контур озера выходит за берег)
     if (this._lakePath) {
       b.fillStyle = LAKE_CSS;
@@ -453,6 +515,14 @@ export class CanvasRenderer {
     this._baseCanvas = cv;
     this._baseScale = scale;
     this._baseZRef = zRef;
+  }
+
+  // Синхронная сборка (для прямых вызовов вне цикла отрисовки).
+  _buildBase() {
+    this._baseDirty = false;
+    this._basePending = null; this._baseStage = null;
+    if (!this._basePart1()) return;
+    this._buildBaseFinish();
   }
 
   _rebuildPalette() {
@@ -581,27 +651,39 @@ export class CanvasRenderer {
     }
     const cache = this._fillCache;
     const fills = new Map();
+    const borders = new Map(); // id → Path2D (границы = те же пути, что и заливки)
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const interactive = now < this._fastDeadline;
     for (const [id, g] of groups) {
       let ent = cache.get(id);
       if (!ent || ent.count !== g.list.length || ent.hash !== g.hash) {
-        ent = { count: g.list.length, hash: g.hash, path: this._buildNationFill(id, g.list) };
-        cache.set(id, ent);
+        // Большая нация во время штриха: контур всей империи (тысячи клеток + Chaikin) пересобираем
+        // не чаще раза в _PAINT_REBUILD_MS, чтобы рисование не давало фризов; старый контур
+        // показывается ещё мгновение, а точный пересчёт выполняется сразу после отпускания кисти.
+        const heavy = !!ent && g.list.length > 1200;
+        if (heavy && interactive && (now - (ent.builtAt || 0)) < 70) {
+          this._terrPending = true;
+        } else {
+          ent = { count: g.list.length, hash: g.hash, path: this._buildNationFill(id, g.list), builtAt: now };
+          cache.set(id, ent);
+        }
       }
       const b = id * 4;
       fills.set(id, { path: ent.path, css: `rgba(${pal[b]},${pal[b + 1]},${pal[b + 2]},${(pal[b + 3] / 255).toFixed(3)})` });
+      borders.set(id, ent.path);
     }
     // чистим кэш от исчезнувших наций
     for (const id of cache.keys()) if (!groups.has(id)) cache.delete(id);
     this._fillPaths = fills;
+    this._borderPaths = borders;
     this._terrDirty = false;
   }
 
   // ------------------------------------------------------------ borders (сглаженные петли заливок)
+  // Отдельного пересчёта нет: _borderPaths — это те же Path2D, что и _fillPaths (см. _rebuildTerritory).
   _recomputeBorders() {
     if (this._terrDirty) this._rebuildTerritory();
-    const byNation = new Map();
-    for (const [id, f] of this._fillPaths) byNation.set(id, f.path);
-    this._borderPaths = byNation;
+    if (!this._borderPaths) this._borderPaths = new Map();
     this._bordersDirty = false;
   }
 
@@ -614,7 +696,13 @@ export class CanvasRenderer {
     if (mode === 'fort') { this._labels = []; return; }
     const gw = w.gridW, gh = w.gridH, n = gw * gh;
     const owner = w.owner;
-    const val = new Uint16Array(n);
+    // Буферы переиспользуются между вызовами (раньше каждый пересчёт подписей аллоцировал 3 массива по n).
+    if (!this._lblVal || this._lblVal.length !== n) {
+      this._lblVal = new Uint16Array(n);
+      this._lblSeen = new Int32Array(n);
+      this._lblQueue = new Int32Array(n);
+    }
+    const val = this._lblVal; val.fill(0);
     const meta = new Map();
     let any = false;
     for (let i = 0; i < n; i++) {
@@ -636,8 +724,8 @@ export class CanvasRenderer {
       }
     }
     if (!any) { this._labels = []; return; }
-    const seen = new Int32Array(n).fill(-1);
-    const queue = new Int32Array(n);
+    const seen = this._lblSeen; seen.fill(-1);
+    const queue = this._lblQueue;
     const best = new Map();
     for (let start = 0; start < n; start++) {
       if (seen[start] !== -1) continue;
@@ -692,6 +780,7 @@ export class CanvasRenderer {
     if (this.canvas.width !== cw || this.canvas.height !== ch) {
       this.canvas.width = cw;
       this.canvas.height = ch;
+      this._bgGrad = null; // градиент фона привязан к размерам вьюпорта
     }
     this._clampCamera();
     this.requestRender();
@@ -760,6 +849,7 @@ export class CanvasRenderer {
 
   zoomAt(sx, sy, factor) {
     this._camAnim = null;
+    this.touchInteractive(120);
     const before = this.screenToWorld(sx, sy);
     this.cam.zoom = clamp(this.cam.zoom * factor, Math.max(0.05, this.minZoom), this.maxZoom);
     const after = this.screenToWorld(sx, sy);
@@ -771,6 +861,7 @@ export class CanvasRenderer {
 
   panBy(dxScreen, dyScreen) {
     this._camAnim = null;
+    this.touchInteractive(120);
     this.cam.x -= dxScreen / this.cam.zoom;
     this.cam.y -= dyScreen / this.cam.zoom;
     this._clampCamera();
@@ -877,6 +968,7 @@ export class CanvasRenderer {
   // Изменились территории (рисование, карты): пересчёт территории и границ с небольшой задержкой.
   markTerritoryDirty({ borders = true, labels = true } = {}) {
     this._terrDirty = true;
+    this.touchInteractive(120); // рисование/изменение territories = интерактивный жест → облегчённый кадр
     this.requestRender();
     if (borders && !this._borderTimer) {
       this._borderTimer = setTimeout(() => {
@@ -932,20 +1024,35 @@ export class CanvasRenderer {
         if (this._stepCamAnim(ts)) this._camAnim = null;
         this._dirty = true;
       }
+      // Жест/штрих закончился: один точный кадр (досчёт отложенной территории крупной нации + полное качество).
+      if (ts >= this._fastDeadline) {
+        if (this._terrPending) {
+          this._terrPending = false;
+          this._terrDirty = true;
+          this._bordersDirty = true;
+          this._dirty = true;
+        }
+        if (this._wasFast) {
+          this._wasFast = false;
+          this._dirty = true;
+        }
+      }
       if (this._dirty) {
         this._dirty = false;
+        const dt = this._perfPrev ? ts - this._perfPrev : 0;
+        this._perfPrev = ts;
         this.render(ts);
-        // Адаптивное качество для слабых устройств: если кадры стабильно медленные — снижаем DPR до 1.
-        if (this.adaptiveDpr) {
-          const dt = this._perfPrev ? ts - this._perfPrev : 0;
-          this._perfPrev = ts;
-          if (dt > 0 && dt < 220) {
-            this._perfAcc += dt;
-            this._perfFrames++;
-            if (this._perfFrames >= 50) {
-              const avg = this._perfAcc / this._perfFrames;
-              this._perfAcc = 0; this._perfFrames = 0;
-              if (avg > 34 && this.dprCap > 1) {
+        // Адаптивное качество (включено для всех устройств, в т.ч. ПК с программным рендером):
+        // если кадры стабильно медленные — упрощаем кадр и снижаем DPR до 1.
+        if (this.adaptiveDpr && dt > 0 && dt < 800) {
+          this._perfAcc += dt;
+          this._perfFrames++;
+          if (this._perfFrames >= 40) {
+            const avg = this._perfAcc / this._perfFrames;
+            this._perfAcc = 0; this._perfFrames = 0;
+            if (avg > 34) {
+              this._lowDetail = true;
+              if (this.dprCap > 1) {
                 this.dprCap = 1;
                 this.resize();
               }
@@ -970,18 +1077,27 @@ export class CanvasRenderer {
     const w = this.world;
     const st = this.settings;
     const vw = this.viewW, vh = this.viewH;
+    // Облегчённый кадр: во время жеста/штриха и на медленных устройствах (_lowDetail)
+    // убираем дорогой растр — тень shadowBlur на весь мир, high-сглаживание и векторные берега.
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const fast = this._lowDetail || now < this._fastDeadline;
+    const smooth = fast ? 'low' : 'high';
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
+    ctx.imageSmoothingQuality = smooth;
 
-    // Фон за картой
-    const grad = ctx.createLinearGradient(0, 0, 0, vh);
-    grad.addColorStop(0, '#0b2a32');
-    grad.addColorStop(1, '#0f343d');
-    ctx.fillStyle = grad;
+    // Фон за картой: градиент создаётся один раз на размер вьюпорта (раньше — каждый кадр)
+    if (!this._bgGrad) {
+      const g = ctx.createLinearGradient(0, 0, 0, vh);
+      g.addColorStop(0, '#0b2a32');
+      g.addColorStop(1, '#0f343d');
+      this._bgGrad = g;
+    }
+    ctx.fillStyle = this._bgGrad;
     ctx.fillRect(0, 0, vw, vh);
 
-    if (this._baseDirty) this._buildBase();
+    // Подложка строится отложенно (в два шага после первого кадра), первый кадр не ждёт её синхронно.
+    if (this._baseDirty && !this._baseTimer && !this._basePending) this._scheduleBase();
     if (this._terrDirty) this._rebuildTerritory();
     if (this._bordersDirty) this._recomputeBorders();
     if (this._labelsDirty && !this._labelDebounce) this._recomputeLabels();
@@ -992,22 +1108,22 @@ export class CanvasRenderer {
     ctx.scale(zoom, zoom);
     ctx.translate(-cx, -cy);
 
-    // Тень под картой
-    ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.55)';
-    ctx.shadowBlur = 26 / zoom;
-    ctx.shadowOffsetY = 6 / zoom;
-    ctx.fillStyle = '#2a7482';
-    ctx.fillRect(0, 0, w.width, w.height);
-    ctx.restore();
+    // Тень под картой: в облегчённом кадре shadowBlur (очень дорогой на софтверном растре) не рисуем
+    if (!fast) {
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,0.55)';
+      ctx.shadowBlur = 26 / zoom;
+      ctx.shadowOffsetY = 6 / zoom;
+      ctx.fillStyle = '#2a7482';
+      ctx.fillRect(0, 0, w.width, w.height);
+      ctx.restore();
+    }
 
     // 1. Карта: океан + векторная суша + сглаженные биомы внутри векторного контура (без «квадратных» берегов)
     ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
+    ctx.imageSmoothingQuality = smooth;
     if (this._hasPolygons && this._baseCanvas) {
       // готовая подложка: океан + суша + сглаженные биомы + контур берегов
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(this._baseCanvas, 0, 0, w.width, w.height);
     } else if (this._hasPolygons) {
       ctx.fillStyle = this._oceanCss;
@@ -1044,7 +1160,8 @@ export class CanvasRenderer {
 
     // 3. Векторные берега (тонкая обводка «хрустящим» путём поверх подложки) — только при сильном приближении,
     //    когда увеличенная подложка начала бы размывать контур; в обычном масштабе контур уже в подложке.
-    if (this._hasPolygons && zoom > Math.max(1.9, (this._baseZRef || 1.3) * 1.35)) {
+    //    В облегчённом кадре (_fast) векторные берега/реки/озёра пропускаем — их дорисует финальный кадр.
+    if (!fast && this._hasPolygons && zoom > Math.max(1.9, (this._baseZRef || 1.3) * 1.35)) {
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
       // реки и озёра «хрустящим» вектором при приближении (та же мировая толщина, что в подложке)
@@ -1084,6 +1201,8 @@ export class CanvasRenderer {
     }
 
     // 5. Выделение: выбранная нация и нация под курсором
+    this._wasFast = fast;
+    this._lastWasFast = fast;
     const selId = w.selectedNationId;
     if (selId && this._borderPaths && this._borderPaths.get(selId)) {
       ctx.strokeStyle = 'rgba(255, 226, 130, 0.95)';

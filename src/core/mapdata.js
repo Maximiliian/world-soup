@@ -15,14 +15,39 @@ export async function loadMapIndex() {
   } catch (err) {
     console.warn('Не удалось загрузить индекс карт:', err);
     // Резервный список на случай открытия через file:// без fetch (ES-модули всё равно требуют http)
+    // Порядок и названия совпадают с maps/processed/index.json (обновлять при добавлении карт).
     MAP_INDEX = [
       { id: 'earth', title: 'Earth', titleRu: 'Земля' },
+      { id: 'europe', title: 'Europe', titleRu: 'Европа' },
+      { id: 'flooded_earth', title: 'Flooded Earth +70m', titleRu: 'Затопленная Земля +70 м' },
       { id: 'afro_eurasia', title: 'Afro-Eurasia', titleRu: 'Афро-Евразия' },
       { id: 'east_asia', title: 'East Asia', titleRu: 'Восточная Азия' },
       { id: 'north_sea', title: 'North Sea', titleRu: 'Северное море' },
       { id: 'pangea', title: 'Pangea', titleRu: 'Пангея' },
       { id: 'west_africa', title: 'West Africa', titleRu: 'Западная Африка' },
       { id: 'north_america', title: 'North America', titleRu: 'Северная Америка' },
+      { id: 'mediterranean', title: 'Mediterranean', titleRu: 'Средиземноморье' },
+      { id: 'british_isles', title: 'British Isles', titleRu: 'Британские острова' },
+      { id: 'scandinavia', title: 'Scandinavia', titleRu: 'Скандинавия' },
+      { id: 'iberia', title: 'Iberia', titleRu: 'Иберия' },
+      { id: 'italy', title: 'Italy', titleRu: 'Италия' },
+      { id: 'balkans', title: 'Balkans', titleRu: 'Балканы' },
+      { id: 'anatolia', title: 'Anatolia & Levant', titleRu: 'Анатолия и Левант' },
+      { id: 'middle_east', title: 'Middle East', titleRu: 'Ближний Восток' },
+      { id: 'africa', title: 'Africa', titleRu: 'Африка' },
+      { id: 'south_asia', title: 'South Asia', titleRu: 'Южная Азия' },
+      { id: 'southeast_asia', title: 'Southeast Asia', titleRu: 'Юго-Восточная Азия' },
+      { id: 'china', title: 'China', titleRu: 'Китай' },
+      { id: 'japan_korea', title: 'Japan & Korea', titleRu: 'Япония и Корея' },
+      { id: 'central_asia', title: 'Central Asia', titleRu: 'Центральная Азия' },
+      { id: 'south_america', title: 'South America', titleRu: 'Южная Америка' },
+      { id: 'central_america', title: 'Central America', titleRu: 'Центральная Америка' },
+      { id: 'caribbean', title: 'Caribbean', titleRu: 'Карибы' },
+      { id: 'australia', title: 'Australia & New Zealand', titleRu: 'Австралия и Новая Зеландия' },
+      { id: 'greenland_arctic', title: 'Greenland & Arctic', titleRu: 'Гренландия и Арктика' },
+      { id: 'himalaya', title: 'Himalaya & Tibet', titleRu: 'Гималаи и Тибет' },
+      { id: 'doggerland', title: 'Doggerland -70m', titleRu: 'Доггерленд (−70 м)' },
+      { id: 'sundaland', title: 'Sundaland -70m', titleRu: 'Сундаланд (−70 м)' },
     ];
   }
   return MAP_INDEX;

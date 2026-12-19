@@ -68,9 +68,18 @@ export async function setupMenu(game) {
     for (const m of items) {
       const thumb = h('span', { class: 'vthumb', 'aria-hidden': 'true' });
       if (!m.isCustom && m.id) {
-        thumb.appendChild(h('img', {
-          src: `maps/processed/${m.id}.terrain.png`, alt: '', loading: 'lazy', draggable: 'false',
-        }));
+        // Лёгкая миниатюра из индекса карт (thumb), иначе — старый terrain.png; при ошибке загрузки — откат на terrain.png.
+        const fallbackSrc = `maps/processed/${m.terrain || `${m.id}.terrain.png`}`;
+        const thumbSrc = `maps/processed/${m.thumb || `${m.id}.thumb.png`}`;
+        const img = h('img', { src: thumbSrc || fallbackSrc, alt: '', loading: 'lazy', draggable: 'false' });
+        if (thumbSrc) {
+          img.addEventListener('error', () => {
+            if (img.dataset.fb) return;
+            img.dataset.fb = '1';
+            img.src = fallbackSrc;
+          });
+        }
+        thumb.appendChild(img);
       }
       const item = h('button', { class: 'vitem', title: 'Начать партию на этой карте' },
         thumb,

@@ -10,9 +10,28 @@ export class AudioSystem {
     this._drawCount = 0;
     this._lastDrawReset = 0;
     this._unlocked = false;
+    this._unlockPending = false;
   }
 
+  // Создание AudioContext стоит 130–400 мс синхронно (замер профиля на первом клике).
+  // Поэтому само создание откладывается на idle-тик после жеста (жест уже «потреблён» — resume() разрешён),
+  // а если звук понадобился до этого — создаётся немедленно в _ensureCtx().
   unlock() {
+    if (this.ctx || this._unlockPending || typeof window === 'undefined') return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    this._unlockPending = true;
+    const run = () => {
+      this._unlockPending = false;
+      this._ensureCtx();
+    };
+    const defer = (typeof window.requestIdleCallback === 'function')
+      ? () => window.requestIdleCallback(run, { timeout: 400 })
+      : () => setTimeout(run, 0);
+    setTimeout(defer, 0);
+  }
+
+  _ensureCtx() {
     if (this.ctx || typeof window === 'undefined') return;
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
@@ -22,6 +41,7 @@ export class AudioSystem {
       this.masterGain.connect(this.ctx.destination);
       this._applyVolume();
       this._unlocked = true;
+      if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
     } catch (err) {
       console.warn('Web Audio недоступна:', err);
       this.ctx = null;
@@ -42,7 +62,7 @@ export class AudioSystem {
 
   _ready() {
     if (typeof window === 'undefined') return false;
-    if (!this.ctx) this.unlock();
+    if (!this.ctx) this._ensureCtx();
     if (!this.ctx) return false;
     const s = this.settings;
     if (!s.master || !s.sfx) return false;

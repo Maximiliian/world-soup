@@ -148,10 +148,22 @@ await step('Шторка Меню', async () => {
   ok(s.open && s.h > 200 && s.h <= 844 * 0.8 && s.bottom <= 2, 'шторка открыта снизу');
   ok(s.inSheet.nation && s.inSheet.modes === 4 && s.inSheet.panels === 6 && s.inSheet.overlays === 2, 'нация, режимы, оверлеи и разделы перенесены в шторку');
   ok(!s.inTopbar, 'nation-quick убран из верхней панели');
-  // «Случайная нация» целиком помещается в шторке (раньше кнопка уезжала за правый край)
-  const rndBtn = await page.eval(`(() => { const b = document.querySelector('#sheet-body #btn-random-nation'); if (!b) return null; const r = b.getBoundingClientRect(); const sb = document.getElementById('sheet-body'); return { x: Math.round(r.left), right: Math.round(r.right), w: Math.round(r.width), h: Math.round(r.height), vw: innerWidth, overflow: sb.scrollWidth - sb.clientWidth }; })()`);
+  // «Случайная нация» теперь в нижнем доке рядом с «Разыграть карту» (клон #m-random оригинала #btn-random-nation),
+  // а в шторке её нет; сам контент шторки помещается без скрытого скролла.
+  const rndBtn = await page.eval(`(() => {
+    const b = document.getElementById('m-random');
+    const p = document.getElementById('m-play');
+    const dock = document.getElementById('mobile-dock');
+    const sb = document.getElementById('sheet-body');
+    if (!b || !p || !dock) return null;
+    const r = b.getBoundingClientRect(), pr = p.getBoundingClientRect(), dr = dock.getBoundingClientRect();
+    const cs = getComputedStyle(b);
+    return { visible: !b.classList.contains('hidden') && cs.display !== 'none', x: Math.round(r.left), y: Math.round(r.top), right: Math.round(r.right), w: Math.round(r.width), h: Math.round(r.height), vw: innerWidth, inDock: b.closest('#mobile-dock') === dock, afterPlay: !!(p.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING), playRight: Math.round(pr.right), playBottom: Math.round(pr.bottom), dockTop: Math.round(dr.top), dockScroll: dock.scrollWidth - dock.clientWidth, sheetHasRandom: !!document.querySelector('#sheet-body #btn-random-nation'), sheetOverflow: sb.scrollHeight - sb.clientHeight };
+  })()`);
   console.log('  ..  random btn', JSON.stringify(rndBtn));
-  ok(!!rndBtn && rndBtn.x >= 0 && rndBtn.right <= rndBtn.vw && rndBtn.w >= 120 && rndBtn.h >= 44 && rndBtn.overflow <= 1, 'кнопка «Случайная нация» видна в шторке целиком');
+  ok(!!rndBtn && rndBtn.visible && rndBtn.inDock && rndBtn.afterPlay && rndBtn.x >= 0 && rndBtn.right <= rndBtn.vw && rndBtn.w >= 100 && rndBtn.h >= 44 && rndBtn.dockScroll <= 1, 'кнопка «Случайная нация» видна в доке рядом с «Разыграть карту» целиком');
+  ok(!!rndBtn && !rndBtn.sheetHasRandom, 'в шторке дубля «Случайной нации» нет');
+  ok(!!rndBtn && rndBtn.sheetOverflow <= 2, 'контент шторки помещается без скрытого скролла (' + (rndBtn ? rndBtn.sheetOverflow : '?') + 'px)');
   await shot('03-sheet');
   // переключение режима карты из шторки
   await tapSel('#sheet-body #mode-switch .mode-btn[data-mode="faith"]');

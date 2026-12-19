@@ -27,7 +27,12 @@ function b64ToBytes(b64) {
   }
   return new Uint8Array(Buffer.from(b64, 'base64'));
 }
-function deepClone(o) { return JSON.parse(JSON.stringify(o)); }
+// structuredClone быстрее JSON-цикла и сохраняет Infinity/undefined; запасной путь — JSON (старые движки).
+const _hasStructuredClone = typeof structuredClone === 'function';
+function deepClone(o) {
+  if (_hasStructuredClone) { try { return structuredClone(o); } catch { /* fallthrough */ } }
+  return JSON.parse(JSON.stringify(o));
+}
 
 export class World {
   constructor(mapData, settings = null, seed = randomSeed()) {

@@ -108,7 +108,7 @@ export function openMapMaker(game, existing = null, onSaved = null) {
   group('Кисти').appendChild(brushWrap);
   const toolBtns = [];
   const addToolBtn = (val, text, color) => {
-    const b = h('button', { class: `btn btn-sm biome-btn${state.tool === val ? ' active' : ''}`, type: 'button', text, title: val === 'bucket' ? 'Заливка (Bucket)' : (val === 0 ? 'Ластик воды' : BIOME_NAMES[val]) });
+    const b = h('button', { class: `btn btn-sm biome-btn${state.tool === val ? ' active' : ''}`, type: 'button', text, title: val === 'bucket' ? 'Заливка: залить область выбранным биомом (ПКМ — водой)' : (val === 0 ? 'Ластик воды' : BIOME_NAMES[val]) });
     b.style.setProperty('--biome-color', color);
     b.addEventListener('click', () => {
       state.tool = val;
@@ -121,7 +121,7 @@ export function openMapMaker(game, existing = null, onSaved = null) {
   };
   addToolBtn(0, 'Вода', rgbCss(0));
   for (const b of BIOME_LIST) addToolBtn(b, BIOME_NAMES[b].split('/')[0], rgbCss(b));
-  addToolBtn('bucket', 'Заливка (Bucket)', '#9aa7c2');
+  addToolBtn('bucket', 'Заливка', '#9aa7c2');
 
   // ---- Группа «Размер кисти»
   const brushSizeGroup = group('Размер кисти');
@@ -411,7 +411,7 @@ export function openMapMaker(game, existing = null, onSaved = null) {
   window.addEventListener('keydown', onKey);
 
   function updateCursorHint() {
-    if (state.tool === 'bucket') cursorInfo.textContent = 'Заливка (Bucket): ЛКМ заливает выбранным биомом, ПКМ — водой. Ctrl+Z / Ctrl+Y — отмена/повтор.';
+    if (state.tool === 'bucket') cursorInfo.textContent = 'Заливка: ЛКМ заливает выбранным биомом, ПКМ — водой. Ctrl+Z / Ctrl+Y — отмена/повтор.';
     else cursorInfo.textContent = `Инструмент: ${state.tool === 0 ? 'Вода (ластик)' : BIOME_NAMES[state.tool]} · размер ${state.brush} px. ПКМ — вода. Ctrl+Z / Ctrl+Y — отмена/повтор.`;
   }
   updateCursorHint();

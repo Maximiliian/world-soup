@@ -1,7 +1,7 @@
 // Содержимое окна настроек: вкладки «Колода», «Черты», «Механика», «Интерфейс» и сброс по умолчанию.
 import { BALANCE, DEFAULT_SETTINGS } from '../config/balance.js';
 import { CARDS, TRAITS } from '../config/content.js';
-import { h } from './dom.js';
+import { h, setTooltipsEnabled } from './dom.js';
 
 function sliderRow(labelText, value, { min = 0, max = 100, step = 1, fmt = (v) => String(v), onInput, title = '' } = {}) {
   const range = h('input', { type: 'range', min, max, step, value: String(value), title });
@@ -128,7 +128,9 @@ export function renderSettings(game, onChange, { onReset } = {}) {
     p.appendChild(checkRow('Названия (подписи на карте)', mech.nameOverlay, (v) => { mech.nameOverlay = v; onChange && onChange(); }));
     p.appendChild(checkRow('Подписи маркеров', mech.showMarkerLabels !== false, (v) => { mech.showMarkerLabels = v; onChange && onChange(); }));
     p.appendChild(checkRow('Подсказки по ходу игры', mech.tutorialMode, (v) => { mech.tutorialMode = v; onChange && onChange(); }));
-    p.appendChild(checkRow('Подсказки при наведении', mech.tooltips, (v) => { mech.tooltips = v; onChange && onChange(); }));
+    p.appendChild(checkRow('Подсказки при наведении', mech.tooltips, (v) => {
+      mech.tooltips = v; setTooltipsEnabled(v); onChange && onChange();
+    }));
     wrap.appendChild(p);
   }
 

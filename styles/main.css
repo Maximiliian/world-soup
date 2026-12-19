@@ -44,9 +44,9 @@
   --sp-4: 16px;
   --sp-5: 24px;
   /* три размера текста */
-  --fs-cap: 12.5px;
+  --fs-cap: calc(12.5px * var(--ui-scale));
   --fs-base: 15px;
-  --fs-title: 24px;
+  --fs-title: calc(24px * var(--ui-scale));
   --font: Inter, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-display: Inter, "Segoe UI", Roboto, Arial, sans-serif;
 }
@@ -209,12 +209,12 @@ textarea { min-height: 7em; resize: vertical; }
 html:not(.m-layout) #turn-box {
   position: fixed;
   /* центр свободной зоны между переключателями внизу слева и режимами карты справа */
-  left: calc(50% - 140px);
+  left: calc(50% - 140px * var(--ui-scale));
   bottom: var(--sp-4);
   transform: translateX(-50%);
-  width: min(660px, calc(100vw - 540px));
+  width: min(calc(660px * var(--ui-scale)), calc(100vw - 540px * var(--ui-scale)));
   min-width: 0;
-  max-width: calc(100vw - 540px);
+  max-width: calc(100vw - 540px * var(--ui-scale));
   flex-direction: row;
   align-items: center;
   gap: 14px;
@@ -225,12 +225,12 @@ html:not(.m-layout) #turn-box {
   z-index: 22;
 }
 html:not(.m-layout) #card-info { display: flex; flex-direction: column; gap: 0; flex: 1 1 auto; min-width: 0; }
-html:not(.m-layout) #turn-box .card-kicker { font-size: 11.5px; }
+html:not(.m-layout) #turn-box .card-kicker { font-size: max(12px, var(--fs-cap)); }
 html:not(.m-layout) #turn-box .card-name { font-size: 18px; line-height: 1.12; }
 html:not(.m-layout) #turn-box .card-desc { font-size: 0.82em; line-height: 1.25; }
-html:not(.m-layout) #turn-actions { justify-content: flex-end; margin-top: 0; flex-wrap: nowrap; flex: 0 0 auto; gap: 6px; }
-html:not(.m-layout) #turn-actions .btn { padding: 0.42em 0.75em; font-size: 0.88em; white-space: nowrap; }
-html:not(.m-layout) #btn-play-card:not(:disabled) { padding: 0.5em 1.05em; font-size: 0.95em; }
+html:not(.m-layout) #turn-actions { justify-content: flex-end; margin-top: 0; flex-wrap: wrap; flex: 0 0 auto; gap: 5px 5px; max-width: 68%; row-gap: 4px; }
+html:not(.m-layout) #turn-actions .btn { padding: 0.44em 0.64em; font-size: 0.86em; white-space: nowrap; }
+html:not(.m-layout) #btn-play-card:not(:disabled) { padding: 0.46em 0.92em; font-size: 0.92em; }
 
 html:not(.m-layout) #dp-box { width: 15em; justify-content: center; }
 
@@ -252,7 +252,7 @@ html:not(.m-layout) #dp-box { width: 15em; justify-content: center; }
 }
 @media (max-width: 1100px) {
   /* режимы карты становятся столбцом справа — карту хода центрируем в оставшейся ширине */
-  html:not(.m-layout) #turn-box { left: 50%; width: min(560px, calc(100vw - 320px)); max-width: calc(100vw - 320px); }
+  html:not(.m-layout) #turn-box { left: 50%; width: min(calc(560px * var(--ui-scale)), calc(100vw - 320px * var(--ui-scale))); max-width: calc(100vw - 320px * var(--ui-scale)); }
   html:not(.m-layout) #mode-switch { flex-direction: column; }
 }
 html:not(.m-layout) #turn-box.card-new { animation: card-in 0.2s ease-out; }
@@ -290,7 +290,7 @@ html.m-layout #turn-box.card-new { animation: card-in-m 0.2s ease-out; }
 #inspector .insp-collapse { margin-left: auto; min-width: 30px; }
 #inspector .insp-collapse + .close-x { margin-left: 4px; }
 #inspector .insp-more { margin-top: var(--sp-2); width: 100%; }
-#inspector .trait-chip { display: inline-block; padding: 0.1em 0.5em; border-radius: 999px; background: #fff0c9; border: 1px solid #d9a63c; font-size: 0.82em; margin: 0.1em 0.15em 0.1em 0; cursor: help; }
+#inspector .trait-chip { display: inline-block; padding: 0.1em 0.5em; border-radius: 999px; background: #fff0c9; border: 1px solid #d9a63c; font-size: max(12px, 0.82em); margin: 0.1em 0.15em 0.1em 0; cursor: help; }
 #inspector .empty-hint { color: var(--muted); font-size: 0.9em; }
 
 /* ================================================================ Режимы, оверлеи, боковые кнопки */
@@ -336,7 +336,7 @@ html.m-layout #turn-box.card-new { animation: card-in-m 0.2s ease-out; }
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
-  width: 116px;
+  width: calc(116px * var(--ui-scale));
   z-index: 19;
 }
 
@@ -369,7 +369,7 @@ html.m-layout #turn-box.card-new { animation: card-in-m 0.2s ease-out; }
 }
 .tooltip {
   position: absolute;
-  z-index: 96;
+  z-index: 65;
   max-width: 22em;
   padding: 0.4em 0.6em;
   border-radius: 8px;
@@ -386,7 +386,7 @@ html.m-layout #turn-box.card-new { animation: card-in-m 0.2s ease-out; }
   display: flex;
   flex-direction: column;
   gap: 6px;
-  z-index: 95;
+  z-index: 60;
   pointer-events: none;
   align-items: center;
 }
@@ -415,6 +415,7 @@ html.m-layout #turn-box.card-new { animation: card-in-m 0.2s ease-out; }
   padding: var(--sp-4);
 }
 .menu-card {
+  position: relative;
   width: min(64em, 96vw);
   max-height: 94vh;
   display: flex;
@@ -424,20 +425,35 @@ html.m-layout #turn-box.card-new { animation: card-in-m 0.2s ease-out; }
 .menu-head h1 { margin: 0; font-family: var(--font-display); font-weight: 900; font-size: 2.8em; letter-spacing: -0.035em; line-height: 1; color: var(--ink); }
 .menu-head .subtitle { margin: 0.3em 0 0; color: var(--muted); }
 .splash { display: none; }
-.menu-install-slot { display: flex; justify-content: flex-end; margin: 0.4em 0 0; }
+.menu-install-slot { display: flex; justify-content: flex-end; position: absolute; top: 1.05em; right: 1.3em; margin: 0; z-index: 2; }
 .menu-install-slot:empty { display: none; }
 .continue-box { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; margin: var(--sp-3) 0 0; }
 .continue-box.hidden { display: none; }
 .btn-continue { min-width: 150px; font-weight: 800; }
 .continue-meta { font-size: var(--fs-cap); color: var(--muted); }
-.menu-tabs { display: flex; gap: 6px; margin: var(--sp-4) 0 var(--sp-3); flex-wrap: wrap; align-items: center; }
+.menu-tabs { display: flex; gap: 6px; margin: var(--sp-4) 0 var(--sp-3); flex-wrap: nowrap; align-items: center; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.menu-tabs::-webkit-scrollbar { display: none; }
+.menu-tabs .tab { flex: none; }
+.menu-tabs > .btn { flex: none; }
+/* низкие ноутбучные экраны: компактнее шапка, чтобы список карт помещался без скрытого скролла */
+@media (max-height: 720px) and (min-width: 761px) {
+  .menu-card { max-height: 96vh; padding: 0.85em 1.2em; }
+  .menu-head h1 { font-size: 2.2em; }
+  .menu-tabs { margin: 0.6em 0 0.45em; }
+  .menu-install-slot { top: 0.8em; right: 1.1em; }
+  #menu-body { max-height: none; min-height: 0; }
+}
 .tab { border-radius: 999px; padding: 0.5em 1.1em; font-size: 0.93em; }
 .tab.active { background: var(--edge); color: #ffffff; border-color: var(--edge); }
 .menu-extra { margin: 0 0 var(--sp-2); }
-#menu-body { flex: 1; overflow-y: auto; padding-right: 4px; min-height: 16em; max-height: 56vh; }
+#menu-body { flex: 1 1 auto; overflow-y: auto; padding-right: 4px; min-height: 14em; max-height: 56vh; }
 .tab-pane { display: none; }
 .tab-pane.active { display: block; }
 .vlist { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); margin-top: 0.6em; padding-bottom: 6px; }
+.lists-body { display: flex; flex-direction: column; gap: 0.5em; min-height: 0; }
+.lists-sections { display: flex; flex-direction: column; gap: 0.25em; }
+.lists-grid { margin-top: 0.15em; max-height: 40vh; overflow-y: auto; padding-right: 4px; align-content: start; }
+.lists-grid .vitem { align-items: flex-start; }
 .vitem {
   display: flex; align-items: center; gap: 0.7em;
   padding: 0.6em 0.75em;
@@ -606,14 +622,17 @@ html.m-layout #mobile-dock:not(.hidden) {
   padding: 8px calc(8px + env(safe-area-inset-right, 0px)) calc(8px + env(safe-area-inset-bottom, 0px)) calc(8px + env(safe-area-inset-left, 0px));
   background: linear-gradient(180deg, rgba(15, 52, 61, 0) 0%, rgba(15, 52, 61, 0.78) 30%, var(--bg) 100%);
 }
-html.m-layout #mobile-dock .m-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
-html.m-layout #mobile-dock .btn { min-height: 46px; min-width: 44px; padding: 0.5em 0.7em; font-size: 14px; touch-action: manipulation; flex: none; }
+html.m-layout #mobile-dock .m-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+html.m-layout #mobile-dock .btn { min-height: 46px; min-width: 44px; padding: 0.5em 0.7em; font-size: 14px; touch-action: manipulation; flex: 1 1 auto; white-space: nowrap; }
 html.m-layout #mobile-dock .m-grow { flex: 1 1 auto; font-weight: 800; min-width: 0; }
+html.m-layout #mobile-dock #m-more { flex: 0 0 auto; }
+html.m-layout #mobile-dock #m-random { background: var(--paper-2); color: var(--ink); border-color: var(--edge); }
 html.m-layout #mobile-dock .m-sq { min-width: 46px; min-height: 46px; padding: 0.2em 0.4em; font-size: 18px; font-weight: 700; }
 html.m-layout #mobile-dock .m-chip { min-height: 44px; padding: 0.3em 0.6em; font-size: 12.5px; }
 html.m-layout #mobile-dock .m-chip.active { background: var(--accent); color: var(--ink); border-color: var(--edge); font-weight: 800; }
-html.m-layout #m-brush { background: var(--paper); color: var(--ink); border: 2px solid var(--edge); border-radius: 12px; padding: 4px 6px; }
-html.m-layout #m-brush input[type="range"] { flex: 1 1 auto; min-width: 0; height: 36px; }
+html.m-layout #m-brush { background: var(--paper); color: var(--ink); border: 2px solid var(--edge); border-radius: 12px; padding: 4px 6px; flex-wrap: wrap; row-gap: 2px; }
+html.m-layout #m-brush input[type="range"] { flex: 1 1 110px; min-width: 110px; height: 44px; margin: 0; touch-action: none; }
+html.m-layout #m-brush .m-chip { flex: 1 1 100%; }
 html.m-layout .m-brush-val { min-width: 1.6em; text-align: center; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; font-size: 13px; }
 
 /* шторка */
@@ -621,36 +640,39 @@ html.m-layout #sheet-backdrop:not(.hidden) { display: block; position: absolute;
 html.m-layout #mobile-sheet:not(.hidden) {
   display: flex; flex-direction: column;
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 39;
-  max-height: 78dvh;
+  max-height: 86dvh;
   background: var(--paper); color: var(--ink);
   border-top: 2px solid var(--edge);
   border-radius: 18px 18px 0 0;
   box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.4);
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
-html.m-layout .sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 0.5em 0.9em 0.25em; border-bottom: 1.5px solid var(--line); flex: none; }
+html.m-layout .sheet-head { position: relative; display: flex; align-items: center; justify-content: space-between; padding: 0.2em 0.8em 0.1em; border-bottom: 1.5px solid var(--line); flex: none; }
+html.m-layout .sheet-head::before { content: ""; position: absolute; left: 50%; top: 5px; width: 38px; height: 4px; margin-left: -19px; border-radius: 999px; background: var(--line); }
 html.m-layout .sheet-title { font-weight: 800; letter-spacing: 0; }
 html.m-layout #sheet-close { min-width: 44px; min-height: 44px; }
-html.m-layout #sheet-body { overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 0.5em 0.9em 1em; display: flex; flex-direction: column; gap: 0.7em; }
-html.m-layout .sheet-sec { display: flex; flex-direction: column; gap: 0.35em; }
+html.m-layout #sheet-body { overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 0.35em 0.8em 0.6em; display: flex; flex-direction: column; gap: 0.4em; }
+html.m-layout .sheet-sec { display: flex; flex-direction: column; gap: 0.15em; }
 html.m-layout .sheet-cap { font-size: 12px; font-weight: 600; letter-spacing: 0; color: var(--muted); }
-html.m-layout .sheet-slot { display: flex; flex-direction: column; gap: 0.45em; }
+html.m-layout .sheet-slot { display: flex; flex-direction: column; gap: 0.3em; }
+html.m-layout .sheet-slot[data-slot="nation"] .nation-line { flex-direction: row; align-items: baseline; gap: 0.4em; }
 html.m-layout #sheet-body .panel { background: transparent; border: 0; box-shadow: none; padding: 0; backdrop-filter: none; border-radius: 0; }
 html.m-layout #sheet-body #nation-quick { margin-left: 0; width: 100%; max-width: none; gap: 0.45em; }
 html.m-layout #sheet-body .nation-line { display: flex; flex-direction: column; gap: 0.1em; align-items: flex-start; }
 html.m-layout #sheet-body #nation-quick .row { flex-wrap: wrap; gap: 6px; }
-html.m-layout #sheet-body #nation-quick .btn { font-size: 14px; padding: 0.5em 0.75em; white-space: normal; text-align: left; flex: 1 1 auto; }
+html.m-layout #sheet-body #nation-quick .btn { font-size: 14px; padding: 0.4em 0.75em; white-space: normal; text-align: left; flex: 1 1 auto; }
 html.m-layout #sheet-body #selected-nation-name { font-size: 1.05em; }
 html.m-layout #sheet-body .btn { min-height: 44px; touch-action: manipulation; }
 html.m-layout #sheet-body .row { flex-wrap: wrap; }
 html.m-layout #sheet-body #brush-ctl, html.m-layout #mobile-sheet #btn-menu { display: none !important; }
 html.m-layout #sheet-body #mode-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; position: static; padding: 0; border: 0; box-shadow: none; background: transparent; }
-html.m-layout #sheet-body #mode-switch .mode-btn { min-height: 44px; text-align: left; padding: 0.45em 0.6em; font-size: 13px; touch-action: manipulation; }
-html.m-layout #sheet-body #overlay-toggles { position: static; flex-direction: column; gap: 0.35em; border: 0; box-shadow: none; background: transparent; padding: 0; }
+html.m-layout #sheet-body #mode-switch .mode-btn { min-height: 44px; text-align: left; padding: 0.35em 0.6em; font-size: 13px; touch-action: manipulation; }
+html.m-layout #sheet-body #overlay-toggles { position: static; flex-direction: row; gap: 0.35em 1em; border: 0; box-shadow: none; background: transparent; padding: 0; }
+html.m-layout #sheet-body #overlay-toggles .check { flex: 1 1 auto; }
 html.m-layout #sheet-body #overlay-toggles .check { min-height: 44px; font-size: 1em; padding: 0 0.2em; }
 html.m-layout #sheet-body #overlay-toggles .check input { width: 20px; height: 20px; }
 html.m-layout #sheet-body #side-buttons { position: static; transform: none; display: grid; width: auto; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-html.m-layout #sheet-body #side-buttons .btn-icon { font-size: 13px; padding: 0.5em 0.6em; text-align: left; min-height: 44px; }
+html.m-layout #sheet-body #side-buttons .btn-icon { font-size: 13px; padding: 0.35em 0.6em; text-align: left; min-height: 44px; }
 
 /* инспектор на телефоне: сворачиваемая нижняя плашка */
 html.m-layout #inspector {
@@ -683,7 +705,7 @@ html.m-layout #hint {
 html.m-layout.m-drawing #hint { bottom: calc(var(--m-dock-h, 96px) + 8px); }
 html.m-layout #app.sheet-open #hint, html.m-layout #app.insp-open #hint { display: none !important; }
 html.m-layout #draw-cursor-hint { display: none !important; }
-html.m-layout #toasts { top: calc(var(--m-top-h, 84px) + 8px); width: calc(100vw - 16px); }
+html.m-layout #toasts { top: calc(var(--m-top-h, 84px) + 8px); width: calc(100vw - 16px); z-index: 36; }
 html.m-layout .toast { max-width: 100%; font-size: 13px; }
 
 /* главное меню и модальные окна на телефоне */
@@ -695,7 +717,8 @@ html.m-layout .overlay-screen {
 html.m-layout .menu-card { width: 100%; height: 100%; max-height: none; padding: 0.85em 0.9em; border-radius: 14px; }
 html.m-layout .menu-head h1 { font-size: 1.8em; }
 html.m-layout .menu-head .subtitle { font-size: 13px; }
-html.m-layout .menu-tabs { gap: 5px; margin: 0.7em 0 0.6em; }
+html.m-layout .menu-tabs { gap: 5px; margin: 0.6em 0 0.5em; flex-wrap: nowrap; overflow-x: auto; }
+html.m-layout .menu-install-slot { position: static; margin: 0.25em 0 0; }
 html.m-layout .tab { padding: 0.55em 0.75em; font-size: 13px; min-height: 44px; touch-action: manipulation; border-radius: 999px; }
 html.m-layout #menu-body { max-height: none; min-height: 0; flex: 1 1 auto; padding-right: 0; -webkit-overflow-scrolling: touch; }
 html.m-layout .vlist { grid-template-columns: 1fr; gap: 8px; }
@@ -703,7 +726,13 @@ html.m-layout .vitem { padding: 0.6em; touch-action: manipulation; flex-wrap: wr
 html.m-layout .vthumb { width: 92px; height: 52px; }
 html.m-layout .vitem .vactions { flex-wrap: wrap; }
 html.m-layout .menu-card .btn { min-height: 44px; touch-action: manipulation; }
-html.m-layout .menu-card input.input, html.m-layout .menu-card select, html.m-layout .menu-card textarea { font-size: 16px; }
+html.m-layout .menu-card input.input, html.m-layout .menu-card select, html.m-layout .menu-card textarea { font-size: 16px; min-height: 44px; }
+html.m-layout .menu-card input[type="range"] { min-height: 44px; touch-action: none; }
+html.m-layout .modal input.input, html.m-layout .modal select, html.m-layout .modal textarea { font-size: 16px; min-height: 44px; }
+html.m-layout .modal input[type="range"] { min-height: 44px; touch-action: none; }
+html.m-layout input[type="color"] { min-width: 44px; min-height: 44px; padding: 2px; }
+html.m-layout .check input[type="checkbox"] { width: 22px; height: 22px; }
+html.m-layout .check { min-height: 44px; }
 
 html.m-layout .modal-backdrop { padding: 8px; align-items: flex-end; }
 html.m-layout .modal, html.m-layout .modal.wide, html.m-layout .modal.narrow { width: 100%; max-height: 92dvh; border-radius: 16px 16px 8px 8px; }
@@ -775,10 +804,19 @@ html.m-layout #maker-canvas { max-height: 42dvh; }
     box-shadow: 0 4px 0 var(--edge); max-height: calc(100% - 64px); overflow-y: auto;
   }
   html.m-layout #m-brush .m-sq { width: 100%; min-width: 0; min-height: 44px; }
-  html.m-layout #m-brush input[type="range"] { width: 100%; height: 26px; flex: none; }
-  html.m-layout #m-brush .m-chip { min-height: 44px; white-space: normal; line-height: 1.15; font-size: 12px; }
-  /* во время рисования карта хода не мешает: остаётся только запас кисти */
-  html.m-layout.m-drawing #turn-box { display: none !important; }
+  html.m-layout #m-brush input[type="range"] { width: 100%; min-width: 0; height: 44px; flex: none; }
+  html.m-layout #m-brush .m-chip { min-height: 44px; flex: none; white-space: normal; line-height: 1.15; font-size: 12px; }
+  html.m-layout #mobile-dock > .m-row:not(#m-brush) { flex-wrap: nowrap; }
+  html.m-layout #mobile-dock > .m-row:not(#m-brush) .btn { flex: none; }
+  /* во время рисования карта хода не мешает: остаётся компактная строка с названием карты */
+  html.m-layout.m-drawing #turn-box {
+    display: flex !important; flex-direction: row; align-items: center; gap: 6px;
+    padding: 4px 8px; min-height: 0; align-self: stretch;
+  }
+  html.m-layout.m-drawing #turn-box .card-kicker,
+  html.m-layout.m-drawing #turn-box .card-desc,
+  html.m-layout.m-drawing #turn-box #card-info::after { display: none !important; }
+  html.m-layout.m-drawing #turn-box .card-name { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   html.m-layout.m-drawing #topbar { grid-template-columns: minmax(0, 190px) minmax(0, 1fr); }
   html.m-layout #inspector { left: 112px; right: 144px; bottom: 6px; max-height: 38dvh; }
   html.m-layout #hint { left: 50%; right: auto; top: 58px; bottom: auto; transform: translateX(-50%); width: max-content; max-width: calc(100% - 280px); text-align: center; font-size: 12.5px; padding: 0.35em 0.8em; }
