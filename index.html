@@ -83,6 +83,7 @@
       <button class="btn btn-icon" data-panel="lists" title="Нации, происхождения, религии, форты и маркеры"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>Списки</span></button>
       <button class="btn btn-icon" data-panel="dead" title="Исчезнувшие нации"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7h12M9 7V4h6v3M7 7l1 13h8l1-13M10 11v6M14 11v6"/></svg><span>Исчезнувшие</span></button>
       <button class="btn btn-icon" data-panel="notebook" title="Заметки"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v13H5zM9 9h6M9 13h6M9 17h4"/></svg><span>Заметки</span></button>
+      <button class="btn btn-icon" data-panel="chronicle" title="Летопись мира — история партии"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h13v18H7a2 2 0 0 1-2-2V4a1 1 0 0 1 1-1zM8 7h8M8 11h8M8 15h5"/></svg><span>Летопись</span></button>
       <button class="btn btn-icon" data-panel="leaderboard" title="Рейтинг наций"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V5M19 20V14"/></svg><span>Рейтинг</span></button>
       <button class="btn btn-icon" data-panel="settings" title="Настройки"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg><span>Настройки</span></button>
       <button class="btn btn-icon" data-panel="saves" title="Сохранения и сценарии"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6"/></svg><span>Сохранить</span></button>
@@ -113,6 +114,10 @@
         <div id="menu-body">
           <section class="tab-pane active" data-pane="maps">
             <input id="map-search" class="input" type="search" placeholder="Поиск карт..." autocomplete="off">
+            <div class="lucky-row">
+              <button id="btn-lucky-map" class="btn" type="button" title="Случайная карта из списка (учитывает поиск)">🎲 Мне повезёт</button>
+              <button id="btn-day-map" class="btn" type="button" title="Одна и та же карта для всех в этот день">📅 Карта дня</button>
+            </div>
             <div id="map-list" class="vlist"></div>
           </section>
           <section class="tab-pane" data-pane="saves">
@@ -146,6 +151,7 @@
         <div id="loading-title" class="loading-title">Загрузка...</div>
         <div class="bar"><div id="loading-fill" class="bar-fill" style="width:0%"></div></div>
         <div id="loading-text" class="muted"></div>
+        <div id="loading-fact" class="loading-fact" aria-live="off"></div>
       </div>
     </div>
 

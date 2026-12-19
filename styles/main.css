@@ -826,3 +826,98 @@ html.m-layout #maker-canvas { max-height: 42dvh; }
   html.m-layout #mobile-sheet:not(.hidden) { left: auto; right: 0; top: 0; bottom: 0; width: min(360px, 92vw); max-height: none; border-radius: 16px 0 0 16px; border-top: 0; border-left: 2px solid var(--edge); }
   html.m-layout .modal-backdrop { align-items: center; }
 }
+
+/* ===== Летопись мира (src/ui/chronicle.js) ===== */
+.chron { display:flex; flex-direction:column; gap:.55em; min-width:0; color:var(--ink); }
+.chron-filters { display:grid; grid-template-columns: minmax(10em,2fr) repeat(3, minmax(7em,1fr)); gap:.4em; }
+.chron-filters .input { min-width:0; width:100%; }
+.chron-timeline { display:flex; gap:3px; height:1.9em; align-items:stretch; }
+.chron-timeline.hidden { display:none; }
+.chron-seg { border:1px solid var(--line); border-radius:6px; padding:0 .4em; font-size:var(--fs-cap); color:var(--ink); cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; font-family:inherit; }
+.chron-seg:hover { filter:brightness(.96); }
+.chron-seg.current { border-style:dashed; }
+.chron-stats { font-size:var(--fs-cap); color:var(--muted); }
+.chron-list { display:flex; flex-direction:column; gap:.5em; max-height:min(58vh, 34em); overflow:auto; padding-right:2px; }
+.chron-epoch { border:1px solid var(--line); border-radius:10px; background:var(--panel-2); }
+.chron-epoch-head { display:flex; align-items:center; gap:.5em; padding:.4em .6em; cursor:pointer; list-style:none; user-select:none; }
+.chron-epoch-head::-webkit-details-marker { display:none; }
+.chron-epoch-head::before { content:'▸'; color:var(--muted); font-size:.8em; transition:transform .12s; }
+.chron-epoch[open] > .chron-epoch-head::before { transform:rotate(90deg); }
+.chron-bar { width:4px; height:1.1em; border-radius:2px; flex:none; }
+.chron-epoch-title { font-weight:600; color:var(--ink); }
+.chron-epoch-meta { margin-left:auto; font-size:var(--fs-cap); color:var(--muted); white-space:nowrap; }
+.chron-rows { padding:0 .35em .35em; }
+.chron-row { display:flex; align-items:baseline; gap:.45em; padding:.28em .35em; border-radius:6px; }
+.chron-row.clickable { cursor:pointer; }
+.chron-row.clickable:hover { background: rgba(47,111,168,.10); }
+.chron-turn { flex:none; font-size:var(--fs-cap); color:var(--muted); min-width:4.2em; font-variant-numeric:tabular-nums; }
+.chron-ico { flex:none; width:1.25em; text-align:center; color:var(--accent-edge); }
+.chron-dot { flex:none; width:.7em; height:.7em; border-radius:50%; align-self:center; }
+.chron-text { flex:1; min-width:0; color:var(--ink); overflow-wrap:anywhere; }
+.chron-row.t-fall .chron-text, .chron-row.t-disaster .chron-text { color:var(--danger); }
+.chron-row.t-union .chron-text, .chron-row.t-founding .chron-text, .chron-row.t-religion .chron-text { color:var(--ok); }
+.chron-summary-text { font-size:var(--fs-cap); color:var(--muted); padding:0 .5em .45em 7em; font-style:italic; }
+.chron-row.summary-row .chron-text { font-weight:600; }
+.epoch-summary { display:flex; flex-direction:column; gap:.6em; color:var(--ink); }
+.epoch-summary-head { display:flex; align-items:baseline; gap:.6em; flex-wrap:wrap; font-size:1.1em; }
+.epoch-summary-turns { color:var(--muted); font-size:var(--fs-cap); }
+.epoch-summary-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr)); gap:.35em; }
+.epoch-summary-cell { display:flex; flex-direction:column; gap:.1em; border:1px solid var(--line); border-radius:8px; padding:.35em .55em; background:var(--panel-2); font-size:var(--fs-cap); color:var(--muted); }
+.epoch-summary-cell b { font-size:1.25em; color:var(--ink); }
+.epoch-summary-line { color:var(--ink); }
+.epoch-summary-note { font-size:var(--fs-cap); color:var(--muted); }
+@media (max-width: 640px) {
+  .chron-filters { grid-template-columns: 1fr 1fr; }
+  .chron-search { grid-column: 1 / -1; }
+  .chron-list { max-height: 52dvh; }
+  .chron-epoch-meta { display:none; }
+  .chron-summary-text { padding-left:.6em; }
+  .chron-turn { min-width:3.6em; }
+}
+
+/* ===== Гербы наций (src/ui/heraldry.js, п. 12) ===== */
+.heraldry { display: inline-flex; align-items: center; justify-content: center; flex: none; vertical-align: middle; line-height: 0; filter: drop-shadow(0 1px 0 rgba(8, 33, 38, 0.35)); }
+.heraldry-svg { display: block; }
+.heraldry-card { display: flex; align-items: center; gap: 0.6em; padding: 0.4em 0.55em; margin: 0.3em 0 0.4em; border: 1.5px solid var(--line); border-radius: 10px; background: var(--panel-2); }
+.heraldry-text { min-width: 0; display: flex; flex-direction: column; gap: 0.1em; }
+.heraldry-motto { font-family: var(--font-display); font-weight: 700; font-size: 0.98em; color: var(--ink); overflow-wrap: anywhere; }
+.heraldry-sub { text-transform: none; }
+.vitem > .heraldry { margin-right: 0.1em; }
+table.lb td > .heraldry { margin-right: 0.3em; }
+
+/* ===== Рецепты супа и «Мне повезёт» (п. 67–68, 97) ===== */
+.recipe-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0.15em 0 0.1em; }
+.recipe-cap { font-size: var(--fs-cap); color: var(--muted); font-weight: 600; margin-right: 2px; }
+.recipe-note { min-height: 1.2em; color: var(--muted); margin: 0.1em 0 0.25em; }
+.recipe-note:empty { display: none; }
+.btn-accent { background: #ffe2a6; }
+.lucky-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.lucky-row .btn { flex: 1 1 auto; }
+html.m-layout .recipe-btn, html.m-layout .lucky-row .btn { min-height: 44px; }
+html.m-layout .lucky-row { margin-top: 8px; }
+
+/* ===== Факты и подсказки на экране загрузки (п. 100) ===== */
+.loading-fact { font-size: 0.9em; color: var(--muted); line-height: 1.35; min-height: 2.6em; border-top: 1px dashed var(--line); padding-top: 0.5em; }
+
+/* ===== Уважение prefers-reduced-motion (п. 124) ===== */
+html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+
+/* ===== Летопись: черновики, тон летописца, итоги мира (п. 7, 8, 10) ===== */
+.chron-filters { grid-template-columns: minmax(10em,1.6fr) repeat(3, minmax(6.5em,1fr)) minmax(8em,1fr); }
+.chron-row { position:relative; }
+.chron-pen { margin-left:auto; flex:none; padding:.05em .4em; font-size:.9em; line-height:1.2; opacity:.6; }
+.chron-row:hover .chron-pen, .chron-pen:focus { opacity:1; }
+.chron-drafts { display:flex; flex-direction:column; gap:.5em; color:var(--ink); }
+.chron-drafts-note { font-size:var(--fs-cap); color:var(--muted); }
+.chron-draft { display:flex; gap:.4em; align-items:flex-start; }
+.chron-draft-text { flex:1; min-width:0; resize:vertical; font:inherit; }
+.chron-totals { display:flex; flex-direction:column; gap:.4em; color:var(--ink); }
+.chron-totals-kicker { color:var(--muted); font-size:var(--fs-cap); margin-bottom:.2em; }
+.chron-total-line { display:flex; align-items:baseline; gap:.5em; flex-wrap:wrap; padding:.3em 0; border-bottom:1px dashed var(--line); }
+.chron-total-label { color:var(--muted); min-width:14em; }
+.chron-total-sub { color:var(--muted); font-size:var(--fs-cap); }
+@media (max-width: 640px) { .chron-filters { grid-template-columns: 1fr 1fr; } .chron-style { grid-column: 1 / -1; } .chron-total-label { min-width:0; flex:1 1 100%; } }

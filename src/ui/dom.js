@@ -1,4 +1,5 @@
 // DOM-хелперы: элементы, тосты, модальные окна, подтверждения, тултипы, экран загрузки.
+import { FACTS } from '../config/content.js';
 
 export function $(sel, root = document) { return root.querySelector(sel); }
 export function $$(sel, root = document) { return Array.from(root.querySelectorAll(sel)); }
@@ -130,6 +131,33 @@ export function flashScreen() {
   setTimeout(() => clone.classList.add('hidden'), 750);
 }
 
+// Короткие подсказки по управлению для экрана загрузки (п. 100).
+const CONTROL_TIPS = [
+  'Пробел + ЛКМ — панорама карты.',
+  'Ctrl + колесо мыши — размер кисти, [ и ] — тоже.',
+  'Двойной тап по карте сбрасывает приближение.',
+  'Колесо мыши приближает карту к курсору.',
+  '«Другая карта» заменяет карту хода, пока вы её не разыграли.',
+  'Выбранную нацию можно сменить кликом по её территории.',
+  'ПКМ по нации открывает инспектор, не меняя выбранную.',
+  'Фильтр в «Списках» ищет нации, происхождения и религии по названию.',
+  'Пресеты «Рецепты супа» в настройках меняют характер партии одной кнопкой.',
+  'Заметки нации сохраняются вместе с партией.',
+  'Режимы карты справа внизу переключают страны, происхождения, религии и форты.',
+  'Рисование по своей территории бесплатно и ничего не меняет.',
+];
+let _lastLoadingLine = '';
+function nextLoadingLine() {
+  const pool = [];
+  for (const f of FACTS) pool.push(f);
+  for (const t of CONTROL_TIPS) pool.push('Совет: ' + t);
+  if (pool.length < 2) return pool[0] || '';
+  let line = pool[Math.floor(Math.random() * pool.length)];
+  if (line === _lastLoadingLine) line = pool[(pool.indexOf(line) + 1) % pool.length];
+  _lastLoadingLine = line;
+  return line;
+}
+
 let _loadingHideTimer = null;
 export function showLoading(title, text = '', pct = 0) {
   const scr = document.getElementById('loading-screen');
@@ -142,6 +170,9 @@ export function showLoading(title, text = '', pct = 0) {
   if (t) t.textContent = title;
   if (x) x.textContent = text;
   if (f) f.style.width = Math.max(0, Math.min(100, pct)) + '%';
+  // Факт или подсказка по управлению: новый на каждом этапе загрузки.
+  const fact = document.getElementById('loading-fact');
+  if (fact) fact.textContent = nextLoadingLine();
 }
 export function hideLoading(delay = 0) {
   const scr = document.getElementById('loading-screen');

@@ -5,6 +5,7 @@ import { BIOME_COLORS } from '../config/content.js';
 import { hexToRgb, withAlpha, lighten } from '../core/colors.js';
 import { chaikinClosed } from '../core/contours.js';
 import { clamp } from '../core/rng.js';
+import { MAP_INDEX } from '../core/mapdata.js';
 
 const INF = 1 << 30;
 
@@ -228,6 +229,11 @@ export class CanvasRenderer {
     this._camAnim = null;
     this._labels = [];
     this.labelsEnabled = true; // показывать подписи (Name Overlay решает окончательно)
+    this._exporting = false;   // идёт рендер листа PNG (п. 83): без курсоров, выделения и зон-калек
+    this._exportLabels = null; // в экспорте: показывать ли подписи (по opts.labels)
+    this._terrVersion = 0;     // счётчик пересборок территорий (ключ кэша мини-карты, п. 81)
+    this._miniCanvas = null; this._miniKey = ''; this._miniRect = null;
+    this._modeFade = null;     // кроссфейд смены режима (п. 85)
     this._buildStatic();
     this._recomputeBorders();
     this.resize();
@@ -257,12 +263,41 @@ export class CanvasRenderer {
 
   setMode(mode) {
     if (this.mode === mode) return;
+    // Плавный переход режима карты (п. 85): снимок текущего кадра плавно растворяется поверх нового.
+    this._startModeFade();
     this.mode = mode;
     this._terrDirty = true;
     this._labelsDirty = true;
     this._labelDebounce = false;
     this._recomputeLabels();
     this.requestRender();
+  }
+
+  // Плавный переход режима карты (п. 85): снимок текущего кадра растворяется поверх нового за ~240 мс.
+  // Уважает prefers-reduced-motion (тогда переключение мгновенное).
+  _startModeFade(duration = 240) {
+    if (this._exporting || typeof document === 'undefined' || !this.canvas) return;
+    if (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (this._modeFade && this._modeFade.snap && this._modeFade.snap.width === this.canvas.width && this._modeFade.snap.height === this.canvas.height) {
+      // повторное переключение во время перехода: начинаем растворять уже почти растворённый снимок («продолжаем с того же места»)
+      // — простая замена снимка на текущий канвас не нужна: оставляем старый, но с текущей альфой.
+      const f = this._modeFade;
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const e = clamp((now - f.t0) / f.dur, 0, 1);
+      f.fromAlpha = (1 - e) * f.fromAlpha;
+      f.t0 = now;
+      f.dur = duration * 0.8;
+      this.requestRender();
+      return;
+    }
+    if (!this.canvas.width || !this.canvas.height) return;
+    try {
+      const snap = document.createElement('canvas');
+      snap.width = this.canvas.width; snap.height = this.canvas.height;
+      snap.getContext('2d').drawImage(this.canvas, 0, 0);
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      this._modeFade = { snap, t0: now, dur: duration, fromAlpha: 1 };
+    } catch { this._modeFade = null; }
   }
 
   // Отметка «идёт интерактивный жест/штрих»: облегчённый кадр действует ~140 мс после последнего вызова,
@@ -515,6 +550,7 @@ export class CanvasRenderer {
     this._baseCanvas = cv;
     this._baseScale = scale;
     this._baseZRef = zRef;
+    this._miniKey = ''; // подложка обновилась — мини-карта пересоберётся при следующей отрисовке
   }
 
   // Синхронная сборка (для прямых вызовов вне цикла отрисовки).
@@ -677,6 +713,7 @@ export class CanvasRenderer {
     this._fillPaths = fills;
     this._borderPaths = borders;
     this._terrDirty = false;
+    this._terrVersion = (this._terrVersion || 0) + 1;
   }
 
   // ------------------------------------------------------------ borders (сглаженные петли заливок)
@@ -1203,20 +1240,20 @@ export class CanvasRenderer {
     // 5. Выделение: выбранная нация и нация под курсором
     this._wasFast = fast;
     this._lastWasFast = fast;
-    const selId = w.selectedNationId;
+    const selId = this._exporting ? 0 : w.selectedNationId;
     if (selId && this._borderPaths && this._borderPaths.get(selId)) {
       ctx.strokeStyle = 'rgba(255, 226, 130, 0.95)';
       ctx.lineWidth = 2.6 / zoom;
       ctx.stroke(this._borderPaths.get(selId));
     }
-    if (this.hoverNationId && this.hoverNationId !== selId && this._borderPaths && this._borderPaths.get(this.hoverNationId)) {
+    if (!this._exporting && this.hoverNationId && this.hoverNationId !== selId && this._borderPaths && this._borderPaths.get(this.hoverNationId)) {
       ctx.strokeStyle = 'rgba(255,255,255,0.85)';
       ctx.lineWidth = 2.0 / zoom;
       ctx.stroke(this._borderPaths.get(this.hoverNationId));
     }
 
-    // 6. Режим фортов: зоны защиты
-    if (this.mode === 'fort') {
+    // 6. Режим фортов: зоны защиты (в экспорт PNG зоны-кальки не попадают — только иконки фортов)
+    if (this.mode === 'fort' && !this._exporting) {
       for (const f of w.forts) {
         const g = ctx.createRadialGradient(f.x, f.y, f.radius * 0.15, f.x, f.y, f.radius);
         g.addColorStop(0, 'rgba(240, 170, 70, 0.34)');
@@ -1235,7 +1272,7 @@ export class CanvasRenderer {
     }
 
     // 7. Помеченные клетки (Split)
-    const action = w.turn && w.turn.action;
+    const action = this._exporting ? null : (w.turn && w.turn.action);
     if (action && action.kind === 'split' && action.marked && action.marked.length) {
       const cw = w.cellW, ch = w.cellH, gw = w.gridW;
       const pulse = 0.55 + 0.18 * Math.sin(ts / 180);
@@ -1265,7 +1302,7 @@ export class CanvasRenderer {
         ctx.fill();
       }
     }
-    if (this.ghost && this.ghost.type === 'fort') {
+    if (!this._exporting && this.ghost && this.ghost.type === 'fort') {
       ctx.beginPath();
       ctx.arc(this.ghost.wx, this.ghost.wy, this.ghost.radius, 0, Math.PI * 2);
       ctx.strokeStyle = 'rgba(240, 178, 74, 0.85)';
@@ -1277,6 +1314,10 @@ export class CanvasRenderer {
 
     ctx.restore();
 
+    // 8b. День и ночь (п. 88): очень мягкий оттенок карты по фазе партии («утро мира» → «сумерки»),
+    //     отключаемый (settings.mechanics.dayNight / video.dayNight), в экспорт не попадает.
+    if (!this._exporting) this._drawDayNight(ctx, vw, vh);
+
     // 9. Иконки фортов, маркеров, призрак и подписи — в экранных координатах
     this._drawIconsAndLabels(ctx, ts);
 
@@ -1286,6 +1327,175 @@ export class CanvasRenderer {
     ctx.strokeStyle = 'rgba(220, 232, 255, 0.22)';
     ctx.lineWidth = 1.5;
     ctx.strokeRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);
+
+    // 11. Кроссфейд смены режима карты (п. 85): старый кадр растворяется поверх нового.
+    if (this._modeFade && !this._exporting) {
+      const f = this._modeFade;
+      const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const e = clamp((nowMs - f.t0) / f.dur, 0, 1);
+      if (e >= 1) {
+        this._modeFade = null;
+      } else {
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalAlpha = Math.max(0, Math.min(1, (1 - e) * f.fromAlpha));
+        ctx.drawImage(f.snap, 0, 0);
+        ctx.restore();
+        this._dirty = true;
+      }
+    }
+  }
+
+  // ============================================================ Мини-карта (п. 81)
+  // Рисует маленькую карту всего мира в прямоугольник (x, y, mw, mh) переданного контекста:
+  // подложка + территории текущего режима + рамка. Возвращает геометрию { x, y, w, h, k } (k — px мини-карты на мировой px),
+  // по ней контроллер рисует прямоугольник текущего вида и переводит клик в мировые координаты.
+  drawMiniMap(ctx, x, y, mw, mh) {
+    const w = this.world;
+    if (!w || !ctx) return null;
+    const k = Math.min(mw / w.width, mh / w.height);
+    const dw = w.width * k, dh = w.height * k;
+    const ox = x + (mw - dw) / 2, oy = y + (mh - dh) / 2;
+    // --- кэш основы мини-карты (пересобирается при смене режима/территорий/размера)
+    const key = `${this.mode}|${this._terrVersion}|${Math.round(dw)}x${Math.round(dh)}`;
+    if (!this._miniCanvas || this._miniKey !== key) {
+      try {
+        const ms = 2; // разрешение мини-карты ×2 для чёткости на HiDPI
+        const mc = document.createElement('canvas');
+        mc.width = Math.max(1, Math.round(dw * ms));
+        mc.height = Math.max(1, Math.round(dh * ms));
+        const mctx = mc.getContext('2d');
+        const mz = Math.min(mc.width / w.width, mc.height / w.height);
+        const mox = (mc.width - w.width * mz) / 2, moy = (mc.height - w.height * mz) / 2;
+        mctx.imageSmoothingEnabled = true;
+        mctx.imageSmoothingQuality = 'high';
+        mctx.fillStyle = '#0d303c';
+        mctx.fillRect(0, 0, mc.width, mc.height);
+        if (this._terrDirty) this._rebuildTerritory();
+        mctx.save();
+        mctx.translate(mox, moy);
+        mctx.scale(mz, mz);
+        if (this._hasPolygons && this._baseCanvas) {
+          mctx.drawImage(this._baseCanvas, 0, 0, w.width, w.height);
+        } else if (this._hasPolygons) {
+          mctx.fillStyle = this._oceanCss; mctx.fillRect(0, 0, w.width, w.height);
+          mctx.fillStyle = this._landBaseCss; mctx.fill(this._coastPath, 'evenodd');
+          mctx.save(); mctx.clip(this._coastPath, 'evenodd');
+          mctx.imageSmoothingEnabled = true;
+          mctx.drawImage(this._biomeCanvas, 0, 0, w.width, w.height);
+          mctx.restore();
+        } else {
+          mctx.drawImage(this._biomeCanvas, 0, 0, w.width, w.height);
+        }
+        if (this._fillPaths && this._fillPaths.size) {
+          mctx.save();
+          if (this._hasPolygons) mctx.clip(this._coastPath, 'evenodd');
+          for (const f of this._fillPaths.values()) { mctx.fillStyle = f.css; mctx.fill(f.path, 'evenodd'); }
+          mctx.restore();
+        }
+        // тонкие границы владений, чтобы нации читались на маленьком размере
+        if (this._borderPaths && this._borderPaths.size && this.mode !== 'fort') {
+          mctx.strokeStyle = 'rgba(10, 14, 24, 0.55)';
+          mctx.lineWidth = 1 / mz;
+          for (const p of this._borderPaths.values()) mctx.stroke(p);
+        }
+        mctx.restore();
+        this._miniCanvas = mc; this._miniKey = key;
+      } catch { this._miniCanvas = null; this._miniKey = ''; }
+    }
+    ctx.save();
+    ctx.beginPath(); ctx.rect(x, y, mw, mh); ctx.clip();
+    ctx.fillStyle = '#0b2833';
+    ctx.fillRect(x, y, mw, mh);
+    if (this._miniCanvas) {
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(this._miniCanvas, ox, oy, dw, dh);
+    }
+    ctx.restore();
+    this._miniRect = { x: ox, y: oy, w: dw, h: dh, k };
+    return this._miniRect;
+  }
+
+  // Прямоугольник текущего вида на мини-карте (в координатах контекста мини-карты) и его отрисовка.
+  // rect — результат drawMiniMap; opts: { minSize: 6, fill, stroke }.
+  drawMiniMapView(ctx, rect, opts = {}) {
+    if (!this._miniRect || !ctx) return;
+    const r = rect || this._miniRect;
+    const w = this.world;
+    const z = this.cam.zoom;
+    const vwW = this.viewW / z, vhW = this.viewH / z;
+    let vx = (this.cam.x - vwW / 2) * r.k + r.x;
+    let vy = (this.cam.y - vhW / 2) * r.k + r.y;
+    let vw = vwW * r.k, vh = vhW * r.k;
+    const minS = opts.minSize || 6;
+    if (vw < minS) { vx -= (minS - vw) / 2; vw = minS; }
+    if (vh < minS) { vy -= (minS - vh) / 2; vh = minS; }
+    ctx.save();
+    ctx.fillStyle = opts.fill || 'rgba(255, 226, 130, 0.14)';
+    ctx.strokeStyle = opts.stroke || 'rgba(255, 232, 160, 0.95)';
+    ctx.lineWidth = opts.lineWidth || 1.5;
+    ctx.beginPath();
+    ctx.rect(Math.round(vx) + 0.5, Math.round(vy) + 0.5, Math.round(vw), Math.round(vh));
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Удобная обёртка: нарисовать мини-карту (x, y, mw, mh) вместе с прямоугольником текущего вида.
+  // Возвращает геометрию { x, y, w, h, k } для обработки кликов (miniMapToWorld).
+  drawMiniMapWithView(ctx, x, y, mw, mh, opts = {}) {
+    const rect = this.drawMiniMap(ctx, x, y, mw, mh);
+    if (rect) this.drawMiniMapView(ctx, rect, opts);
+    return rect;
+  }
+
+  // Перевод точки на мини-карте (в координатах её контекста) в мировые координаты карты.
+  miniMapToWorld(px, py, rect = null) {
+    const r = rect || this._miniRect;
+    if (!r || !r.k) return null;
+    const w = this.world;
+    const wx = (px - r.x) / r.k;
+    const wy = (py - r.y) / r.k;
+    return { x: clamp(wx, 0, w.width), y: clamp(wy, 0, w.height) };
+  }
+
+  // Мгновенный переход камеры к мировой точке (клик по мини-карте): без анимации, по центру вида.
+  jumpToPoint(x, y) {
+    const w = this.world;
+    if (!w || !Number.isFinite(x) || !Number.isFinite(y)) return false;
+    this._camAnim = null;
+    this.cam.x = x; this.cam.y = y;
+    this._clampCamera();
+    this.requestRender();
+    return true;
+  }
+
+  // Мягкий оттенок «времени суток» по ходу партии (п. 88). Период — 24 хода: утро → день → вечер → ночь.
+  // Включение: settings.mechanics.dayNight === true (или settings.video.dayNight === true). По умолчанию выключено.
+  _drawDayNight(ctx, vw, vh) {
+    const st = this.settings;
+    if (!st) return;
+    const on = st.mechanics && st.mechanics.dayNight === true || (st.video && st.video.dayNight === true);
+    if (!on) return;
+    const turn = (this.world && this.world.turnNumber) || 1;
+    const phase = ((turn - 1) % 24) / 24; // 0 = рассвет, 0.25 = полдень, 0.5 = закат, 0.75 = полночь
+    const wave = Math.cos(phase * Math.PI * 2); // 1 в полдень, -1 в полночь
+    const night = Math.max(0, -wave);             // 0..1
+    const dawn = Math.max(0, Math.sin(phase * Math.PI * 2)); // тёплый отсвет утром/вечером
+    ctx.save();
+    if (night > 0.01) {
+      ctx.fillStyle = `rgba(12, 22, 58, ${(night * 0.20).toFixed(3)})`;
+      ctx.fillRect(0, 0, vw, vh);
+    }
+    if (dawn > 0.01) {
+      const g = ctx.createLinearGradient(0, 0, vw, vh);
+      g.addColorStop(0, `rgba(255, 170, 92, ${(dawn * 0.07).toFixed(3)})`);
+      g.addColorStop(1, `rgba(160, 120, 200, ${(dawn * 0.05).toFixed(3)})`);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, vw, vh);
+    }
+    ctx.restore();
   }
 
   _markOutline(marked) {
@@ -1319,15 +1529,18 @@ export class CanvasRenderer {
       drawFortIcon(ctx, p.x, p.y - 2, selected ? 11 : 9, f.nationId === w.selectedNationId ? '#ffd47a' : '#f0b24a');
     }
 
-    // --- Маркеры
+    // --- Маркеры (п. 86): иконка и цвет из данных маркера, размер растёт с масштабом
+    const markerBaseR = clamp(6.5 + zoom * 2.4, 8, 15);
     for (const m of w.markers) {
       const p = this.worldToScreen(m.x, m.y);
       if (p.x < -30 || p.y < -30 || p.x > this.viewW + 30 || p.y > this.viewH + 30) continue;
-      drawMarkerIcon(ctx, p.x, p.y, m.id === this._hoverMarkerId ? 11 : 9, m.icon || '★');
+      drawMarkerIcon(ctx, p.x, p.y, m.id === this._hoverMarkerId ? markerBaseR + 2 : markerBaseR, m.icon || '★', m.color || '#f3c969');
     }
 
-    // --- Призрак размещения (форт/маркер)
-    if (this.ghost && this.ghost.type === 'fort') {
+    // --- Призрак размещения (форт/маркер) — не в экспорте
+    if (this._exporting) {
+      // nothing
+    } else if (this.ghost && this.ghost.type === 'fort') {
       const p = this.worldToScreen(this.ghost.wx, this.ghost.wy);
       ctx.globalAlpha = 0.72;
       drawFortIcon(ctx, p.x, p.y - 2, 9, '#ffd47a');
@@ -1335,12 +1548,12 @@ export class CanvasRenderer {
     } else if (this.ghost && this.ghost.type === 'marker') {
       const p = this.worldToScreen(this.ghost.wx, this.ghost.wy);
       ctx.globalAlpha = 0.72;
-      drawMarkerIcon(ctx, p.x, p.y, 9, this.ghost.icon || '★');
+      drawMarkerIcon(ctx, p.x, p.y, markerBaseR, this.ghost.icon || '★', this.ghost.color || '#f3c969');
       ctx.globalAlpha = 1;
     }
 
-    // --- Подписи (Name Overlay)
-    const showNames = !!st.mechanics.nameOverlay;
+    // --- Подписи (Name Overlay). В экспорте PNG имена наций показываются по opts.labels (переключатель имён не мешает атласу)
+    const showNames = this._exporting ? this._exportLabels !== false : !!st.mechanics.nameOverlay;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
@@ -1352,11 +1565,13 @@ export class CanvasRenderer {
       this._drawNationLabels(ctx);
     }
 
-    // Подписи маркеров и фортов (переключатель showMarkerLabels)
-    if (st.mechanics.showMarkerLabels !== false) {
+    // Подписи маркеров и фортов (переключатель showMarkerLabels).
+    // В экспорте — все подписи; на экране при отдалении подписи маркеров скрываются (п. 86), фортов — остаются.
+    if (this._exporting ? this._exportLabels !== false : st.mechanics.showMarkerLabels !== false) {
+      const showMarkerTags = this._exporting || zoom >= 0.85;
       this._drawSmallTagLabels(ctx, [
         ...w.forts.map(f => ({ name: f.name, wx: f.x, wy: f.y, color: '#ffd9a0' })),
-        ...w.markers.map(m => ({ name: m.name, wx: m.x, wy: m.y, color: '#d7e6ff' })),
+        ...(showMarkerTags ? w.markers.map(m => ({ name: m.name, wx: m.x, wy: m.y, color: '#d7e6ff' })) : []),
       ], 11.5, 12);
     }
 
@@ -1490,5 +1705,318 @@ export class CanvasRenderer {
       if (w < cur) best = [l1, l2];
     }
     return best;
+  }
+
+  // ============================================================ PNG-экспорт (п. 83)
+  // Легенда карты: строки { name, color, count, isTribe } и общее число занятых клеток.
+  // В политическом режиме — по нациям, в религиях/происхождениях — по названиям (объединённо).
+  _exportLegend() {
+    const w = this.world;
+    const mode = this.mode;
+    const counts = new Map();
+    let total = 0;
+    for (let i = 0; i < w.owner.length; i++) {
+      const o = w.owner[i];
+      if (!o || !w.biomes[i]) continue;
+      counts.set(o, (counts.get(o) || 0) + 1);
+      total++;
+    }
+    const merged = new Map();
+    for (const [id, count] of counts) {
+      const n = w.nations[id];
+      if (!n) continue;
+      let name = n.name, color = n.color, isTribe = !!n.isTribe;
+      if (mode === 'origin') {
+        const o = w.origins ? w.origins[n.originId] : null;
+        name = o ? o.name : '—'; color = o ? o.color : '#8c92a0'; isTribe = false;
+      } else if (mode === 'faith') {
+        const f = n.faithId && w.faiths ? w.faiths[n.faithId] : null;
+        name = f ? f.name : 'Без веры'; color = f ? f.color : '#7e8698'; isTribe = false;
+      } else if (mode === 'fort') {
+        color = '#f0b24a';
+      }
+      const key = (mode === 'political' || mode === 'fort') ? 'n' + id : name;
+      const cur = merged.get(key);
+      if (cur) cur.count += count;
+      else merged.set(key, { name, color, count, isTribe });
+    }
+    const rows = [...merged.values()].sort((a, b) => b.count - a.count);
+    return { rows, total };
+  }
+
+  // Отрисовка всего мира/текущего вида в offscreen-канвас с временной подменой состояния рендерера.
+  // Возвращает канвас карты (логический размер mapW×mapH, пиксели × scale).
+  _renderForExport(mapW, mapH, scale, scope, withLabels = true) {
+    const w = this.world;
+    const mapCanvas = document.createElement('canvas');
+    mapCanvas.width = Math.max(1, Math.round(mapW * scale));
+    mapCanvas.height = Math.max(1, Math.round(mapH * scale));
+    const mapCtx = mapCanvas.getContext('2d', { alpha: false });
+    const saved = {
+      canvas: this.canvas, ctx: this.ctx, viewW: this.viewW, viewH: this.viewH, dpr: this.dpr,
+      camX: this.cam.x, camY: this.cam.y, camZoom: this.cam.zoom,
+      bgGrad: this._bgGrad, fastDeadline: this._fastDeadline, lowDetail: this._lowDetail,
+      hoverNationId: this.hoverNationId, hoverFortId: this._hoverFortId, hoverMarkerId: this._hoverMarkerId,
+      exporting: this._exporting, exportLabels: this._exportLabels,
+    };
+    try {
+      this.canvas = mapCanvas;
+      this.ctx = mapCtx;
+      this.viewW = mapW;
+      this.viewH = mapH;
+      this.dpr = scale;
+      if (scope === 'world') {
+        // весь мир целиком, с небольшим полем под тень/рамку
+        const z = Math.min(mapW / w.width, mapH / w.height) * 0.985;
+        this.cam.x = w.width / 2;
+        this.cam.y = w.height / 2;
+        this.cam.zoom = z;
+      } else {
+        // текущий вид: та же область мира, что видна на экране (кадрируем по канвасу листа)
+        const vw = Math.max(1, saved.viewW);
+        this.cam.zoom = saved.camZoom * (mapW / vw);
+      }
+      this._bgGrad = null;
+      this._fastDeadline = 0;
+      this._lowDetail = false;
+      this.hoverNationId = null;
+      this._hoverFortId = null;
+      this._hoverMarkerId = null;
+      this._exporting = true;
+      this._exportLabels = withLabels;
+      // Актуальные слои: подложка, территории, границы, подписи (как в обычном кадре, но синхронно).
+      if (this._hasPolygons && !this._baseCanvas && !this._baseStage) this._basePart1();
+      if (this._baseStage) this._buildBaseFinish();
+      this._baseDirty = false;
+      if (this._terrDirty || !this._fillPaths || !this._fillPaths.size) this._rebuildTerritory();
+      if (this._bordersDirty) this._recomputeBorders();
+      this._recomputeLabels();
+      this.render(0);
+    } finally {
+      this.canvas = saved.canvas;
+      this.ctx = saved.ctx;
+      this.viewW = saved.viewW;
+      this.viewH = saved.viewH;
+      this.dpr = saved.dpr;
+      this.cam.x = saved.camX;
+      this.cam.y = saved.camY;
+      this.cam.zoom = saved.camZoom;
+      this._bgGrad = saved.bgGrad;
+      this._fastDeadline = saved.fastDeadline;
+      this._lowDetail = saved.lowDetail;
+      this.hoverNationId = saved.hoverNationId;
+      this._hoverFortId = saved.hoverFortId;
+      this._hoverMarkerId = saved.hoverMarkerId;
+      this._exporting = saved.exporting;
+      this._exportLabels = saved.exportLabels;
+    }
+    return mapCanvas;
+  }
+
+  // Полноценный «лист атласа»: заголовок (карта, ход, эпоха), карта, легенда, подвал.
+  // opts: { scope: 'world'|'view', scale: 2|3, legend: true, labels: true, title, turnLabel, epochLabel }
+  // Возвращает { canvas, width, height, filename, scale, scope } — сам синхронный, без скачивания.
+  exportPng(opts = {}) {
+    const w = this.world;
+    if (!w || typeof document === 'undefined') return null;
+    const scope = opts.scope === 'view' ? 'view' : 'world';
+    const withLegend = opts.legend !== false;
+    let scale = clamp(Number(opts.scale) || 2, 1, 4);
+    const modeNames = { political: 'Политическая карта', origin: 'Карта происхождений', faith: 'Карта религий', fort: 'Карта фортов' };
+    const epochInfo = w.epoch && BALANCE.ages ? BALANCE.ages[w.epoch] : null;
+    // Название карты для листа: русское из индекса карт (если есть), иначе mapTitle мира.
+    let ruTitle = '';
+    try {
+      const rec = (MAP_INDEX || []).find((m) => m && m.id === w.mapId);
+      if (rec && rec.titleRu) ruTitle = rec.titleRu;
+    } catch { /* ignore */ }
+    const mapTitle = opts.title || ruTitle || w.mapTitle || w.mapId || 'Мир';
+    const turnLabel = opts.turnLabel || `Ход ${w.turnNumber || 1}`;
+    const epochLabel = opts.epochLabel != null ? opts.epochLabel : (epochInfo ? epochInfo.name : '');
+    const subtitle = epochLabel ? `${turnLabel} · ${epochLabel}` : turnLabel;
+    // --- геометрия листа (логические px; итоговые пиксели = × scale)
+    const P = 44, HEADER = 112, FOOT = 48, GAP = 32, LEGEND_W = 400, MAX_MAP_W = 1200, MAX_MAP_H = 900;
+    const aspect = scope === 'view'
+      ? (Math.max(1, this.viewW) / Math.max(1, this.viewH))
+      : (w.width / Math.max(1, w.height));
+    let mapW = MAX_MAP_W, mapH = mapW / aspect;
+    if (mapH > MAX_MAP_H) { mapH = MAX_MAP_H; mapW = mapH * aspect; }
+    mapW = Math.round(mapW); mapH = Math.round(mapH);
+    const sheetW = Math.round(P * 2 + mapW + (withLegend ? GAP + LEGEND_W : 0));
+    const sheetH = Math.round(P * 2 + HEADER + mapH + FOOT);
+    // ограничение общего числа пикселей (память на слабых устройствах / мобильных)
+    const MAX_PX = 36e6;
+    if (sheetW * sheetH * scale * scale > MAX_PX) {
+      scale = Math.max(1, Math.floor(Math.sqrt(MAX_PX / (sheetW * sheetH)) * 4) / 4);
+    }
+    const mapCanvas = this._renderForExport(mapW, mapH, scale, scope, opts.labels !== false);
+
+    const sheet = document.createElement('canvas');
+    sheet.width = Math.max(1, Math.round(sheetW * scale));
+    sheet.height = Math.max(1, Math.round(sheetH * scale));
+    const sc = sheet.getContext('2d');
+    sc.setTransform(scale, 0, 0, scale, 0, 0);
+    sc.textBaseline = 'alphabetic';
+    // фон листа — глубокий «атласный» градиент
+    const bg = sc.createLinearGradient(0, 0, 0, sheetH);
+    bg.addColorStop(0, '#0b2a32');
+    bg.addColorStop(1, '#113a45');
+    sc.fillStyle = bg;
+    sc.fillRect(0, 0, sheetW, sheetH);
+    // тонкая золотистая рамка листа
+    sc.strokeStyle = 'rgba(214, 190, 130, 0.38)';
+    sc.lineWidth = 2;
+    sc.strokeRect(14, 14, sheetW - 28, sheetH - 28);
+
+    // --- шапка: название карты, ход · эпоха слева; логотип и режим справа
+    sc.textAlign = 'left';
+    sc.fillStyle = '#f3e7c8';
+    sc.font = '700 52px Georgia, "Times New Roman", serif';
+    sc.fillText(String(mapTitle), P, P + 46);
+    sc.font = '500 24px "Segoe UI", Roboto, Arial, sans-serif';
+    sc.fillStyle = 'rgba(243, 231, 200, 0.80)';
+    sc.fillText(subtitle, P, P + 86);
+    sc.textAlign = 'right';
+    sc.fillStyle = '#d9b76a';
+    sc.font = '700 28px Georgia, "Times New Roman", serif';
+    sc.fillText('World Soup', sheetW - P, P + 40);
+    sc.fillStyle = 'rgba(243, 231, 200, 0.62)';
+    sc.font = '500 20px "Segoe UI", Roboto, Arial, sans-serif';
+    sc.fillText(modeNames[this.mode] || '', sheetW - P, P + 72);
+    // разделительная линия под шапкой
+    sc.strokeStyle = 'rgba(214, 190, 130, 0.28)';
+    sc.lineWidth = 1;
+    sc.beginPath();
+    sc.moveTo(P, P + HEADER - 14);
+    sc.lineTo(sheetW - P, P + HEADER - 14);
+    sc.stroke();
+
+    // --- карта в рамке с мягкой тенью
+    const mapX = P, mapY = P + HEADER;
+    sc.save();
+    sc.shadowColor = 'rgba(0, 0, 0, 0.55)';
+    sc.shadowBlur = 24;
+    sc.shadowOffsetY = 8;
+    sc.fillStyle = '#0b2a32';
+    sc.fillRect(mapX, mapY, mapW, mapH);
+    sc.restore();
+    sc.imageSmoothingEnabled = true;
+    sc.imageSmoothingQuality = 'high';
+    sc.drawImage(mapCanvas, mapX, mapY, mapW, mapH);
+    sc.strokeStyle = 'rgba(220, 232, 255, 0.38)';
+    sc.lineWidth = 1.5;
+    sc.strokeRect(mapX + 0.5, mapY + 0.5, mapW - 1, mapH - 1);
+
+    // --- легенда наций (в режимах религий/происхождений — их список)
+    if (withLegend) {
+      const lx = mapX + mapW + GAP, ly = mapY, lw = LEGEND_W, lh = mapH;
+      const legend = this._exportLegend();
+      const rows = legend.rows;
+      const headText = this.mode === 'origin' ? 'Происхождения' : this.mode === 'faith' ? 'Религии' : this.mode === 'fort' ? 'Государства у фортов' : 'Нации';
+      sc.textAlign = 'left';
+      sc.fillStyle = '#f3e7c8';
+      sc.font = '700 26px Georgia, "Times New Roman", serif';
+      sc.fillText(headText, lx, ly + 26);
+      sc.strokeStyle = 'rgba(214, 190, 130, 0.28)';
+      sc.lineWidth = 1;
+      sc.beginPath();
+      sc.moveTo(lx, ly + 42);
+      sc.lineTo(lx + lw, ly + 42);
+      sc.stroke();
+      const top = ly + 54;
+      if (!rows.length) {
+        sc.fillStyle = 'rgba(243, 231, 200, 0.6)';
+        sc.font = 'italic 500 19px Georgia, serif';
+        sc.fillText('Пока никто не основал государство', lx, top + 22);
+      } else {
+        const rowH = 30;
+        const cols = rows.length > 22 ? 2 : 1;
+        const gapCols = 14;
+        const colW = (lw - gapCols * (cols - 1)) / cols;
+        const perCol = Math.max(1, Math.floor((lh - 58 - 12) / rowH));
+        const capacity = perCol * cols;
+        const shown = rows.length > capacity ? rows.slice(0, capacity - 1) : rows;
+        const more = rows.length - shown.length;
+        const total = Math.max(1, legend.total);
+        for (let i = 0; i < shown.length; i++) {
+          const r = shown[i];
+          const col = Math.floor(i / perCol), row = i % perCol;
+          const x = lx + col * (colW + gapCols);
+          let y = top + row * rowH;
+          // цветной образец с обводкой
+          sc.fillStyle = r.color || '#8c92a0';
+          this._roundRect(sc, x, y + 2, 20, 20, 4);
+          sc.fill();
+          sc.strokeStyle = 'rgba(10, 16, 28, 0.55)';
+          sc.lineWidth = 1;
+          sc.stroke();
+          // название (с обрезкой по ширине колонки) + доля площади
+          const share = `${Math.round(r.count / total * 100)}%`;
+          sc.font = '500 18px "Segoe UI", Roboto, Arial, sans-serif';
+          sc.textAlign = 'right';
+          const shareW = sc.measureText(share).width;
+          sc.fillStyle = 'rgba(243, 231, 200, 0.55)';
+          sc.fillText(share, x + colW, y + 18);
+          sc.textAlign = 'left';
+          sc.fillStyle = '#f3e7c8';
+          let name = String(r.name || '—');
+          const maxNameW = colW - 30 - shareW - 8;
+          if (sc.measureText(name).width > maxNameW) {
+            while (name.length > 1 && sc.measureText(name + '…').width > maxNameW) name = name.slice(0, -1);
+            name += '…';
+          }
+          sc.fillText(name, x + 28, y + 18);
+        }
+        if (more > 0) {
+          const idx = shown.length;
+          const col = Math.floor(idx / perCol), row = idx % perCol;
+          sc.fillStyle = 'rgba(243, 231, 200, 0.6)';
+          sc.font = 'italic 500 18px "Segoe UI", Roboto, Arial, sans-serif';
+          sc.textAlign = 'left';
+          sc.fillText(`… и ещё ${more}`, lx + col * (colW + gapCols) + 28, top + row * rowH + 18);
+        }
+      }
+    }
+
+    // --- подвал: подпись и дата
+    const fy = P + HEADER + mapH + 30;
+    sc.textAlign = 'left';
+    sc.fillStyle = 'rgba(243, 231, 200, 0.55)';
+    sc.font = '500 17px "Segoe UI", Roboto, Arial, sans-serif';
+    const seedText = w.seed != null ? ` · сид ${w.seed}` : '';
+    sc.fillText(`World Soup · ${mapTitle}${seedText}`, P, fy);
+    sc.textAlign = 'right';
+    let dateText = '';
+    try { dateText = new Date().toLocaleDateString('ru-RU'); } catch { dateText = ''; }
+    sc.fillText(dateText, sheetW - P, fy);
+
+    const safeId = String(w.mapId || 'map').replace(/[^a-z0-9_-]+/gi, '-');
+    const filename = `world-soup-${safeId}-turn${w.turnNumber || 1}${scope === 'view' ? '-view' : ''}.png`;
+    return { canvas: sheet, width: sheet.width, height: sheet.height, filename, scale, scope };
+  }
+
+  // Экспорт PNG с немедленным скачиванием файла (кнопка «Сохранить карту»).
+  // Возвращает результат exportPng (или null); само скачивание асинхронное (canvas.toBlob).
+  downloadPng(opts = {}) {
+    const res = this.exportPng(opts);
+    if (!res) return null;
+    try {
+      res.canvas.toBlob((blob) => {
+        if (!blob) return;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = res.filename;
+        a.style.display = 'none';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+      }, 'image/png');
+    } catch (err) {
+      console.warn('Не удалось сохранить PNG:', err);
+      return null;
+    }
+    return res;
   }
 }

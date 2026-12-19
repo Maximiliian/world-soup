@@ -56,6 +56,8 @@ export const BALANCE = {
     found_religion: 5, adopt_religion: 5, spread_religion: 6,
     diverge_origin: 4, disaster: 4,
     age_conquest: 3, age_division: 3, age_unity: 3,
+    // Новые карты колоды по умолчанию выключены (вес 0) — включаются пресетом или ползунком.
+    council_of_sages: 0, harvest_festival: 0,
   },
 
   // Эпохи: множители весов карт и черт, пока эпоха активна
@@ -87,6 +89,60 @@ export const BALANCE = {
   labels: { minFont: 9, maxFont: 46, minArea: 6 },
   audio: { defaultVolume: 0.5 },
   video: { defaultUiScale: 1, minUiScale: 0.75, maxUiScale: 1.5, defaultFpsLimit: 60 },
+  // «Совет мудрецов»: сколько карт вытягивается на выбор.
+  council: { options: 3 },
+  // «Праздник урожая»: порог новых клеток за прошлый ход и бонус к запасу кисти следующего хода.
+  harvest: { threshold: 20, bonus: 0.15 },
+  // Пресеты весов («Рецепты супа», п. 67). Частичные надстройки над DEFAULT_SETTINGS():
+  // cards/traits/mechanics накладываются поверх значений по умолчанию.
+  presets: [
+    { id: 'classic', ru: 'Классический', desc: 'Базовые веса игры, как задумано.', cards: {}, traits: {}, mechanics: {} },
+    {
+      id: 'calm', ru: 'Спокойный суп', desc: 'Мало катастроф и расколов — мир растёт неспешно.',
+      cards: {
+        disaster: 1, split_regular: 3, split_small: 2, age_division: 1, age_conquest: 2,
+        union: 8, found_religion: 6, adopt_religion: 6, spread_religion: 7, expand_large: 8,
+        council_of_sages: 4, harvest_festival: 6,
+      },
+      traits: { divisive: 4, conqueror: 8, zealous: 6, uniter: 14, peaceful: 16, tolerant: 12 },
+      mechanics: { collapseCount: 2, destroyFortsChance: 0.2, disasterMin: 30, disasterMax: 120 },
+    },
+    {
+      id: 'spicy', ru: 'Острый суп', desc: 'Много войн и расколов — мир кипит.',
+      cards: {
+        disaster: 9, split_regular: 12, split_small: 9, age_division: 6, age_conquest: 6,
+        union: 4, new_leader: 10, expand_large: 10, council_of_sages: 5, harvest_festival: 4,
+      },
+      traits: { conqueror: 22, expansionist: 18, divisive: 20, the_great: 10, uniter: 5, peaceful: 4, tolerant: 6, zealous: 12 },
+      mechanics: { collapseCount: 4, destroyFortsChance: 0.5, disasterMin: 60, disasterMax: 320 },
+    },
+    {
+      id: 'faith', ru: 'Эпоха веры', desc: 'Религии, догматы и обращение душ — во главе угла.',
+      cards: {
+        found_religion: 14, adopt_religion: 12, spread_religion: 15, age_unity: 5, union: 8,
+        council_of_sages: 6, harvest_festival: 5, disaster: 2,
+      },
+      traits: { tolerant: 18, zealous: 20, uniter: 14, peaceful: 12, conqueror: 8, divisive: 6 },
+      mechanics: { limitFounding: 8 },
+    },
+    {
+      id: 'primitive', ru: 'Первобытный', desc: 'Племена, миграции и основание новых наций.',
+      cards: {
+        new_tribe: 14, settle_tribe: 10, new_nation: 9, expand_small: 14, expand_medium: 9,
+        build_castle: 3, found_religion: 3, council_of_sages: 4, harvest_festival: 7, disaster: 3,
+      },
+      traits: { expansionist: 18, conqueror: 8, the_great: 8, peaceful: 12, uniter: 8, tolerant: 8, zealous: 8, divisive: 6 },
+      mechanics: { migrationChance: 0.55 },
+    },
+  ],
+  // «Случайный суп» (п. 68): диапазоны для рандомизации ползунков.
+  soupRandom: {
+    cardMax: 14, traitMax: 22,
+    mechanics: {
+      collapseCount: [1, 5], destroyFortsChance: [0.15, 0.55], migrationChance: [0.15, 0.6],
+      disasterMin: [20, 80], disasterMax: [140, 360], limitFounding: [3, 10],
+    },
+  },
 };
 
 export const DEFAULT_SETTINGS = () => ({
@@ -106,6 +162,6 @@ export const DEFAULT_SETTINGS = () => ({
     tooltips: true,
     fortRadius: BALANCE.forts.radius,
   },
-  audio: { volume: BALANCE.audio.defaultVolume, master: true, sfx: true },
-  video: { uiScale: BALANCE.video.defaultUiScale, fpsLimit: BALANCE.video.defaultFpsLimit },
+  audio: { volume: BALANCE.audio.defaultVolume, master: true, sfx: true, sfxVolume: 1, musicVolume: 0, quietHour: false, vibrate: true },
+  video: { uiScale: BALANCE.video.defaultUiScale, fpsLimit: BALANCE.video.defaultFpsLimit, motion: 'auto' },
 });

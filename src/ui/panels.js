@@ -9,6 +9,7 @@ import {
 import { textColorFor } from '../core/colors.js';
 import { validateName } from '../core/save.js';
 import { renderSettings } from './settings.js';
+import { coatOfArmsEl, nationHeraldry, HERALDRY_EMBLEM_NAMES } from './heraldry.js';
 import { T } from '../config/strings.js';
 
 function swatch(color) {
@@ -116,6 +117,18 @@ function renderNationInspector(game, root, n) {
   const world = game.world;
   root.appendChild(inspectorHeader(game, T.nation, n.color, 'nation', n.id));
   if (game._inspCollapsed) return;
+
+  // Герб нации (п. 12): щит с эмблемой по черте/вере/происхождению и девиз из названия.
+  {
+    const hd = nationHeraldry(n, world);
+    const arm = coatOfArmsEl(n, world, { size: 46 });
+    const card = h('div', { class: 'heraldry-card' },
+      arm,
+      h('div', { class: 'heraldry-text' },
+        h('div', { class: 'heraldry-motto', text: `«${hd.motto}»` }),
+        h('div', { class: 'heraldry-sub small muted', text: `${HERALDRY_EMBLEM_NAMES[hd.emblem] || hd.emblem} · ${hd.division === 'plain' ? 'гладкое поле' : 'узорное поле'}` })));
+    root.appendChild(card);
+  }
 
   // Имя
   const nameRow = h('div', { class: 'insp-row' });
@@ -391,7 +404,7 @@ export function openListsModal(game) {
     section(`Нации (${Object.keys(world.nations).length})`, 'Нет наций.', nations.map(n => {
       const trait = TRAIT_MAP[n.leader.traits[0]];
       const row = h('button', { class: 'vitem', title: n.name },
-        swatch(n.color),
+        coatOfArmsEl(n, world, { size: 20 }), swatch(n.color),
         h('span', { class: 'vgrow' }, h('div', { class: 'vtitle', text: n.name + (n.isTribe ? ' ⛺' : '') }), h('div', { class: 'vsub', text: `${n.area} клеток · лидер ${n.leader.name} (${trait ? (trait.ru || trait.name) : '—'})` })));
       row.addEventListener('click', () => {
         world.selectNation(n.id);
@@ -493,7 +506,7 @@ export function openDeadModal(game) {
     for (const { d, idx } of rows.sort((a, b) => b.d.diedTurn - a.d.diedTurn)) {
       const origin = world.origins[d.originId];
       const item = h('div', { class: 'vitem', style: { cursor: 'default' } },
-        swatch(d.color),
+        coatOfArmsEl(d, world, { size: 20 }), swatch(d.color),
         h('span', { class: 'vgrow' },
           h('div', { class: 'vtitle', text: d.name + (d.isTribe ? ' ⛺' : '') }),
           h('div', { class: 'vsub', text: `погибла на ходу ${d.diedTurn} · происхождение: ${origin ? origin.name : '—'} · лидер: ${d.leader?.name || '—'}` })),
@@ -592,7 +605,7 @@ export function openLeaderboardModal(game) {
     rows.forEach((r, i) => {
       const tr = h('tr', {},
         h('td', { text: String(i + 1) }),
-        h('td', {}, swatch(r.color), r.name),
+        h('td', {}, state.kind === 'nations' && world.nations[r.id] ? coatOfArmsEl(world.nations[r.id], world, { size: 18 }) : null, swatch(r.color), r.name),
         h('td', { class: 'num', text: String(r.area) }),
         h('td', { class: 'num', text: `${(r.area / totalArea * 100).toFixed(1)}%` }),
         h('td', { class: 'num', text: String(r.members) }),

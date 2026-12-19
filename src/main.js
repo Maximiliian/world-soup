@@ -25,9 +25,12 @@ import {
   openLeaderboardModal, openSettingsModal, revivalAvailability, infoTip,
 } from './ui/panels.js';
 import { setupMenu } from './ui/menu.js';
+import { applyMotionPreference } from './ui/settings.js';
 import { openMapMaker } from './ui/mapmaker.js';
 import { setupMobile } from './ui/mobile.js';
 import { setupPwa } from './ui/pwa.js';
+import { recordNotice, ensureChronicle, recordCardPlayed } from './core/chronicle.js';
+import { openChronicleModal, epochSummaryNode } from './ui/chronicle.js';
 import { T, TUTORIAL_STEPS } from './config/strings.js';
 
 class Game {
@@ -76,6 +79,7 @@ class Game {
     this.audio = new AudioSystem(this.settings.audio);
     this.syncCheckboxes();
     this.applyUiScale();
+    applyMotionPreference(this.settings);
 
     // Элементы
     this.el = {
@@ -305,6 +309,7 @@ class Game {
   startWorld(world, { skipFirstDialog = false } = {}) {
     this._clearDrawPending();
     this.world = world;
+    this._attachChronicle(world);
     this.inspector = null;
     this._lastNotice = null;
     this.pendingSplitRevive = null;
@@ -344,6 +349,7 @@ class Game {
   applySettings() {
     this.syncCheckboxes();
     this.applyUiScale();
+    applyMotionPreference(this.settings);
     if (this.renderer) {
       this.renderer.setSettings(this.settings);
       this.renderer.setFpsLimit(this.settings.video.fpsLimit);
@@ -355,6 +361,46 @@ class Game {
       this.world.applyFortRadius();
       this.refreshUI();
     }
+  }
+
+  // ================================================================ летопись мира
+  // Каждое уведомление мира дублируется в структурированную летопись (world.chronicle).
+  _attachChronicle(world) {
+    ensureChronicle(world);
+    if (world._chronHooked) return;
+    world._chronHooked = true;
+    const orig = world.notify.bind(world);
+    world.notify = (text, kind = 'info') => {
+      orig(text, kind);
+      const notices = world.notices;
+      const n = notices && notices.length ? notices[notices.length - 1] : null;
+      const prev = world.chronicle ? world.chronicle.lastEpochSummary : null;
+      try { recordNotice(world, n); } catch (err) { console.warn('chronicle', err); }
+      if (world.chronicle && world.chronicle.lastEpochSummary && world.chronicle.lastEpochSummary !== prev) {
+        this._pendingEpochSummary = world.chronicle.lastEpochSummary;
+      }
+    };
+  }
+
+  _flushEpochSummary() {
+    const s = this._pendingEpochSummary;
+    if (!s || !this.world) return;
+    this._pendingEpochSummary = null;
+    openModal({
+      title: 'Итоги эпохи',
+      body: epochSummaryNode(s),
+      className: 'epoch-summary-modal',
+      buttons: [
+        { label: 'Открыть летопись', onClick: () => { openChronicleModal(this); } },
+        { label: 'Продолжить', class: 'btn-primary', onClick: () => true },
+      ],
+    });
+  }
+
+  openChronicle(opts = {}) {
+    if (!this.world) return null;
+    this.audio?.unlock?.();
+    return openChronicleModal(this, opts);
   }
 
   // ================================================================ notices / UI sync
@@ -451,6 +497,9 @@ class Game {
         : (def ? def.desc : '');
       if (w.turn.action && w.turn.action.kind === 'split' && phase === 'active') {
         d += ` Выделено клеток: ${w.turn.action.marked.length} / ${w.turn.action.limit}.`;
+      }
+      if (phase === 'council' && w.turn.action && w.turn.action.kind === 'council') {
+        d += ' Выберите одну из вытянутых карт в открытом окне — остальные сгорят.';
       }
       if (w.turn.action && w.turn.action.kind === 'migration' && phase === 'active' && w.turn.action.phase === 'erase') {
         d = 'Фаза 1/2 — стирание: зажмите ЛКМ и сотрите часть территории племени, затем отпустите кнопку.';
@@ -639,6 +688,8 @@ class Game {
         default:
           text = '';
       }
+    } else if (phase === 'council') {
+      text = 'Выберите одну из трёх карт в окне «Совет мудрецов» — остальные сгорят.';
     } else if (phase === 'done' && !w.freeDraw) {
       text = 'Нажмите «Завершить ход», чтобы перейти к следующему ходу.';
     } else if (phase === 'offer') {
@@ -877,6 +928,7 @@ class Game {
       case 'dead': openDeadModal(this); break;
       case 'notebook': openNotebookModal(this); break;
       case 'leaderboard': openLeaderboardModal(this); break;
+      case 'chronicle': this.openChronicle(); break;
       case 'settings': this._lastSettingsModal = openSettingsModal(this); break;
       case 'saves': this.openSavesModal(); break;
     }
@@ -1400,10 +1452,10 @@ class Game {
   }
 
   // Отмена текущей карты / выход из Free Draw (Esc на ПК, кнопка «Отмена» в мобильном доке).
-  cancelCurrentAction() {
+  cancelCurrentAction(fromDialog = false) {
     const w = this.world;
     if (!w || !this.renderer) return;
-    if (document.querySelector('.modal-backdrop')) return;
+    if (!fromDialog && document.querySelector('.modal-backdrop')) return;
     const res = w.cancelAction();
     if (res === 'none') return;
     this.pendingSplitRevive = null;
@@ -1465,6 +1517,13 @@ class Game {
     const ok = w.playCard();
     if (!ok) { this.audio.play('error'); this.drainNotices(); return; }
     this.audio.play('card');
+    recordCardPlayed(w, def.id, def.ru || def.name || def.id, w.selectedNation() ? w.selectedNation().name : '');
+    if (kind === 'council') { this.openCouncilDialog(); this.refreshUI(); this.requestAutosave(); return; }
+    this._afterCardPlayed(def, kind);
+  }
+  // Общая пост-обработка розыгрыша карты (обычной или выбранной в «Совете мудрецов»).
+  _afterCardPlayed(def, kind) {
+    const w = this.world;
     const a = w.turn.action;
     // Карты, завершающиеся сразу (New Leader, Settle Tribe, Disaster, Age, Collapse у Split), не создают action
     switch (a ? a.kind : null) {
@@ -1498,11 +1557,15 @@ class Game {
       case 'diverge_origin':
         this.openDivergeOriginDialog();
         break;
+      case 'council':
+        this.openCouncilDialog();
+        break;
       default: break;
     }
     if (kind === 'new_leader') { this.audio.play('leader'); }
     else if (kind === 'disaster') { this.audio.play('disaster'); flashScreen(); }
     else if (kind === 'settle_tribe') { this.audio.play('ok'); }
+    else if (kind === 'harvest_festival') { this.audio.play('ok'); }
     else if (kind === 'age') {
       this.audio.play('age'); flashScreen();
       const ages = BALANCE.ages[def.age];
@@ -1522,7 +1585,45 @@ class Game {
     this.refreshUI();
     this.requestAutosave();
   }
-
+  // «Совет мудрецов»: мини-модалка выбора одной из вытянутых карт.
+  openCouncilDialog() {
+    const w = this.world;
+    if (!w) return;
+    const action = w.turn.action;
+    if (w.turn.phase !== 'council' || !action || action.kind !== 'council') return;
+    const options = action.options || [];
+    const wrap = h('p', { class: 'muted', style: { margin: '0 0 0.6em' }, text: 'Вытянуто три карты — выберите одну. Остальные сгорят.' });
+    const list = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '0.5em' } });
+    let modal = null;
+    const choose = (cardId) => {
+      const res = w.resolveCouncil(cardId);
+      if (!res.ok) { this.drainNotices(); this.audio.play('error'); return; }
+      this.audio.play('card');
+      this.drainNotices();
+      if (modal) modal.close(true);
+      this._afterCardPlayed(res.def, res.def.kind);
+    };
+    for (const id of options) {
+      const def = w.cardDef(id);
+      if (!def) continue;
+      const btn = h('button', { class: 'btn', type: 'button', style: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '0.2em', textAlign: 'left', whiteSpace: 'normal', padding: '0.6em 0.8em' } },
+        h('strong', { text: def.ru }),
+        h('span', { class: 'small muted', text: def.desc }));
+      btn.addEventListener('click', () => choose(id));
+      list.appendChild(btn);
+    }
+    const body = h('div', {}, wrap, list);
+    modal = openModal({
+      title: 'Совет мудрецов', body, dismissible: true, wide: true,
+      onClose: (res) => {
+        // Закрыли без выбора (Esc / клик мимо) — карта отменяется, состояние мира возвращается.
+        if (res != null) return;
+        if (w.turn.phase === 'council' && w.turn.action && w.turn.action.kind === 'council') {
+          this.cancelCurrentAction(true);
+        }
+      },
+    });
+  }
   onRefresh() {
     const w = this.world;
     if (!w) return;
@@ -1543,6 +1644,10 @@ class Game {
       toast('Сначала разыграйте карту хода.', 'warn');
       return;
     }
+    if (w.turn.phase === 'council') {
+      toast('Сначала выберите карту в окне «Совет мудрецов».', 'warn');
+      return;
+    }
     if (w.turn.action && w.turn.action.kind === 'split' && w.turn.action.marked.length > 0) {
       w.turn.action.marked = [];
       w._markSet = new Set();
@@ -1553,6 +1658,7 @@ class Game {
     this.renderer.invalidateAll({ borders: true, labels: true });
     this.refreshUI();
     this.requestAutosave();
+    this._flushEpochSummary();
   }
 
   onEndAge() {
@@ -1564,6 +1670,7 @@ class Game {
     this.audio.play('click');
     this.refreshUI();
     this.requestAutosave();
+    this._flushEpochSummary();
   }
 
   onToggleFreeDraw() {

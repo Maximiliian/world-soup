@@ -57,10 +57,41 @@ export async function setupMenu(game) {
   importBtnFor(scenarioSearch, 'scenario');
 
   // ------------------------------ maps
-  function renderMaps() {
+  function filteredMaps() {
     const q = (mapSearch.value || '').trim().toLowerCase();
+    return MAP_INDEX.filter(m => !q || (m.title || '').toLowerCase().includes(q) || (m.titleRu || '').toLowerCase().includes(q) || (m.desc || '').toLowerCase().includes(q));
+  }
+  // «Мне повезёт» и «Карта дня» (п. 97): выбор карты за игрока с учётом фильтра поиска.
+  function luckyMap() {
+    const items = filteredMaps();
+    if (!items.length) { toast('Нет карт под текущий поиск.', 'warn'); return; }
+    const m = items[Math.floor(Math.random() * items.length)];
+    toast(`Мне повезёт: ${m.titleRu ? `${m.title} — ${m.titleRu}` : m.title}`);
+    game.startMapFromMenu({ ...m, isCustom: false });
+  }
+  function hashStr(s) {
+    let hsh = 2166136261 >>> 0;
+    for (let i = 0; i < s.length; i++) { hsh ^= s.charCodeAt(i); hsh = Math.imul(hsh, 16777619); }
+    return hsh >>> 0;
+  }
+  function dayMap() {
+    const items = filteredMaps();
+    if (!items.length) { toast('Нет карт под текущий поиск.', 'warn'); return; }
+    const d = new Date();
+    const p = (n) => String(n).padStart(2, '0');
+    const key = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+    const m = items[hashStr(key) % items.length];
+    toast(`Карта дня (${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()}): ${m.titleRu ? `${m.title} — ${m.titleRu}` : m.title}`);
+    game.startMapFromMenu({ ...m, isCustom: false });
+  }
+  const luckyBtn = $('#btn-lucky-map');
+  if (luckyBtn) luckyBtn.addEventListener('click', luckyMap);
+  const dayBtn = $('#btn-day-map');
+  if (dayBtn) dayBtn.addEventListener('click', dayMap);
+
+  function renderMaps() {
     mapList.innerHTML = '';
-    const items = MAP_INDEX.filter(m => !q || (m.title || '').toLowerCase().includes(q) || (m.titleRu || '').toLowerCase().includes(q) || (m.desc || '').toLowerCase().includes(q));
+    const items = filteredMaps();
     if (!items.length) {
       mapList.appendChild(h('div', { class: 'empty-list', text: MAP_INDEX.length ? 'Карта не найдена.' : 'Нет загруженных карт.' }));
       return;

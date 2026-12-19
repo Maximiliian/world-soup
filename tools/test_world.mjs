@@ -924,6 +924,108 @@ section('v2: organic chunks / collapse origin / fort radius');
   eq(merged2.mechanics.fortRadius, 48, 'non-default saved fortRadius kept');
 }
 
+// ============================================================ wave1: cards 59/64, presets 67/68
+section('wave1: council of sages / harvest festival / presets');
+{
+  const s = DEFAULT_SETTINGS();
+  eq(s.cards.council_of_sages, 0, 'council_of_sages default weight 0');
+  eq(s.cards.harvest_festival, 0, 'harvest_festival default weight 0');
+  ok(!!CARD_MAP.council_of_sages && !!CARD_MAP.harvest_festival, 'new card defs exist');
+  ok(Array.isArray(BALANCE.presets) && BALANCE.presets.length >= 5, 'five presets defined');
+  for (const p of BALANCE.presets) {
+    for (const k of Object.keys(p.cards || {})) ok(k in s.cards, `preset ${p.id} card ${k} exists in defaults`);
+    for (const k of Object.keys(p.traits || {})) ok(k in s.traits, `preset ${p.id} trait ${k} exists in defaults`);
+    for (const k of Object.keys(p.mechanics || {})) ok(k in s.mechanics, `preset ${p.id} mech ${k} exists in defaults`);
+  }
+  eq(s.video.motion, 'auto', 'reduced-motion preference defaults to auto');
+  // --- «Совет мудрецов»: выбор одной из трёх карт
+  const w = new World(earth, DEFAULT_SETTINGS(), 777);
+  w.initFirstNation({ name: 'Sageia', color: '#aa0000' });
+  { const c = w.cellCenter(landCells(w)[0]); w.startStroke(c.x, c.y, 6, {}); w.endStroke(); }
+  ok(w.finishTurn(), 'council test world ready');
+  for (const k of Object.keys(w.settings.cards)) w.settings.cards[k] = 0;
+  w.settings.cards.council_of_sages = 1; w.settings.cards.expand_small = 5; w.settings.cards.expand_medium = 4; w.settings.cards.expand_large = 3;
+  w.turn.phase = 'offer'; w.turn.cardId = 'council_of_sages';
+  ok(w.playCard(), 'council card played');
+  eq(w.turn.phase, 'council', 'phase is council');
+  eq(w.turn.action.kind, 'council', 'council action created');
+  eq(w.turn.action.options.length, 3, 'three options drawn');
+  eq(new Set(w.turn.action.options).size, 3, 'options are distinct');
+  ok(!w.turn.action.options.includes('council_of_sages'), 'council not among its own options');
+  eq(w.resolveCouncil('council_of_sages').ok, false, 'cannot pick a card outside the options');
+  eq(w.turn.phase, 'council', 'still council after invalid pick');
+  eq(w.finishTurn(), false, 'cannot finish turn during council');
+  ok(w.canCancel(), 'council card can be cancelled');
+  eq(w.cancelAction(), 'restored', 'cancel restores council offer');
+  eq(w.turn.phase, 'offer', 'offer after cancel');
+  eq(w.turn.cardId, 'council_of_sages', 'council card offered again after cancel');
+  ok(w.playCard(), 'council replayed');
+  const opt = w.turn.action.options[0];
+  const optDef = CARD_MAP[opt];
+  const r = w.resolveCouncil(opt);
+  ok(r.ok, 'resolveCouncil picks an option');
+  eq(w.turn.cardId, opt, 'turn card becomes the chosen card');
+  ok(w.turn.phase !== 'council', 'council phase left after choice');
+  eq(optDef.kind, 'expand', 'only expand options were weighted in');
+  eq(w.turn.action.kind, 'draw', 'chosen expand starts drawing');
+  near(w.turn.budget, w.computeBudget(optDef.budget, w.selectedNation()), 1e-6, 'chosen expand budget');
+  eq(w.cancelAction(), 'restored', 'cancel after council choice restores the council card');
+  eq(w.turn.cardId, 'council_of_sages', 'council card back after cancelling the chosen card');
+  eq(w.turn.phase, 'offer', 'offer phase back after cancelling the chosen card');
+  ok(!w.turn.action, 'no stale action after cancelling the chosen card');
+  // совет переживает сохранение/загрузку
+  ok(w.playCard(), 'council played for serialization');
+  const cj = JSON.parse(JSON.stringify(w.toJSON()));
+  eq(cj.chronicle, null, 'chronicle serialized as null by default');
+  const wC = World.fromJSON(cj, DEFAULT_SETTINGS());
+  eq(wC.turn.phase, 'council', 'council phase survives save/load');
+  eq(wC.turn.action.options.length, 3, 'council options survive save/load');
+  ok(wC.resolveCouncil(wC.turn.action.options[1]).ok, 'council resolves after load');
+  // --- «Праздник урожая»
+  const wH = new World(earth, DEFAULT_SETTINGS(), 888);
+  wH.initFirstNation({ name: 'Harvestia', color: '#00aa00' });
+  const hid = wH.selectedNationId;
+  wH.nations[hid].leader.traits = ['useless'];
+  { const c = wH.cellCenter(landCells(wH)[0]); wH.startStroke(c.x, c.y, 6, {}); wH.endStroke(); }
+  ok(wH.finishTurn(), 'harvest world first draw done');
+  eq(wH.turnGrowth[hid], undefined, 'first draw is not counted as growth');
+  wH.turn.phase = 'offer'; wH.turn.cardId = 'harvest_festival';
+  ok(wH.playCard(), 'harvest festival played without growth');
+  eq(wH.turn.phase, 'done', 'harvest festival ends the turn');
+  eq(wH.harvestBonus, null, 'no bonus without growth');
+  wH.finishTurn();
+  wH.turn.phase = 'offer'; wH.turn.cardId = 'expand_large';
+  ok(wH.playCard(), 'expand large played');
+  const free = landCells(wH, (i) => wH.owner[i] === 0 && wH.biomes[i] > 0);
+  const cc = wH.cellCenter(free[Math.floor(free.length / 2)]);
+  wH.startStroke(cc.x, cc.y, 9, {}); wH.endStroke();
+  const grown = wH.turnGrowth[hid] || 0;
+  ok(grown >= BALANCE.harvest.threshold, 'growth tracked during turn: ' + grown);
+  wH.finishTurn();
+  eq(wH.lastGrowth.cells[hid], grown, 'lastGrowth stores the finished turn growth');
+  eq(wH.turnGrowth[hid], undefined, 'turnGrowth reset after finishTurn');
+  wH.turn.phase = 'offer'; wH.turn.cardId = 'harvest_festival';
+  const base = 3600;
+  const before = wH.computeBudget(base, wH.nations[hid]);
+  ok(wH.playCard(), 'harvest festival played after growth');
+  eq(wH.turn.phase, 'done', 'harvest festival done');
+  ok(!!wH.harvestBonus && wH.harvestBonus.nationId === hid, 'harvest bonus set for the nation');
+  near(wH.computeBudget(base, wH.nations[hid]), before * (1 + BALANCE.harvest.bonus), 1e-6, 'budget boosted by harvest bonus');
+  near(wH.computeBudget(base, { id: 999999, leader: { traits: ['useless'] } }), base * 0.6, 1e-6, 'harvest bonus applies only to its nation');
+  wH.finishTurn();
+  ok(!!wH.harvestBonus, 'bonus survives into the next turn');
+  wH.turn.phase = 'offer'; wH.turn.cardId = 'expand_small';
+  ok(wH.playCard(), 'expand played with harvest bonus');
+  near(wH.turn.budgetMax, wH.computeBudget(CARD_MAP.expand_small.budget, wH.nations[hid]), 1e-6, 'bonus included in next turn budget');
+  { const saved = wH.harvestBonus; wH.harvestBonus = null; const noBonus = wH.computeBudget(CARD_MAP.expand_small.budget, wH.nations[hid]); wH.harvestBonus = saved;
+    near(wH.turn.budgetMax, noBonus * (1 + BALANCE.harvest.bonus), 1e-6, 'bonus makes next turn budget larger'); }
+  wH.finishTurn();
+  eq(wH.harvestBonus, null, 'harvest bonus expires after its turn');
+  // бонус и состояние растут/сериализуются
+  const hj = wH.toJSON();
+  ok('lastGrowth' in hj && 'harvestBonus' in hj && 'turnGrowth' in hj, 'harvest state serialized');
+  ok('chronicle' in hj, 'chronicle field serialized');
+}
 // ============================================================ summary
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) {

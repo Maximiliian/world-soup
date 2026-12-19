@@ -59,6 +59,12 @@ export class World {
     this._markSet = new Set();
     this._stroke = null;
     this._demandRecalc = true;
+    // Летопись мира (заполняется обёрткой в main.js; в старых сейвах null).
+    this.chronicle = null;
+    // «Праздник урожая»: рост наций за ход и бонус к запасу кисти следующего хода.
+    this.turnGrowth = {};   // nationId -> клеток освоено в текущем ходу
+    this.lastGrowth = null; // { turn, cells: { nationId: клеток } } — итог прошлого завершённого хода
+    this.harvestBonus = null; // { nationId, pct, turn } — бонус для нации, действует в ходу turn+1
   }
 
   loadMap(mapData) {
@@ -425,6 +431,9 @@ export class World {
     if (!nation) return baseBudget;
     const trait = BALANCE.traits[nation.leader.traits[0]] || BALANCE.traits.useless;
     let budget = baseBudget * (trait.dp || 1);
+    if (this.harvestBonus && this.harvestBonus.nationId === nation.id) {
+      budget *= 1 + (this.harvestBonus.pct || 0);
+    }
     return budget;
   }
 
@@ -505,6 +514,10 @@ export class World {
       case 'spread_religion':
         return !!nation && !!nation.faithId &&
           this.activeNationIds.some(id => id !== nation.id && this.nations[id].faithId !== nation.faithId);
+      case 'council':
+        return true;
+      case 'harvest_festival':
+        return !!nation;
       default:
         return false;
     }
@@ -570,6 +583,9 @@ export class World {
       turn: deepClone(this.turn),
       freeDraw: this.freeDraw,
       rngS: this.rng.s,
+      turnGrowth: { ...this.turnGrowth },
+      lastGrowth: this.lastGrowth ? deepClone(this.lastGrowth) : null,
+      harvestBonus: this.harvestBonus ? { ...this.harvestBonus } : null,
     };
   }
 
@@ -588,6 +604,9 @@ export class World {
     this.turn = deepClone(s.turn);
     this.freeDraw = s.freeDraw;
     this.rng.s = s.rngS;
+    this.turnGrowth = { ...(s.turnGrowth || {}) };
+    this.lastGrowth = s.lastGrowth ? deepClone(s.lastGrowth) : null;
+    this.harvestBonus = s.harvestBonus ? { ...s.harvestBonus } : null;
     this._markSet = new Set(this.turn.action && this.turn.action.marked ? this.turn.action.marked : []);
     this._stroke = null;
     this._lastPaint = null;
@@ -596,7 +615,7 @@ export class World {
   canCancel() {
     if (this.freeDraw || this.turn.phase === 'freedraw') return true;
     if (this.turn.action && this.turn.action.firstNation) return false;
-    return !!this._prePlay && (this.turn.phase === 'active' || this.turn.phase === 'done');
+    return !!this._prePlay && (this.turn.phase === 'active' || this.turn.phase === 'done' || this.turn.phase === 'council');
   }
 
   playCard() {
@@ -705,9 +724,80 @@ export class World {
         this.turn.action = { kind, mode: 'modal' };
         return true;
       }
+      case 'council': {
+        // «Совет мудрецов»: тянем несколько разных карт — игрок выбирает одну, остальные сгорают.
+        const options = this.rollCouncilOptions();
+        this.turn.phase = 'council';
+        this.turn.action = { kind: 'council', mode: 'choose', options };
+        return true;
+      }
+      case 'harvest_festival': {
+        // «Праздник урожая»: награда за рост прошлого хода — бонус к запасу кисти следующего.
+        if (!nation) { this.notify('Сначала выберите нацию.', 'warn'); return false; }
+        const need = Math.max(1, BALANCE.harvest.threshold | 0);
+        const grown = (this.lastGrowth && this.lastGrowth.cells && this.lastGrowth.cells[nation.id]) || 0;
+        if (grown >= need) {
+          const pct = BALANCE.harvest.bonus;
+          this.harvestBonus = { nationId: nation.id, pct, turn: this.turnNumber };
+          this.notify(`Праздник урожая в ${nation.name}: освоено ${grown} новых клеток — запас кисти следующего хода +${Math.round(pct * 100)}%.`, 'ok');
+        } else {
+          this.notify(`Праздник урожая в ${nation.name} не задался: освоено ${grown} новых клеток из нужных ${need}.`, 'info');
+        }
+        this.turn.phase = 'done';
+        return true;
+      }
       default:
         return false;
     }
+  }
+  // Случайные варианты для «Совета мудрецов» (взвешенный выбор без повторов).
+  rollCouncilOptions(count = BALANCE.council.options || 3) {
+    const entries = [];
+    for (const c of CARDS) {
+      if (c.kind === 'council' || c.id === 'joker') continue;
+      if (!this.cardAvailable(c.id)) continue;
+      const w = this.cardWeight(c.id);
+      if (w > 0) entries.push({ key: c.id, weight: w });
+    }
+    const options = [];
+    const pool = entries.slice();
+    while (options.length < count && pool.length) {
+      const pick = this.rng.weighted(pool);
+      if (pick == null) break;
+      options.push(pick);
+      const idx = pool.findIndex(e => e.key === pick);
+      if (idx >= 0) pool.splice(idx, 1);
+    }
+    if (!options.length) {
+      // Все веса нулевые (или ничего не доступно) — простой набор расширений.
+      for (const id of ['expand_small', 'expand_medium', 'expand_large']) {
+        if (this.cardAvailable(id)) options.push(id);
+        if (options.length >= count) break;
+      }
+    }
+    if (!options.length) options.push('new_nation');
+    return options;
+  }
+  // Игрок выбрал карту из «Совета мудрецов»: разыгрываем её как обычную карту хода.
+  resolveCouncil(cardId) {
+    const action = this.turn.action;
+    if (this.turn.phase !== 'council' || !action || action.kind !== 'council') return { ok: false, reason: 'none' };
+    const options = action.options || [];
+    if (!options.includes(cardId)) return { ok: false, reason: 'invalid' };
+    const def = this.cardDef(cardId);
+    if (!def || !this.cardAvailable(cardId)) return { ok: false, reason: 'unplayable' };
+    // Снимок _prePlay остаётся от «Совета мудрецов»: отмена вернёт карту совета в предложение.
+    this.turn.cardId = cardId;
+    this.turn.phase = 'offer';
+    this.turn.action = null;
+    const ok = this._applyPlayedCard(def);
+    if (!ok) {
+      this.turn.cardId = 'council_of_sages';
+      this.turn.phase = 'council';
+      this.turn.action = action;
+      return { ok: false, reason: 'unplayable' };
+    }
+    return { ok: true, def, action: this.turn.action };
   }
 
   // Вызывается после того, как игрок создал нацию по карте New Nation / New Tribe / Migration-племя.
@@ -736,6 +826,10 @@ export class World {
     for (const n of Object.values(this.nations)) {
       if (n.leader) n.leader.yearsInPower = (n.leader.yearsInPower || 0) + 1;
     }
+    // «Праздник урожая»: фиксируем рост наций за завершённый ход; бонус, выданный в прошлом ходу, истекает.
+    this.lastGrowth = { turn: this.turnNumber, cells: { ...this.turnGrowth } };
+    this.turnGrowth = {};
+    if (this.harvestBonus && (this.harvestBonus.turn || 0) < this.turnNumber) this.harvestBonus = null;
     this.turnNumber++;
     this.freeDraw = false;
     this._markSet = new Set();
@@ -953,7 +1047,10 @@ export class World {
       }
       owner[idx] = painter.id;
       painter.area++;
-      if (action.mode === 'expand') painter.leader.areaGained = (painter.leader.areaGained || 0) + 1;
+      if (action.mode === 'expand') {
+        painter.leader.areaGained = (painter.leader.areaGained || 0) + 1;
+        if (!bypass && !action.firstNation) this.turnGrowth[painter.id] = (this.turnGrowth[painter.id] || 0) + 1;
+      }
       if (!bypass) this.turn.budget -= cost;
       changed++;
       if (old !== 0) {
@@ -1439,9 +1536,12 @@ export class World {
         action: this.turn.action ? deepClone(this.turn.action) : null,
       },
       freeDraw: this.freeDraw,
+      chronicle: this.chronicle ? deepClone(this.chronicle) : null,
+      lastGrowth: this.lastGrowth ? deepClone(this.lastGrowth) : null,
+      turnGrowth: { ...this.turnGrowth },
+      harvestBonus: this.harvestBonus ? { ...this.harvestBonus } : null,
     };
   }
-
   static fromJSON(obj, settings = null) {
     const w = new World(obj.map, settings || DEFAULT_SETTINGS(), obj.seed || 1);
     const ownerBytes = b64ToBytes(obj.ownerB64);
@@ -1513,6 +1613,10 @@ export class World {
     };
     w.freeDraw = !!obj.freeDraw;
     w._markSet = new Set(w.turn.action?.marked || []);
+    w.chronicle = obj.chronicle || null;
+    w.lastGrowth = obj.lastGrowth ? deepClone(obj.lastGrowth) : null;
+    w.turnGrowth = obj.turnGrowth && typeof obj.turnGrowth === 'object' ? { ...obj.turnGrowth } : {};
+    w.harvestBonus = obj.harvestBonus && typeof obj.harvestBonus === 'object' ? { ...obj.harvestBonus } : null;
     // Пересчёт площадей (защита от рассинхрона)
     for (const n of Object.values(w.nations)) n.area = 0;
     for (let i = 0; i < w.owner.length; i++) {
