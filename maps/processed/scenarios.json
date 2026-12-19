@@ -1,0 +1,324 @@
+{
+  "version": 1,
+  "comment": "Готовые стартовые сценарии (п. 131). Координаты — [долгота, широта] для карт equirect; территории выращиваются от столицы по суше на cells клеток (детерминированно по seed). Обработка: src/core/mapdata.js (loadScenarios / applyScenario / buildScenarioWorld).",
+  "scenarios": [
+    {
+      "id": "ancient_world",
+      "title": "Древний мир",
+      "subtitle": "Египет · Шумер · Инд",
+      "desc": "Четыре речные цивилизации у истоков истории: Нил, Тигр и Евфрат, Инд и Элам. Мир только просыпается — эпоха единства.",
+      "mapId": "afro_eurasia",
+      "epoch": "unity",
+      "turn": 1,
+      "seed": 4301,
+      "accent": "#e0b84a",
+      "nations": [
+        {
+          "name": "Египет", "color": "#e0b84a", "origin": "Египет",
+          "faith": { "name": "Амон-Ра", "color": "#e6c35c" },
+          "at": [31.2, 27.0], "cells": 1400,
+          "capital": { "name": "Мемфис", "lon": 31.25, "lat": 29.85 }
+        },
+        {
+          "name": "Шумер", "color": "#e0894a", "origin": "Шумер",
+          "faith": { "name": "Энлиль", "color": "#d98b4a" },
+          "at": [46.6, 31.0], "cells": 800,
+          "capital": { "name": "Ур", "lon": 46.1, "lat": 30.96 }
+        },
+        {
+          "name": "Хараппа", "color": "#c9885a", "origin": "Инд",
+          "faith": { "name": "Шива", "color": "#b5563f" },
+          "at": [68.5, 27.5], "cells": 1400,
+          "capital": { "name": "Мохенджо-Даро", "lon": 68.14, "lat": 27.33 }
+        },
+        {
+          "name": "Элам", "color": "#7f9b6a", "origin": "Элам",
+          "faith": { "name": "Энлиль", "color": "#d98b4a" },
+          "at": [48.5, 30.5], "cells": 450,
+          "capital": { "name": "Сузы", "lon": 48.25, "lat": 32.19 }
+        }
+      ],
+      "forts": [
+        { "name": "Бухен", "lon": 31.55, "lat": 21.9, "nation": "Египет" },
+        { "name": "Лотхал", "lon": 72.25, "lat": 22.52, "nation": "Хараппа" }
+      ]
+    },
+    {
+      "id": "antiquity",
+      "title": "Античность",
+      "subtitle": "Средиземноморье",
+      "desc": "Рим, Карфаген, Афины, Македония и Птолемеевский Египет делят Средиземное море. Эпоха завоеваний начинается.",
+      "mapId": "mediterranean",
+      "epoch": "conquest",
+      "turn": 1,
+      "seed": 4302,
+      "accent": "#e05a5a",
+      "nations": [
+        {
+          "name": "Рим", "color": "#e05a5a", "origin": "Рим",
+          "faith": { "name": "Римский пантеон", "color": "#d4a017" },
+          "at": [12.5, 41.9], "cells": 1100,
+          "capital": { "name": "Рим", "lon": 12.5, "lat": 41.9 }
+        },
+        {
+          "name": "Карфаген", "color": "#9a6fe0", "origin": "Карфаген",
+          "faith": { "name": "Баал-Хаммон", "color": "#b07be0" },
+          "at": [10.2, 36.8], "cells": 700,
+          "capital": { "name": "Карфаген", "lon": 10.32, "lat": 36.85 }
+        },
+        {
+          "name": "Афины", "color": "#4a9fe0", "origin": "Эллада",
+          "faith": { "name": "Олимпийцы", "color": "#5aa7e0" },
+          "at": [23.4, 38.2], "cells": 550,
+          "capital": { "name": "Афины", "lon": 23.73, "lat": 37.98 }
+        },
+        {
+          "name": "Македония", "color": "#e0894a", "origin": "Эллада",
+          "faith": { "name": "Олимпийцы", "color": "#5aa7e0" },
+          "at": [22.3, 40.6], "cells": 700,
+          "capital": { "name": "Пелла", "lon": 22.52, "lat": 40.76 }
+        },
+        {
+          "name": "Египет", "color": "#e0b84a", "origin": "Египет",
+          "faith": { "name": "Исида", "color": "#e6c35c" },
+          "at": [30.2, 29.2], "cells": 1000,
+          "capital": { "name": "Александрия", "lon": 29.92, "lat": 31.2 }
+        }
+      ],
+      "forts": [
+        { "name": "Массилия", "lon": 5.37, "lat": 43.3, "nation": "Рим" },
+        { "name": "Сиракузы", "lon": 15.29, "lat": 37.07, "nation": "Карфаген" }
+      ]
+    },
+    {
+      "id": "dark_ages",
+      "title": "Тёмные века",
+      "subtitle": "Европа после Рима",
+      "desc": "Франки, Византия, Кордовский халифат, болгары и северные ярлы строят новый мир на обломках империи. Эпоха разделения.",
+      "mapId": "europe",
+      "epoch": "division",
+      "turn": 1,
+      "seed": 4303,
+      "accent": "#9a6fe0",
+      "nations": [
+        {
+          "name": "Франки", "color": "#4a9fe0", "origin": "Франки",
+          "faith": { "name": "Христианство", "color": "#e8d9a0" },
+          "at": [2.5, 48.5], "cells": 1300,
+          "capital": { "name": "Париж", "lon": 2.35, "lat": 48.85 }
+        },
+        {
+          "name": "Византия", "color": "#e05a5a", "origin": "Римляне",
+          "faith": { "name": "Православие", "color": "#d98880" },
+          "at": [28.0, 41.0], "cells": 1200,
+          "capital": { "name": "Константинополь", "lon": 28.98, "lat": 41.01 }
+        },
+        {
+          "name": "Кордова", "color": "#5ecb7a", "origin": "Арабы",
+          "faith": { "name": "Ислам", "color": "#27ae60" },
+          "at": [-4.8, 37.9], "cells": 1000,
+          "capital": { "name": "Кордова", "lon": -4.78, "lat": 37.88 }
+        },
+        {
+          "name": "Болгары", "color": "#9a6fe0", "origin": "Болгары",
+          "faith": { "name": "Православие", "color": "#d98880" },
+          "at": [25.5, 42.7], "cells": 700,
+          "capital": { "name": "Плиска", "lon": 26.0, "lat": 43.1 }
+        },
+        {
+          "name": "Норманны", "color": "#5d6d7e", "origin": "Скандинавы",
+          "faith": { "name": "Асатру", "color": "#7f8c8d" },
+          "at": [10.0, 60.0], "cells": 600,
+          "capital": { "name": "Уппсала", "lon": 17.63, "lat": 59.86 }
+        }
+      ],
+      "forts": [
+        { "name": "Ахен", "lon": 6.08, "lat": 50.78, "nation": "Франки" },
+        { "name": "Толедо", "lon": -4.02, "lat": 39.86, "nation": "Кордова" }
+      ]
+    },
+    {
+      "id": "age_of_discovery",
+      "title": "Эпоха открытий",
+      "subtitle": "Мир в 1500 году",
+      "desc": "Португалия и Испания делят океаны, Османы выходят к Средиземноморью, а империи ацтеков, инков и Мин ещё не знают о гостях.",
+      "mapId": "earth",
+      "epoch": "conquest",
+      "turn": 1,
+      "seed": 4304,
+      "accent": "#3fb8a8",
+      "nations": [
+        {
+          "name": "Португалия", "color": "#3fb8a8", "origin": "Португалия",
+          "faith": { "name": "Католицизм", "color": "#e8d9a0" },
+          "at": [-8.5, 39.5], "cells": 350,
+          "capital": { "name": "Лиссабон", "lon": -9.14, "lat": 38.72 }
+        },
+        {
+          "name": "Испания", "color": "#e0b84a", "origin": "Испания",
+          "faith": { "name": "Католицизм", "color": "#e8d9a0" },
+          "at": [-3.7, 40.0], "cells": 800,
+          "capital": { "name": "Мадрид", "lon": -3.7, "lat": 40.4 }
+        },
+        {
+          "name": "Англия", "color": "#e05a5a", "origin": "Англия",
+          "faith": { "name": "Англиканство", "color": "#e6b0aa" },
+          "at": [-1.5, 52.5], "cells": 500,
+          "capital": { "name": "Лондон", "lon": -0.13, "lat": 51.5 }
+        },
+        {
+          "name": "Османы", "color": "#5ecb7a", "origin": "Турки",
+          "faith": { "name": "Ислам", "color": "#27ae60" },
+          "at": [29.5, 40.0], "cells": 1100,
+          "capital": { "name": "Стамбул", "lon": 28.98, "lat": 41.01 }
+        },
+        {
+          "name": "Ацтеки", "color": "#e0894a", "origin": "Ацтеки",
+          "faith": { "name": "Тлалок", "color": "#d35400" },
+          "at": [-99.1, 19.4], "cells": 700,
+          "capital": { "name": "Теночтитлан", "lon": -99.13, "lat": 19.43 }
+        },
+        {
+          "name": "Инки", "color": "#9a6fe0", "origin": "Инки",
+          "faith": { "name": "Инти", "color": "#b07be0" },
+          "at": [-72.0, -13.5], "cells": 900,
+          "capital": { "name": "Куско", "lon": -71.97, "lat": -13.53 }
+        },
+        {
+          "name": "Мин", "color": "#cf6fd0", "origin": "Китай",
+          "faith": { "name": "Конфуцианство", "color": "#e8c07a" },
+          "at": [114.0, 34.0], "cells": 1500,
+          "capital": { "name": "Пекин", "lon": 116.4, "lat": 39.9 }
+        },
+        {
+          "name": "Каликут", "color": "#a8c94f", "origin": "Индия",
+          "faith": { "name": "Индуизм", "color": "#ff9933" },
+          "at": [76.0, 13.0], "cells": 350,
+          "capital": { "name": "Кожикоде", "lon": 75.78, "lat": 11.25 }
+        }
+      ],
+      "forts": [
+        { "name": "Сеута", "lon": -5.3, "lat": 35.9, "nation": "Португалия" },
+        { "name": "Белград", "lon": 20.46, "lat": 44.8, "nation": "Османы" }
+      ]
+    },
+    {
+      "id": "gunpowder_empires",
+      "title": "Порох и империи",
+      "subtitle": "Восточная Азия",
+      "desc": "Мин, Чосон, Токугава, степные ханы и королевства Индокитая: порох, флот и великая торговля. Эпоха завоеваний.",
+      "mapId": "east_asia",
+      "epoch": "conquest",
+      "turn": 1,
+      "seed": 4305,
+      "accent": "#e05a5a",
+      "nations": [
+        {
+          "name": "Мин", "color": "#cf6fd0", "origin": "Китай",
+          "faith": { "name": "Конфуцианство", "color": "#e8c07a" },
+          "at": [114.0, 33.0], "cells": 1800,
+          "capital": { "name": "Пекин", "lon": 116.4, "lat": 39.9 }
+        },
+        {
+          "name": "Япония", "color": "#e05a5a", "origin": "Япония",
+          "faith": { "name": "Синто", "color": "#e6b0aa" },
+          "at": [137.5, 36.3], "cells": 700,
+          "capital": { "name": "Эдо", "lon": 139.7, "lat": 35.7 }
+        },
+        {
+          "name": "Чосон", "color": "#4a9fe0", "origin": "Корея",
+          "faith": { "name": "Буддизм", "color": "#f5b041" },
+          "at": [127.5, 37.3], "cells": 500,
+          "capital": { "name": "Хансон", "lon": 126.98, "lat": 37.57 }
+        },
+        {
+          "name": "Монголы", "color": "#7f9b6a", "origin": "Степь",
+          "faith": { "name": "Тенгрианство", "color": "#95a5a6" },
+          "at": [103.5, 46.5], "cells": 1100,
+          "capital": { "name": "Каракорум", "lon": 102.8, "lat": 47.2 }
+        },
+        {
+          "name": "Аютия", "color": "#e0b84a", "origin": "Сиам",
+          "faith": { "name": "Буддизм", "color": "#f5b041" },
+          "at": [100.5, 14.5], "cells": 700,
+          "capital": { "name": "Аютия", "lon": 100.57, "lat": 14.35 }
+        },
+        {
+          "name": "Дайвьет", "color": "#5ecb7a", "origin": "Вьет",
+          "faith": { "name": "Буддизм", "color": "#f5b041" },
+          "at": [105.8, 21.0], "cells": 450,
+          "capital": { "name": "Тханглонг", "lon": 105.85, "lat": 21.03 }
+        }
+      ],
+      "forts": [
+        { "name": "Шанхайгуань", "lon": 119.75, "lat": 40.0, "nation": "Мин" },
+        { "name": "Осака", "lon": 135.5, "lat": 34.69, "nation": "Япония" }
+      ]
+    },
+    {
+      "id": "twentieth_century",
+      "title": "XX век",
+      "subtitle": "Мир великих держав",
+      "desc": "Россия, Германия, Британия, Франция, США, Япония, Китай и Бразилия вступают в короткий и бурный век. Эпоха завоеваний.",
+      "mapId": "earth",
+      "epoch": "conquest",
+      "turn": 1,
+      "seed": 4306,
+      "accent": "#4a9fe0",
+      "nations": [
+        {
+          "name": "Россия", "color": "#5ecb7a", "origin": "Россия",
+          "faith": { "name": "Православие", "color": "#d98880" },
+          "at": [37.6, 55.7], "cells": 1500,
+          "capital": { "name": "Москва", "lon": 37.62, "lat": 55.75 }
+        },
+        {
+          "name": "Германия", "color": "#8a6f4a", "origin": "Германия",
+          "faith": { "name": "Протестантизм", "color": "#af7ac5" },
+          "at": [13.4, 52.5], "cells": 500,
+          "capital": { "name": "Берлин", "lon": 13.4, "lat": 52.52 }
+        },
+        {
+          "name": "Великобритания", "color": "#e05a5a", "origin": "Британия",
+          "faith": { "name": "Англиканство", "color": "#e6b0aa" },
+          "at": [-1.5, 52.5], "cells": 450,
+          "capital": { "name": "Лондон", "lon": -0.13, "lat": 51.5 }
+        },
+        {
+          "name": "Франция", "color": "#4a9fe0", "origin": "Франция",
+          "faith": { "name": "Католицизм", "color": "#e8d9a0" },
+          "at": [2.4, 47.0], "cells": 600,
+          "capital": { "name": "Париж", "lon": 2.35, "lat": 48.85 }
+        },
+        {
+          "name": "США", "color": "#6f7fe8", "origin": "Америка",
+          "faith": { "name": "Протестантизм", "color": "#af7ac5" },
+          "at": [-97.0, 38.0], "cells": 1700,
+          "capital": { "name": "Вашингтон", "lon": -77.04, "lat": 38.9 }
+        },
+        {
+          "name": "Япония", "color": "#e0894a", "origin": "Япония",
+          "faith": { "name": "Синто", "color": "#e6b0aa" },
+          "at": [138.0, 36.3], "cells": 300,
+          "capital": { "name": "Токио", "lon": 139.7, "lat": 35.7 }
+        },
+        {
+          "name": "Китай", "color": "#e0b84a", "origin": "Китай",
+          "faith": { "name": "Конфуцианство", "color": "#e8c07a" },
+          "at": [114.0, 33.0], "cells": 1500,
+          "capital": { "name": "Пекин", "lon": 116.4, "lat": 39.9 }
+        },
+        {
+          "name": "Бразилия", "color": "#3fb8a8", "origin": "Бразилия",
+          "faith": { "name": "Католицизм", "color": "#e8d9a0" },
+          "at": [-50.0, -12.0], "cells": 900,
+          "capital": { "name": "Рио-де-Жанейро", "lon": -43.2, "lat": -22.9 }
+        }
+      ],
+      "forts": [
+        { "name": "Владивосток", "lon": 131.9, "lat": 43.1, "nation": "Россия" },
+        { "name": "Сингапур", "lon": 103.8, "lat": 1.35, "nation": "Великобритания" }
+      ]
+    }
+  ]
+}

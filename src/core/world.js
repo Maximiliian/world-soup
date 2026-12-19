@@ -5,6 +5,7 @@ import {
   MIGRATION_CARD, LEADER_NAMES, LANGUAGES_FOR_NAMES,
 } from '../config/content.js';
 import { RNG, randomSeed } from './rng.js';
+import * as Mechanics from './mechanics.js';
 import { hexToRgb, rgbToHex, hslToRgb, rgbToHsl, randomVividColor } from './colors.js';
 
 function bytesToB64(bytes) {
@@ -101,6 +102,12 @@ export class World {
     this.lastOffer = null;
     // «Машина времени» (п. 4): снимки мира перед завершёнными ходами.
     this.timeTravel = { snaps: [] };
+    // Приоритет B (разделы 2–3): пакты, сезон, пробуждение, счётчик пактов.
+    this.pacts = [];        // 39: [{id, type:'border'|'trade', a, b, sinceTurn, untilTurn}]
+    this.nextPacts = 0;
+    this.season = null;     // 33: {id, ru, desc, sinceTurn, untilTurn}
+    this._nextSeasonTurn = 1;
+    this.lastAwaken = null; // 23: {nationId, x, y, cells, turn} — для анимации «искра»
     this._timeTravelDirty = false;
   }
 
@@ -185,11 +192,11 @@ export class World {
   }
 
   randomLeaderName() {
-    return this.rng.pick(LEADER_NAMES);
+    return Mechanics.pickLeaderName(this);
   }
 
   randomFortName() {
-    const lang = this.rng.pick(LANGUAGES_FOR_NAMES);
+    const lang = Mechanics.pickFortLanguage(this);
     const list = FORT_NAMES[lang];
     const base = this.rng.pick(list);
     const taken = new Set(this.forts.map(f => f.name));
@@ -198,6 +205,8 @@ export class World {
   }
 
   randomMarkerName() {
+    const custom = Mechanics.pickMarkerName(this);
+    if (custom) return custom;
     const base = this.rng.pick(MARKER_NAMES);
     const taken = new Set(this.markers.map(m => m.name));
     if (!taken.has(base)) return base;
@@ -272,6 +281,8 @@ export class World {
   }
 
   randomFaithName() {
+    const custom = Mechanics.pickFaithName(this);
+    if (custom) return custom;
     const parts1 = ['Order of', 'Church of', 'Way of', 'Path of', 'Cult of', 'Light of', 'Circle of', 'Children of'];
     const parts2 = ['the Sun', 'the Moon', 'the Flame', 'the Deep', 'the Storm', 'the Ancestors', 'the Dawn', 'the Mountain', 'the River', 'the Stars'];
     const taken = new Set(Object.values(this.faiths).map(f => f.name));
@@ -336,6 +347,7 @@ export class World {
       area: 0,
     };
     this.nations[id] = nation;
+    Mechanics.onNationCreated(this, nation);
     return nation;
   }
 
@@ -425,6 +437,8 @@ export class World {
       name: nation.name, color: nation.color, originId: nation.originId, faithId: nation.faithId,
       isTribe: nation.isTribe, noFoundReligion: nation.noFoundReligion, notes: nation.notes,
       leader: nation.leader, area: 0, diedTurn: this.turnNumber, lastCenter,
+      dynasty: nation.dynasty ? { ...nation.dynasty } : null,
+      titleHistory: nation.titleHistory ? deepClone(nation.titleHistory) : null,
     });
     this.notify(`Нация ${nation.name} исчезла и попала в список исчезнувших.`, 'warn');
     delete this.nations[id];
@@ -461,6 +475,8 @@ export class World {
       isTribe: dead.isTribe, noFoundReligion: dead.noFoundReligion, notes: dead.notes,
     });
     if (dead.lastCenter) nation.lastCenter = { ...dead.lastCenter };
+    if (dead.dynasty) nation.dynasty = { ...dead.dynasty };
+    if (dead.titleHistory) nation.titleHistory = deepClone(dead.titleHistory);
     this.notify(`Нация ${nation.name} возрождена из списка исчезнувших.`, 'ok');
     return nation;
   }
@@ -476,6 +492,8 @@ export class World {
     if (this.burnBonus && (this.burnBonus.turn || 0) === this.turnNumber) {
       budget *= 1 + (this.burnBonus.pct || 0);
     }
+    // Пакты и дань (п. 39): часть запаса кисти уходит сюзерену / приходит данником.
+    budget *= Mechanics.tributeMult(this, nation);
     return budget;
   }
 
@@ -514,6 +532,10 @@ export class World {
     mult *= BALANCE.biomeCost[biome] || 1;
     const c = this.cellCenter(idx);
     mult *= this.fortCostMult(c.x, c.y, painter.id);
+    // Столицы (п. 21): клетки у столицы дороже захватывать.
+    mult *= Mechanics.capitalMult(this, old !== 0 ? this.nations[old] : null, idx);
+    // Сезоны и климат (п. 33): стоимость биома зависит от погоды мира.
+    mult *= Mechanics.seasonCostMult(this, idx);
     return BALANCE.drawPower.baseCostPerCell * mult;
   }
 
@@ -635,7 +657,7 @@ export class World {
       if (!this.cardAvailable(c.id)) continue;
       // cardWeight — чистый вес (настройки × эпоха × черта), как и раньше; тематические множители
       // (кривая темпа, колода эпохи, давление на гегемона) применяются только при выпадении карты.
-      const w = this.cardWeight(c.id) * this.tempoMult(c.id) * this.epochDeckMult(c.id) * this.hegemonyMult(c.id);
+      const w = this.cardWeight(c.id) * this.tempoMult(c.id) * this.epochDeckMult(c.id) * this.hegemonyMult(c.id) * Mechanics.noCapitalSplitMult(this, this.selectedNation(), c.id);
       if (w > 0) entries.push({ key: c.id, weight: w });
     }
     // «Без повторов подряд» (п. 70): та же карта не выпадает два хода подряд (кроме карт эпох).
@@ -703,6 +725,9 @@ export class World {
       burnBonus: this.burnBonus ? { ...this.burnBonus } : null,
       epochTurnsLeft: this.epochTurnsLeft || 0,
       epochState: this.epochState ? deepClone(this.epochState) : null,
+      pacts: Array.isArray(this.pacts) ? deepClone(this.pacts) : [],
+      season: this.season ? deepClone(this.season) : null,
+      nextSeasonTurn: this._nextSeasonTurn || 1,
     };
   }
 
@@ -727,6 +752,9 @@ export class World {
     this.burnBonus = s.burnBonus ? { ...s.burnBonus } : null;
     this.epochTurnsLeft = s.epochTurnsLeft || 0;
     this.epochState = s.epochState ? deepClone(s.epochState) : null;
+    this.pacts = Array.isArray(s.pacts) ? deepClone(s.pacts) : [];
+    this.season = s.season ? deepClone(s.season) : null;
+    this._nextSeasonTurn = s.nextSeasonTurn || 1;
     this._markSet = new Set(this.turn.action && this.turn.action.marked ? this.turn.action.marked : []);
     this._stroke = null;
     this._lastPaint = null;
@@ -968,6 +996,8 @@ export class World {
         this.notify('Эпоха «' + nm + '» завершена.', 'info');
       }
     }
+    // Приоритет B: культура, население, приправы, прозвища, сезоны, столицы, пакты, пробуждение мёртвых.
+    Mechanics.onTurnFinished(this);
     this.freeDraw = false;
     this._markSet = new Set();
     this.drawOffer();
@@ -1227,6 +1257,7 @@ export class World {
     cells.sort((a, b) => a[0] - b[0]);
     let changed = 0;
     let depleted = false;
+    let pactBlocked = false;
     this._lastPaint = { x: wx, y: wy };
     const ctrl = !!mods.ctrl;
     const mode = action.mode;
@@ -1268,6 +1299,8 @@ export class World {
       if (old !== 0) {
         const other = this.nations[old];
         if (other && !this._canCapture(painter, other)) continue;
+        // Пакт о границах (п. 39): нельзя стирать территорию друг друга, пока пакт действует.
+        if (Mechanics.borderBlocks(this, painter.id, old)) { pactBlocked = true; continue; }
       }
       const cost = bypass ? 0 : this.computeCellCost(idx, painter);
       if (!bypass && this.turn.budget < cost - 1e-9) {
@@ -1275,11 +1308,13 @@ export class World {
         break;
       }
       // применяем
-      if (old !== 0 && this.nations[old]) {
-        this.nations[old].area--;
+      const otherN = old !== 0 ? this.nations[old] : null;
+      if (otherN) {
+        otherN.area--;
       }
       owner[idx] = painter.id;
       painter.area++;
+      if (otherN) Mechanics.onCellCaptured(this, painter, otherN, idx);
       if (action.mode === 'expand') {
         painter.leader.areaGained = (painter.leader.areaGained || 0) + 1;
         if (!bypass && !action.firstNation) this.turnGrowth[painter.id] = (this.turnGrowth[painter.id] || 0) + 1;
@@ -1299,6 +1334,10 @@ export class World {
           this.killNation(old);
         }
       }
+    }
+    if (pactBlocked && this._stroke && !this._stroke.pactNotified) {
+      this.notify('Пакт о границах не позволяет стирать территорию союзника, пока он действует.', 'warn');
+      this._stroke.pactNotified = true;
     }
     if (depleted && !this._stroke.depletedNotified) {
       this.notify('Запас кисти исчерпан — отпустите кнопку, ход завершится.', 'warn');
@@ -1347,6 +1386,7 @@ export class World {
     this._markSet = new Set();
     this.selectedNationId = nation.id;
     this.notify(`Новая нация ${nation.name} выделена из ${parent.name}.`, 'ok');
+    Mechanics.recordStat(this, parent, 'splits');
     this.turn.phase = 'done';
     return nation;
   }
@@ -1376,6 +1416,8 @@ export class World {
         child.area++;
       }
       made.push(child);
+      Mechanics.recordStat(this, cur, 'splits');
+      cur.survivedCollapses = (cur.survivedCollapses || 0) + 1;
       this.notify(`В результате раскола откололась нация ${child.name}.`, 'warn');
     }
     this.lastCollapse = { parentId: nation.id, ids: made.map(n => n.id) };
@@ -1531,6 +1573,7 @@ export class World {
   newLeader(nationId = this.selectedNationId) {
     const nation = this.nations[nationId];
     if (!nation) return null;
+    if (this.settings?.mechanics?.dynasties) return Mechanics.onNewLeader(this, nation);
     nation.leader = this.generateLeader();
     const t = TRAIT_MAP[nation.leader.traits[0]];
     this.notify(`Новый лидер ${nation.name}: ${nation.leader.name} (${t ? t.name : '—'}).`, 'info');
@@ -1559,6 +1602,8 @@ export class World {
     const count = Math.min(want, maxErase);
     if (count <= 0) { this.notify('Катастрофе нечего уничтожить.', 'info'); return null; }
     const chunk = this.randomChunk(victimId, count, 1);
+    const flavor = Mechanics.disasterFlavor(this, chunk);
+    const areaBefore = victim.area;
     let sx = 0, sy = 0;
     for (const idx of chunk) {
       const gy = (idx / this.gridW) | 0, gx = idx - gy * this.gridW;
@@ -1567,11 +1612,13 @@ export class World {
       if (this.owner[idx] === victimId) this.owner[idx] = 0;
     }
     victim.area -= chunk.length;
-    this.notify(`Катастрофа обрушилась на ${victim.name}: стёрто ${chunk.length} клеток территории.`, 'warn');
+    if (flavor) this.notify(`${flavor.ru} обрушилась на ${victim.name}: стёрто ${chunk.length} клеток территории.`, 'warn');
+    else this.notify(`Катастрофа обрушилась на ${victim.name}: стёрто ${chunk.length} клеток территории.`, 'warn');
+    Mechanics.populationLoss(this, victim, chunk.length, areaBefore);
     if (victim.area <= 0) this.killNation(victimId);
     const cx = chunk.length ? sx / chunk.length : null;
     const cy = chunk.length ? sy / chunk.length : null;
-    this.lastDisaster = { nationId: victimId, erased: chunk.length, cx, cy };
+    this.lastDisaster = { nationId: victimId, erased: chunk.length, cx, cy, kind: flavor ? flavor.ru : null, biome: flavor ? flavor.biome : null };
     return { nationId: victimId, erased: chunk.length };
   }
 
@@ -1587,6 +1634,7 @@ export class World {
     const faith = this.createFaith({ name: name || this.randomFaithName(), color: color || this.randomFaithColor(), foundedBy: nation.id });
     nation.faithId = faith.id;
     this.notify(`${nation.name} основала религию «${faith.name}».`, 'ok');
+    Mechanics.recordStat(this, nation, 'religions');
     this.turn.phase = 'done';
     return faith;
   }
@@ -1645,6 +1693,8 @@ export class World {
     const oldFortsFilter = this.forts.length;
     // killNation удалит форты этой нации — поэтому временно меняем nationId (уже сделано)
     this.notify(`${into.name} аннексировала ${target.name}!`, 'ok');
+    Mechanics.recordStat(this, into, 'unions');
+    if (Array.isArray(this.pacts)) this.pacts = this.pacts.filter(p => p.a !== target.id && p.b !== target.id);
     this.killNation(target.id);
     this.turn.phase = 'done';
     return true;
@@ -1668,6 +1718,7 @@ export class World {
     };
     this.forts.push(fort);
     this.notify(`Построен форт «${fort.name}».`, 'ok');
+    if (nation) Mechanics.recordStat(this, nation, 'built');
     if (this.turn.action && this.turn.action.kind === 'place_fort') this.turn.phase = 'done';
     return fort;
   }
@@ -1740,6 +1791,55 @@ export class World {
     return rows;
   }
 
+  // ------------------------------------------------------------- приоритет B: механики (п. 14–42)
+  dynastyLabel(nationId = this.selectedNationId) {
+    const n = nationId && typeof nationId === 'object' ? nationId : this.nations[nationId];
+    return Mechanics.dynastyLabel(this, n || this.selectedNation());
+  }
+  leaderTitle(nationId = this.selectedNationId) {
+    const n = nationId && typeof nationId === 'object' ? nationId : this.nations[nationId];
+    return Mechanics.leaderTitle(n || this.selectedNation());
+  }
+  nationLabel(nationId = this.selectedNationId) {
+    const n = nationId && typeof nationId === 'object' ? nationId : this.nations[nationId];
+    return Mechanics.nationLabel(n || this.selectedNation());
+  }
+  makeCapital(nationId = this.selectedNationId, wx = null, wy = null) {
+    if (Number.isFinite(wx) && Number.isFinite(wy)) { const c = Mechanics.setCapital(this, nationId, wx, wy); if (c) this.notify(`Назначена новая столица: ${this.nations[nationId] ? this.nations[nationId].name : ''}.`, 'ok'); return c; }
+    return Mechanics.setCapitalToCenter(this, nationId);
+  }
+  relocateCapital(nationId = this.selectedNationId) { return Mechanics.setCapitalToCenter(this, nationId); }
+  awakenDead(deadIndex) { return Mechanics.awakenDead(this, deadIndex); }
+  originTree() { return Mechanics.originTree(this); }
+  nationSpices(nationId = this.selectedNationId) {
+    const n = nationId && typeof nationId === 'object' ? nationId : this.nations[nationId];
+    return Mechanics.nationSpices(this, n || this.selectedNation());
+  }
+  computePopulation(nation) { return Mechanics.computePopulation(this, nation || this.selectedNation()); }
+  spendCulture(nationId, amount) { return Mechanics.spendCulture(this, nationId, amount); }
+  siegeFort(fortId) { return Mechanics.siegeFort(this, fortId); }
+  canSiegeFort(fortId) { return Mechanics.canSiegeFort(this, fortId); }
+  siegeFortAt(wx, wy) {
+    let best = null, bd = Infinity;
+    for (const f of this.forts) {
+      const d = (f.x - wx) * (f.x - wx) + (f.y - wy) * (f.y - wy);
+      const r = Math.max(f.radius || 24, 40);
+      if (d <= r * r && d < bd) { bd = d; best = f; }
+    }
+    return best ? this.siegeFort(best.id) : false;
+  }
+  makeBorderPact(aId, bId) { return Mechanics.makeBorderPact(this, aId, bId); }
+  takeTribute(fromId, toId) { return Mechanics.takeTribute(this, fromId, toId); }
+  makeTradePact(aId, bId) { return Mechanics.makeTradePact(this, aId, bId); }
+  activePacts(nationId = null) {
+    const list = nationId == null ? Mechanics.activePacts(this) : Mechanics.nationPacts(this, nationId);
+    return deepClone(list);
+  }
+  updateNicknames() { Mechanics.updateNicknames(this); }
+  recomputeSpices() { Mechanics.recomputeSpices(this); }
+  autoPlayTurn(nationId = null) { return Mechanics.autoPlayTurn(this, nationId); }
+  forecast(steps) { return Mechanics.forecast(this, steps); }
+  nameLanguages() { return Mechanics.nameLanguageOf(this); }
   // ------------------------------------------------------------- serialization
   toJSON() {
     return {
@@ -1780,6 +1880,11 @@ export class World {
       // Машина времени: последние снимки (лёгкие, RLE-территория).
       timeTravel: this.timeTravel && Array.isArray(this.timeTravel.snaps) && this.timeTravel.snaps.length
         ? { snaps: deepClone(this.timeTravel.snaps) } : null,
+      pacts: Array.isArray(this.pacts) ? deepClone(this.pacts) : [],
+      nextPacts: this.nextPacts || 0,
+      season: this.season ? deepClone(this.season) : null,
+      nextSeasonTurn: this._nextSeasonTurn || 1,
+      lastAwaken: this.lastAwaken ? { ...this.lastAwaken } : null,
     };
   }
   static fromJSON(obj, settings = null) {
@@ -1863,6 +1968,11 @@ export class World {
     w.lastOffer = obj.lastOffer || null;
     const tt = obj.timeTravel && Array.isArray(obj.timeTravel.snaps) ? obj.timeTravel.snaps : [];
     w.timeTravel = { snaps: tt.filter(x => x && x.data).map(x => deepClone(x)).slice(-(BALANCE.timeTravel.maxSnaps || 10)) };
+    w.pacts = Array.isArray(obj.pacts) ? deepClone(obj.pacts) : [];
+    w.nextPacts = Number(obj.nextPacts) || 0;
+    w.season = obj.season && typeof obj.season === 'object' ? deepClone(obj.season) : null;
+    w._nextSeasonTurn = Number.isFinite(Number(obj.nextSeasonTurn)) ? Number(obj.nextSeasonTurn) : 1;
+    w.lastAwaken = obj.lastAwaken && typeof obj.lastAwaken === 'object' ? { ...obj.lastAwaken } : null;
     // Пересчёт площадей (защита от рассинхрона)
     for (const n of Object.values(w.nations)) n.area = 0;
     for (let i = 0; i < w.owner.length; i++) {

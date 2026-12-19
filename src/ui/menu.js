@@ -67,7 +67,7 @@ export async function setupMenu(game) {
     if (!items.length) { toast('Нет карт под текущий поиск.', 'warn'); return; }
     const m = items[Math.floor(Math.random() * items.length)];
     toast(`Мне повезёт: ${m.titleRu ? `${m.title} — ${m.titleRu}` : m.title}`);
-    game.startMapFromMenu({ ...m, isCustom: false });
+    startFromMenu(m);
   }
   function hashStr(s) {
     let hsh = 2166136261 >>> 0;
@@ -82,18 +82,71 @@ export async function setupMenu(game) {
     const key = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
     const m = items[hashStr(key) % items.length];
     toast(`Карта дня (${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()}): ${m.titleRu ? `${m.title} — ${m.titleRu}` : m.title}`);
-    game.startMapFromMenu({ ...m, isCustom: false });
+    startFromMenu(m);
   }
   const luckyBtn = $('#btn-lucky-map');
   if (luckyBtn) luckyBtn.addEventListener('click', luckyMap);
   const dayBtn = $('#btn-day-map');
   if (dayBtn) dayBtn.addEventListener('click', dayMap);
 
+  // Коллекции и фильтры карт (п. 96): избранное, недавние и тематические подборки.
+  const MAPS_KEY = 'ws_maps_v1';
+  const loadMapMeta = () => { try { return Object.assign({ fav: [], recent: [] }, JSON.parse(localStorage.getItem(MAPS_KEY) || '{}')); } catch { return { fav: [], recent: [] }; } };
+  const saveMapMeta = (meta) => { try { localStorage.setItem(MAPS_KEY, JSON.stringify(meta)); } catch { /* ignore */ } };
+  const COLLECTIONS = [
+    { id: 'all', ru: 'Все' },
+    { id: 'fav', ru: '★ Избранное' },
+    { id: 'recent', ru: '🕘 Недавние' },
+    { id: 'world', ru: '🌍 Мир и континенты' },
+    { id: 'regions', ru: '🧭 Регионы' },
+    { id: 'ancient', ru: '🦴 Древние миры' },
+  ];
+  const WORLD_IDS = new Set(['earth', 'afro_eurasia', 'africa', 'north_america', 'south_america', 'australia', 'greenland_arctic', 'caribbean', 'pangea', 'flooded_earth']);
+  const ANCIENT_IDS = new Set(['pangea', 'flooded_earth', 'doggerland', 'sundaland']);
+  const mapCollection = (m) => (ANCIENT_IDS.has(m.id) ? 'ancient' : WORLD_IDS.has(m.id) ? 'world' : 'regions');
+  function recordRecent(id) {
+    if (!id) return;
+    const meta = loadMapMeta();
+    meta.recent = [id, ...meta.recent.filter(x => x !== id)].slice(0, 8);
+    saveMapMeta(meta);
+  }
+  let mapFilter = 'all';
+  const filterRow = h('div', { class: 'map-filters', role: 'group', 'aria-label': 'Подборки карт' });
+  const luckyRow = document.querySelector('.lucky-row');
+  if (luckyRow && luckyRow.parentNode) luckyRow.parentNode.insertBefore(filterRow, luckyRow.nextSibling);
+  function renderFilters() {
+    filterRow.innerHTML = '';
+    const meta = loadMapMeta();
+    for (const c of COLLECTIONS) {
+      let n = 0;
+      if (c.id === 'all') n = MAP_INDEX.length;
+      else if (c.id === 'fav') n = meta.fav.length;
+      else if (c.id === 'recent') n = meta.recent.length;
+      else n = MAP_INDEX.filter(m => mapCollection(m) === c.id).length;
+      const b = h('button', { class: `btn btn-sm chip${mapFilter === c.id ? ' active' : ''}`, type: 'button', text: `${c.ru}${n ? ` (${n})` : ''}`, title: `Показать: ${c.ru}` });
+      b.addEventListener('click', () => { mapFilter = c.id; renderFilters(); renderMaps(); });
+      filterRow.appendChild(b);
+    }
+  }
+  function startFromMenu(m) {
+    recordRecent(m.id);
+    const meta = loadMapMeta();
+    if (meta.recent) saveMapMeta(meta);
+    game.startMapFromMenu({ ...m, isCustom: false });
+  }
+
   function renderMaps() {
     mapList.innerHTML = '';
-    const items = filteredMaps();
+    let items = filteredMaps();
+    const meta = loadMapMeta();
+    if (mapFilter === 'fav') items = items.filter(m => meta.fav.includes(m.id));
+    else if (mapFilter === 'recent') items = meta.recent.map(id => items.find(m => m.id === id)).filter(Boolean);
+    else if (mapFilter !== 'all') items = items.filter(m => mapCollection(m) === mapFilter);
     if (!items.length) {
-      mapList.appendChild(h('div', { class: 'empty-list', text: MAP_INDEX.length ? 'Карта не найдена.' : 'Нет загруженных карт.' }));
+      const msg = mapFilter === 'fav' ? 'В избранном пока пусто: нажмите ☆ на карте, чтобы добавить её сюда.'
+        : mapFilter === 'recent' ? 'Вы ещё не запускали карт — недавние появятся здесь.'
+        : MAP_INDEX.length ? 'Карта не найдена.' : 'Нет загруженных карт.';
+      mapList.appendChild(h('div', { class: 'empty-list', text: msg }));
       return;
     }
     for (const m of items) {
@@ -118,7 +171,18 @@ export async function setupMenu(game) {
           h('div', { class: 'vtitle', text: m.titleRu ? `${m.title} — ${m.titleRu}` : m.title }),
           m.desc ? h('div', { class: 'vsub', text: m.desc }) : null),
       );
-      item.addEventListener('click', () => game.startMapFromMenu({ ...m, isCustom: false }));
+      const favNow = loadMapMeta().fav.includes(m.id);
+      const favBtn = h('span', { class: `map-fav${favNow ? ' on' : ''}`, title: favNow ? 'Убрать из избранного' : 'Добавить в избранное', role: 'button', 'aria-label': 'Избранное', 'aria-pressed': favNow ? 'true' : 'false', text: favNow ? '★' : '☆' });
+      favBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const meta = loadMapMeta();
+        meta.fav = meta.fav.includes(m.id) ? meta.fav.filter(x => x !== m.id) : [...meta.fav, m.id];
+        saveMapMeta(meta);
+        renderFilters();
+        renderMaps();
+      });
+      item.append(favBtn);
+      item.addEventListener('click', () => startFromMenu(m));
       mapList.appendChild(item);
     }
   }
@@ -223,6 +287,7 @@ export async function setupMenu(game) {
 
   if (customSearch) customSearch.addEventListener('input', refreshCustom);
 
+  renderFilters();
   renderMaps();
   return {
     showTab,

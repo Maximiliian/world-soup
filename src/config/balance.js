@@ -104,6 +104,62 @@ export const BALANCE = {
   epochDeck: { boost: 1.35, playedPenalty: 0.35, minMult: 0.25 },
   // «Машина времени» (п. 4): сколько снимков мира хранится для отката.
   timeTravel: { maxSnaps: 10 },
+  // ---- Приоритет B (разделы 2–3): всё опционально и по умолчанию выключено в DEFAULT_SETTINGS.mechanics.
+  // 14. Династии: новый лидер чаще продолжает дом (с римской цифрой), иногда — новая династия.
+  dynasty: { continueChance: 0.7, numerals: ['II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'] },
+  // 15. Титулы лидеров: пороги дел.
+  titles: {
+    conqueror: 60, peacemaker: 2, builder: 3, enlightener: 1, cultureMin: 10, schismatic: 2,
+    names: { conqueror: 'Завоеватель', peacemaker: 'Миротворец', builder: 'Строитель', enlightener: 'Просветитель', schismatic: 'Раскольник' },
+  },
+  // 21. Столицы: защита от захвата, бонус к культуре, риск раскола при утрате.
+  capitals: { costMult: 2.5, radiusPx: 18, noCapitalSplitBoost: 0.5, culturePerTurn: 2 },
+  // 23. Пробуждение мёртвых: шанс за ход, размер восстания, радиус поиска свободных клеток.
+  awaken: { chance: 0.15, cells: 24, radiusPx: 110, minTurnsAfterDeath: 2 },
+  // 26. Прозвища наций.
+  nicknames: {
+    greatStreak: 5, ancientEpochs: 3, schismsSurvived: 3, youngTurns: 5,
+    names: { great: 'Великая', ancient: 'Древняя', sacred: 'Священная', unbroken: 'Несокрушимая', young: 'Молодая' },
+  },
+  // 27. Приправы: ресурс клетки по биому. 0 — вода (побережье даёт рыбу отдельно).
+  spices: {
+    perCell: { 1: 'grain', 2: 'wood', 3: 'salt', 4: 'ore', 5: 'fur', 6: 'spice', 7: 'cattle', 8: 'fur' },
+    coastal: 'fish',
+    names: { grain: 'Зерно', wood: 'Дерево', ore: 'Руда', salt: 'Соль', cattle: 'Скот', spice: 'Пряности', fur: 'Меха', fish: 'Рыба' },
+  },
+  // 28. Население.
+  population: { perCell: 20, fortBonus: 0.15, fortCap: 0.6, capitalBonus: 0.2, growthPerTurn: 0.03, disasterLoss: 0.5 },
+  // 29. Культура: медленный счётчик за ход.
+  culture: { perTurn: 1, fort: 0.25, religion: 0.5, capital: 2, trade: 0.5 },
+  // 33. Сезоны и климат.
+  seasons: {
+    everyTurns: 8, duration: 4,
+    list: [
+      { id: 'drought', ru: 'Засуха', desc: 'Пустыни и саванны дороже', biomeCost: { 3: 1.25, 7: 1.25 } },
+      { id: 'winter', ru: 'Суровая зима', desc: 'Тундра и тайга дороже', biomeCost: { 5: 1.4, 8: 1.4 } },
+      { id: 'warm', ru: 'Тёплые годы', desc: 'Всё чуть дешевле', biomeCost: { 1: 0.9, 2: 0.9, 3: 0.9, 4: 0.9, 5: 0.9, 6: 0.9, 7: 0.9, 8: 0.9 } },
+      { id: 'rain', ru: 'Сезон дождей', desc: 'Джунгли дороже', biomeCost: { 6: 1.3 } },
+    ],
+  },
+  // 36. Бедствия по биомам: название и короткое описание для уведомления.
+  biomeDisasters: {
+    1: { ru: 'Засуха', short: 'засуха' },
+    2: { ru: 'Лесной пожар', short: 'пожар' },
+    3: { ru: 'Песчаная буря', short: 'буря' },
+    4: { ru: 'Извержение вулкана', short: 'извержение' },
+    5: { ru: 'Ледяной буран', short: 'буран' },
+    6: { ru: 'Тропический шторм', short: 'шторм' },
+    7: { ru: 'Нашествие саранчи', short: 'саранча' },
+    8: { ru: 'Снежный обвал', short: 'обвал' },
+  },
+  // 38. Осада форта: стоимость в DP из текущего запаса кисти.
+  siege: { cost: 900 },
+  // 39. Пакты и дань.
+  pacts: { borderTurns: 4, tributePct: 0.25, tradeCulture: 0.5 },
+  // 41. «Котёл варится»: скорости автосимуляции (ходов в секунду) и размеры новых наций ИИ.
+  cauldron: { speeds: [1, 3, 10], defaultSpeed: 3, spawnCells: 20, expandFrac: 0.5 },
+  // 42. Прогноз: сколько ходов прогонять на копии мира.
+  forecast: { steps: 8, maxSteps: 10 },
   // Пресеты весов («Рецепты супа», п. 67). Частичные надстройки над DEFAULT_SETTINGS():
   // cards/traits/mechanics накладываются поверх значений по умолчанию.
   presets: [
@@ -180,6 +236,27 @@ export const DEFAULT_SETTINGS = () => ({
     stability: 50,
     // п. 141: ротация автосохранений (три слота).
     autosaveSlots: 3,
+    // ---- Приоритет B: новые механики — по умолчанию выключены (включаются в настройках/пресетах).
+    dynasties: false,          // 14
+    leaderTitles: false,       // 15
+    capitals: false,           // 21
+    awakenDead: false,         // 23
+    awakenChance: 0.15,        // 23: шанс за ход, если awakenDead включён
+    langLeaders: 'any',        // 24: 'any' | 'anglo' | 'latin' | 'slavic' | 'eastern'
+    langForts: 'any',
+    langFaiths: 'any',
+    langMarkers: 'any',
+    nicknames: false,          // 26
+    spices: false,             // 27
+    population: false,         // 28
+    culture: false,            // 29
+    seasons: false,            // 33
+    biomeDisasters: false,     // 36
+    siege: false,              // 38
+    pacts: false,              // 39
+    cauldronSim: false,        // 41: режим «Котёл варится»
+    cauldronAll: false,        // 41: ИИ играет за все нации (иначе — только за выбранную)
+    cauldronSpeed: 3,          // 41: ходов в секунду (1/3/10)
   },
   audio: { volume: BALANCE.audio.defaultVolume, master: true, sfx: true, sfxVolume: 1, musicVolume: 0, quietHour: false, vibrate: true },
   video: { uiScale: BALANCE.video.defaultUiScale, fpsLimit: BALANCE.video.defaultFpsLimit, motion: 'auto', theme: 'auto', mapStyle: 'atlas' },

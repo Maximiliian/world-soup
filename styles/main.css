@@ -921,3 +921,244 @@ html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after 
 .chron-total-label { color:var(--muted); min-width:14em; }
 .chron-total-sub { color:var(--muted); font-size:var(--fs-cap); }
 @media (max-width: 640px) { .chron-filters { grid-template-columns: 1fr 1fr; } .chron-style { grid-column: 1 / -1; } .chron-total-label { min-width:0; flex:1 1 100%; } }
+
+/* ================================================================ Волна 2: тема (п. 76) */
+html.theme-dark {
+  --bg: #0b1418;
+  --sea: #16414c;
+  --panel: #18272d;
+  --panel-2: #22363e;
+  --paper: #1b2c33;
+  --paper-2: #243a43;
+  --ink: #e8f1ef;
+  --muted: #a9c0bf;
+  --line: #35525b;
+  --edge: #040c0f;
+  --accent: #f4b53f;
+  --accent-edge: #8a5c0c;
+  --accent-2: #6aa9e0;
+  --danger: #e0563f;
+  --ok: #4fae78;
+  color-scheme: dark;
+}
+html.theme-dark body { background: var(--bg); color: var(--paper); }
+html.theme-dark .btn:disabled { background: #22343a; color: #7f9899; border-color: #3c565e; box-shadow: 0 3px 0 #3c565e; }
+html.theme-dark .btn.active { background: #1f3d52; }
+html.theme-dark .input, html.theme-dark select, html.theme-dark textarea, html.theme-dark #inspector input[type="color"] { background: #122127; border-color: #3f5d66; color: var(--ink); }
+html.theme-dark .bar { background: #22363e; border-color: #3f5d66; }
+html.theme-dark .btn-primary { color: #1a1408; }
+@media (hover: hover) {
+  html.theme-dark .btn:not(.btn-primary):not(.btn-danger):not(:disabled):hover,
+  html.theme-dark .vitem:hover, html.theme-dark .mode-btn:hover, html.theme-dark .tab:hover { background: #2b454e; }
+  html.theme-dark .btn-primary:not(:disabled):hover { background: #ffc453; }
+}
+html.theme-dark #inspector .trait-chip { background: #3a3117; border-color: #a37a22; }
+html.theme-dark .toast { background: #243a43; color: var(--ink); border-color: var(--edge); }
+html.theme-dark .tooltip { background: #0e1a1f; color: var(--ink); }
+html.theme-dark .vsub, html.theme-dark .muted, html.theme-dark .small { color: var(--muted); }
+html.theme-dark .chron-drafts, html.theme-dark .chron-totals { color: var(--ink); }
+
+/* ================================================================ Вкладки боковой панели (п. 90) */
+.insp-tabs {
+  position: absolute; z-index: 34;
+  top: 76px; right: var(--sp-2);
+  display: flex; gap: 4px;
+  padding: 4px; border-radius: 12px;
+  background: var(--paper); border: 2px solid var(--edge);
+  box-shadow: 0 3px 0 var(--edge);
+  max-width: calc(100vw - 16px);
+}
+.insp-tab {
+  font: inherit; font-size: var(--fs-cap); font-weight: 700;
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 0.28em 0.6em; border-radius: 8px; cursor: pointer;
+  background: transparent; color: var(--ink); border: 1.5px solid transparent;
+}
+.insp-tab:hover { background: var(--panel-2); }
+.insp-tab.active { background: var(--accent); color: #1a1408; border-color: var(--edge); }
+#inspector { top: 118px; }
+
+/* ================================================================ Хлебные крошки хода (п. 94) */
+.turn-crumbs {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.3em;
+  margin-top: 0.3em; font-size: var(--fs-cap); color: var(--muted);
+  line-height: 1.25;
+}
+.crumbs-sep, .crumb-sep { opacity: 0.55; }
+.crumb { white-space: nowrap; }
+.crumb.cur { color: var(--ink); font-weight: 700; }
+.crumb-ico { opacity: 0.9; }
+
+/* ================================================================ «Что дальше?» (п. 101) и квест (п. 102) */
+.whatnext {
+  position: absolute; z-index: 30;
+  left: var(--sp-2); bottom: 84px;
+  width: min(360px, calc(100vw - 16px));
+  padding: 0.55em 0.7em; font-size: var(--fs-cap);
+  display: flex; flex-direction: column; gap: 0.35em;
+}
+.whatnext.hidden, .quest.hidden, .minimap-wrap.hidden, #minimap-wrap.hidden { display: none !important; }
+.whatnext-head { display: flex; align-items: baseline; gap: 0.4em; }
+.whatnext-kicker { font-size: 0.85em; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.whatnext-title { flex: 1; color: var(--ink); font-size: 1.05em; }
+.whatnext-close { padding: 0 0.35em; }
+.whatnext-steps { margin: 0; padding-left: 1.1em; color: var(--ink); display: flex; flex-direction: column; gap: 0.15em; }
+.whatnext-actions { margin-top: 0.1em; }
+.quest {
+  position: absolute; z-index: 30;
+  right: var(--sp-2); bottom: 84px;
+  width: min(300px, calc(100vw - 16px));
+  padding: 0.5em 0.65em; font-size: var(--fs-cap);
+}
+.quest-head { display: flex; align-items: center; gap: 0.4em; }
+.quest-count { margin-left: auto; color: var(--muted); font-weight: 700; }
+.quest-list { list-style: none; margin: 0.35em 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.22em; max-height: 34vh; overflow: auto; }
+.quest-list li { display: flex; flex-wrap: wrap; gap: 0.3em; align-items: baseline; }
+.quest-list li.done { color: var(--muted); text-decoration: line-through; }
+.quest-list li small { flex-basis: 100%; padding-left: 1.4em; color: var(--muted); }
+.quest-ico { width: 1.2em; text-align: center; }
+
+/* ================================================================ Мини-карта (п. 81) */
+#minimap-wrap {
+  position: absolute; z-index: 28;
+  right: var(--sp-2); bottom: 96px;
+  padding: 4px; line-height: 0;
+}
+.minimap-canvas { width: 190px; height: 112px; display: block; border-radius: 8px; cursor: pointer; background: var(--sea); }
+@media (max-width: 820px) { #minimap-wrap { display: none !important; } }
+
+/* ================================================================ Командная палитра (п. 91) */
+.palette-box { display: flex; flex-direction: column; gap: 0.5em; min-height: 52vh; }
+.palette-input { font-size: 1.05em; padding: 0.55em 0.7em; }
+.palette-list { flex: 1; overflow: auto; max-height: 48vh; display: flex; flex-direction: column; gap: 2px; }
+.palette-group { font-size: var(--fs-cap); text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); padding: 0.4em 0.3em 0.1em; }
+.palette-row {
+  display: flex; align-items: baseline; gap: 0.5em; width: 100%; text-align: left;
+  font: inherit; color: var(--ink); background: transparent; border: 0; border-radius: 8px;
+  padding: 0.38em 0.5em; cursor: pointer;
+}
+.palette-row.sel, .palette-row:hover { background: var(--panel-2); }
+.palette-row.sel { outline: 2px solid var(--accent); }
+.palette-ico { width: 1.4em; text-align: center; flex: none; }
+.palette-title { font-weight: 600; }
+.palette-hint { margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; }
+
+/* ================================================================ Мастер партии (п. 93) */
+.wizard-box { display: flex; flex-direction: column; gap: 0.6em; }
+.wizard-steps { display: flex; flex-wrap: wrap; gap: 0.35em; }
+.wizard-step { flex: 1 1 9em; font: inherit; font-size: var(--fs-cap); font-weight: 700; padding: 0.45em 0.6em; border-radius: 10px; border: 1.5px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; }
+.wizard-step.active { background: var(--accent); color: #1a1408; border-color: var(--edge); }
+.wizard-step.done { border-color: var(--ok); }
+.wizard-body { display: flex; flex-direction: column; gap: 0.5em; min-height: 30vh; }
+.wizard-info { min-height: 1.2em; }
+.wizard-presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(11em, 1fr)); gap: 0.4em; }
+.wizard-preset { display: flex; flex-direction: column; align-items: flex-start; gap: 0.2em; text-align: left; font: inherit; color: var(--ink); padding: 0.55em 0.65em; border-radius: 10px; border: 1.5px solid var(--line); background: transparent; cursor: pointer; }
+.wizard-preset:hover { background: var(--panel-2); }
+.wizard-preset.active { border-color: var(--accent); outline: 2px solid var(--accent); }
+.wizard-preset small { color: var(--muted); }
+.wizard-diffs { display: flex; gap: 0.35em; flex-wrap: wrap; }
+.wizard-nav { align-items: center; margin-top: 0.2em; }
+.btn-accent { background: var(--accent); color: #1a1408; font-weight: 800; }
+
+/* ================================================================ Книга правил (п. 103), клавиши, «Что нового» */
+.rules-box { display: flex; flex-direction: column; gap: 0.5em; }
+.rules-list { display: flex; flex-direction: column; gap: 0.3em; max-height: 56vh; overflow: auto; }
+.rules-article { border: 1.5px solid var(--line); border-radius: 10px; padding: 0.35em 0.6em; background: var(--panel-2); }
+.rules-article summary { display: flex; align-items: center; gap: 0.5em; cursor: pointer; font-weight: 700; list-style: none; }
+.rules-article summary::-webkit-details-marker { display: none; }
+.rules-article summary::after { content: '▸'; margin-left: auto; color: var(--muted); }
+.rules-article[open] summary::after { content: '▾'; }
+.rules-ico { width: 1.8em; height: 1.8em; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; border: 1.5px solid var(--edge); flex: none; }
+.rules-text { margin: 0.45em 0 0.2em; color: var(--ink); line-height: 1.45; }
+.hotkeys-box { display: flex; flex-direction: column; gap: 0.5em; }
+.hotkeys-table { width: 100%; border-collapse: collapse; }
+.hotkeys-table td { padding: 0.3em 0.4em; border-bottom: 1px dashed var(--line); vertical-align: top; }
+.hotkeys-table kbd { font: inherit; font-weight: 700; font-size: var(--fs-cap); padding: 0.1em 0.45em; border-radius: 6px; background: var(--panel-2); border: 1.5px solid var(--edge); white-space: nowrap; }
+.whatsnew-box { display: flex; flex-direction: column; gap: 0.5em; }
+.whatsnew-list { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 0.3em; }
+
+/* ================================================================ Мета: профиль, медали, альбом, музей, спринт */
+.profile-box { display: flex; flex-direction: column; gap: 0.6em; }
+.profile-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(9em, 1fr)); gap: 0.4em; }
+.profile-cell { display: flex; flex-direction: column; padding: 0.5em 0.6em; border-radius: 10px; background: var(--panel-2); border: 1.5px solid var(--line); }
+.profile-cell b { font-size: 1.25em; color: var(--ink); }
+.profile-cell span { font-size: var(--fs-cap); color: var(--muted); }
+.profile-line { font-size: var(--fs-cap); color: var(--muted); }
+.medal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(14em, 1fr)); gap: 0.4em; }
+.medal { display: flex; gap: 0.5em; align-items: center; padding: 0.45em 0.55em; border-radius: 10px; border: 1.5px solid var(--line); }
+.medal.on { background: var(--panel-2); border-color: var(--accent); }
+.medal.off { opacity: 0.5; filter: grayscale(1); }
+.medal-ico { font-size: 1.6em; flex: none; }
+.medal-txt { display: flex; flex-direction: column; min-width: 0; }
+.medal-txt small { color: var(--muted); }
+.album-sec { margin-top: 0.4em; }
+.album-chips { display: flex; flex-wrap: wrap; gap: 0.3em; }
+.album-chip { font-size: var(--fs-cap); padding: 0.15em 0.55em; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line); }
+.museum-item { align-items: center; }
+.museum-cover { width: 2.2em; height: 2.2em; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; color: #fff; border: 1.5px solid var(--edge); flex: none; }
+.sprint-box { display: flex; flex-direction: column; gap: 0.4em; }
+
+/* ================================================================ Настройки: поиск, звук/видео, ссылки */
+.settings-search { display: flex; gap: 0.4em; margin-bottom: 0.5em; }
+.settings-wrap.searching .settings-tabs { display: none; }
+.settings-wrap.searching .settings-pane.search-hits { display: block !important; margin-top: 0.5em; padding-top: 0.3em; border-top: 1px dashed var(--line); }
+.settings-links { margin-top: 0.4em; }
+.settings-foot { display: flex; flex-wrap: wrap; gap: 0.45em; margin-top: 0.8em; align-items: center; }
+
+/* ================================================================ Заметки: шаблон (п. 98), фильтры карт (п. 96) */
+.note-box { display: flex; flex-direction: column; gap: 0.25em; }
+.note-btns { justify-content: flex-end; }
+.note-tpl { padding: 0.15em 0.5em; }
+.map-filters { display: flex; flex-wrap: wrap; gap: 0.3em; margin: 0.35em 0 0.1em; }
+.chip { border-radius: 999px; }
+.map-fav { margin-left: auto; align-self: flex-start; padding: 0.1em 0.35em; font-size: 1.15em; opacity: 0.55; border-radius: 8px; flex: none; }
+.map-fav:hover, .map-fav.on { opacity: 1; color: var(--accent); }
+.vitem { position: relative; }
+
+/* ================================================================ Режим стрима (п. 106) */
+html.stream-mode #side-buttons,
+html.stream-mode #overlay-toggles,
+html.stream-mode #minimap-wrap,
+html.stream-mode #quest-panel,
+html.stream-mode #what-next,
+html.stream-mode #hint,
+html.stream-mode #draw-cursor-hint,
+html.stream-mode #insp-tabs,
+html.stream-mode #inspector,
+html.stream-mode #mode-switch { display: none !important; }
+html.stream-mode #turn-box { zoom: 1.25; max-width: 46vw; }
+html.stream-mode #topbar { left: 50%; right: auto; transform: translateX(-50%); }
+html.stream-mode #dp-box { display: none; }
+
+/* Тёмная тема: шапка модалок, ползунки, чекбоксы */
+html.theme-dark .modal-head { background: #16252b; border-bottom-color: #35525b; color: var(--ink); }
+html.theme-dark .modal-head h2 { color: var(--ink); }
+html.theme-dark input[type="range"], html.theme-dark input[type="checkbox"] { accent-color: var(--accent); }
+html.theme-dark .settings-tabs .tab:not(.active) { background: #22363e; color: var(--ink); }
+html.theme-dark .recipe-bar .btn:not(.active):not(.btn-accent) { background: #22363e; color: var(--ink); }
+html.theme-dark .vthumb, html.theme-dark .vitem .vsub { color: var(--muted); }
+html.theme-dark .modal, html.theme-dark .panel, html.theme-dark .menu-card { box-shadow: 0 4px 0 var(--edge), 0 14px 30px rgba(0, 0, 0, 0.55); }
+html.theme-dark .modal-backdrop, html.theme-dark .backdrop { background: rgba(2, 8, 10, 0.72); }
+html.theme-dark .empty-list { color: var(--muted); }
+html.theme-dark .rules-article summary, html.theme-dark .profile-cell b, html.theme-dark .medal-txt b { color: var(--ink); }
+html.theme-dark .btn-accent, html.theme-dark .wizard-step.active, html.theme-dark .insp-tab.active { color: #1a1408; }
+
+/* Позиции плавающих панелей: квест над мини-картой, «Что дальше?» у левого края */
+@media (min-width: 861px) {
+  #minimap-wrap { bottom: 88px; }
+  .quest { right: 152px; bottom: 132px; max-height: 56vh; overflow: auto; }
+  .quest .quest-list { max-height: none; overflow: visible; }
+  .whatnext { bottom: 132px; width: min(310px, calc(100vw - 16px)); }
+}
+
+/* ================================================================ Мобильные правки */
+@media (max-width: 860px) {
+  .insp-tabs { top: 8px; right: 8px; }
+  #inspector { top: auto; }
+  .whatnext { bottom: 150px; }
+  .quest { bottom: 150px; }
+  .palette-hint { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .whatnext, .quest, .insp-tabs, .palette-row { transition: none !important; animation: none !important; }
+}

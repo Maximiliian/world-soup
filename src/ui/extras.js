@@ -523,10 +523,54 @@ function bindMenuButtons(game) {
     pal._bound = true;
     pal.addEventListener('click', () => openPalette(game));
   }
-  const rulesBtn = document.getElementById('btn-rules-open');
+  const rulesBtn = document.getElementById('btn-menu-rules');
   if (rulesBtn && !rulesBtn._bound) {
     rulesBtn._bound = true;
     rulesBtn.addEventListener('click', () => openRulesModal());
+  }
+}
+
+// ------------------------------------------------------------ мобильные жесты (п. 105)
+function bindGestures(game) {
+  if (typeof document === 'undefined' || W.__wsGesturesBound) return;
+  W.__wsGesturesBound = true;
+  // Свайп вниз по шторке «Меню» — закрыть.
+  const sheet = document.getElementById('mobile-sheet');
+  if (sheet) {
+    let sy = null, dy = 0;
+    sheet.addEventListener('touchstart', (ev) => { if (ev.touches.length === 1) { sy = ev.touches[0].clientY; dy = 0; } }, { passive: true });
+    sheet.addEventListener('touchmove', (ev) => {
+      if (sy == null || ev.touches.length !== 1) return;
+      const y = ev.touches[0].clientY;
+      const body = document.getElementById('sheet-body');
+      const atTop = !body || body.scrollTop <= 0;
+      if (atTop && y > sy) { dy = y - sy; sheet.style.transform = `translateY(${Math.min(dy, 120)}px)`; }
+    }, { passive: true });
+    const end = () => {
+      if (sy == null) return;
+      sheet.style.transform = '';
+      sheet.style.transition = '';
+      if (dy > 70) document.getElementById('sheet-close')?.click();
+      sy = null; dy = 0;
+    };
+    sheet.addEventListener('touchend', end, { passive: true });
+    sheet.addEventListener('touchcancel', () => { sheet.style.transform = ''; sy = null; dy = 0; }, { passive: true });
+  }
+  // Двойной тап по карте — сброс масштаба к обзору (только без активного рисования и не по кнопкам).
+  const canvas = document.getElementById('map-canvas');
+  if (canvas) {
+    let lastTap = 0, lastX = 0, lastY = 0;
+    canvas.addEventListener('touchend', (ev) => {
+      if (!ev.changedTouches || ev.changedTouches.length !== 1) return;
+      const t = ev.changedTouches[0];
+      const now = Date.now();
+      const w = game.world;
+      const drawing = w && (w.turn.action && ['expand', 'mark', 'erase'].includes(w.turn.action.mode) && (w.turn.phase === 'active' || w.freeDraw));
+      if (now - lastTap < 320 && Math.hypot(t.clientX - lastX, t.clientY - lastY) < 30 && !drawing) {
+        lastTap = 0;
+        try { game.renderer?.cancelCameraAnim?.(); game.renderer?.fitMap?.(); toast('Масштаб сброшен к обзору.', 'info', 1800); } catch { /* ignore */ }
+      } else { lastTap = now; lastX = t.clientX; lastY = t.clientY; }
+    }, { passive: true });
   }
 }
 
@@ -608,6 +652,7 @@ export function setupUiExtras(game) {
 
   bindHotkeys(game);
   bindMenuButtons(game);
+  bindGestures(game);
 
   // Если мир уже есть (хук поставлен после старта) — обновить.
   if (game.world) { try { updateExtras(game); } catch (err) { console.warn(err); } }

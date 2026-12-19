@@ -157,6 +157,31 @@ export const LEADER_NAMES = [
   'Amir', 'Batu', 'Chandragupta', 'Darius', 'Enlil', 'Farah', 'Gaius', 'Hattusili', 'Ishme', 'Jadwiga',
 ];
 
+// ---- Приоритет B (п. 14, 24): пулы имён по языкам названий (anglo/latin/slavic/eastern).
+export const LEADER_NAMES_BY_LANG = {
+  anglo: ['Aldric', 'Baldwin', 'Cedric', 'Edmund', 'Godwin', 'Hilda', 'Ivar', 'Leofric', 'Matilda', 'Osric', 'Rowena', 'Sigurd', 'Thea', 'Ulric', 'Wulfgar', 'Eadric', 'Aethelred', 'Gisela', 'Harald', 'Ingrid', 'Edwin', 'Ethel', 'Harold', 'Alfred', 'Beorn', 'Cynewulf'],
+  latin: ['Valeria', 'Cyrus', 'Daria', 'Gaius', 'Aurelius', 'Claudia', 'Flavius', 'Julia', 'Marcus', 'Octavia', 'Sextus', 'Tullia', 'Livia', 'Cornelius', 'Agrippa', 'Faustus', 'Helena', 'Justinian', 'Lucia', 'Maximus'],
+  slavic: ['Olga', 'Pavel', 'Rurik', 'Svetlana', 'Viktor', 'Yaroslav', 'Zbigniew', 'Jadwiga', 'Bogdan', 'Miroslava', 'Vladimir', 'Zora', 'Kazimir', 'Ludmila', 'Ratimir', 'Svyatopolk', 'Vseslav', 'Dobrynya', 'Yelena', 'Stanislav'],
+  eastern: ['Amir', 'Batu', 'Chandragupta', 'Darius', 'Enlil', 'Farah', 'Hattusili', 'Ishme', 'Ashur', 'Zarina', 'Rustam', 'Timur', 'Nadir', 'Shirin', 'Arslan', 'Gulnar', 'Bahram', 'Karim', 'Leila', 'Mehmed'],
+};
+export const DYNASTY_NAMES_BY_LANG = {
+  anglo: ['Aldricson', 'Ashford', 'Blackwood', 'Cedric', 'Dunmore', 'Eastwick', 'Fairfax', 'Godwin', 'Harrow', 'Irving', 'Kenrick', 'Langley', 'Moorland', 'Norwood', 'Osric', 'Pembroke', 'Ravensworth', 'Stafford', 'Thornfield', 'Wexley'],
+  latin: ['Aurelius', 'Brutus', 'Cassius', 'Cornelius', 'Dominus', 'Fabius', 'Gratius', 'Julius', 'Livius', 'Manlius', 'Octavius', 'Plinius', 'Quintus', 'Sextus', 'Tullius', 'Valerius', 'Vergilius', 'Aemilius', 'Horatius', 'Marcellus'],
+  slavic: ['Bogdanov', 'Chernov', 'Dobrynin', 'Gromov', 'Ivanov', 'Kazimir', 'Lebedev', 'Miroslav', 'Novikov', 'Orlov', 'Pavlov', 'Ratimir', 'Sokolov', 'Stanislav', 'Tverskoy', 'Vladimirov', 'Volkov', 'Yaroslav', 'Zorin', 'Zverev'],
+  eastern: ['Abbas', 'Bahram', 'Darius', 'Farah', 'Gulnar', 'Hakim', 'Iskander', 'Karim', 'Mansur', 'Nadir', 'Osman', 'Rashid', 'Rustam', 'Salim', 'Shirin', 'Suleiman', 'Tamerlane', 'Timur', 'Yusuf', 'Zarina'],
+};
+export const FAITH_PARTS_BY_LANG = {
+  anglo: [['Order of', 'Church of', 'Way of', 'Light of'], ['the Sun', 'the Flame', 'the Dawn', 'the Storm', 'the Deep']],
+  latin: [['Cultus', 'Ordo', 'Ecclesia', 'Via'], ['Solis', 'Ignis', 'Lucis', 'Caeli', 'Maris']],
+  slavic: [['Орден', 'Церковь', 'Путь', 'Братство'], ['Солнца', 'Пламени', 'Зари', 'Грозы', 'Глубин']],
+  eastern: [['Sect of', 'Path of', 'Circle of', 'House of'], ['the Moon', 'the Stars', 'the River', 'the Mountain', 'the Wind']],
+};
+export const MARKER_NAMES_BY_LANG = {
+  anglo: ['Camp', 'Ford', 'Watch', 'Crossing', 'Hollow', 'Mill', 'Bar', 'Pike'],
+  latin: ['Castra', 'Portus', 'Fons', 'Via', 'Turris', 'Vallis', 'Pons', 'Arx'],
+  slavic: ['Стан', 'Брод', 'Городище', 'Курган', 'Пристань', 'Межа', 'Острог', 'Яр'],
+  eastern: ['Caravanserai', 'Serai', 'Well', 'Gate', 'Oasis', 'Ribat', 'Bazaar', 'Kala'],
+};
 export const MIGRATION_CARD = {
   id: 'migration', name: 'Migration', ru: 'Миграция',
   desc: 'Кочевое племя: сначала зажмите ЛКМ и сотрите часть своей территории, затем отпустите кнопку и нарисуйте территорию в новом месте.',

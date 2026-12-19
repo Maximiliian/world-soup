@@ -83,7 +83,8 @@ export function searchPalette(items, query, limit = 14) {
     const order = { 'Действие': 0, 'Режим карты': 1, 'Нация': 3, 'Карта': 4 };
     return [...items].sort((a, b) => (order[a.group] ?? 2) - (order[b.group] ?? 2)).slice(0, limit);
   }
-  const tokens = q.split(/\s+/).filter(Boolean);
+  // «нация:» и подобные префиксы с двоеточием трактуем как слово без двоеточия.
+  const tokens = q.split(/\s+/).map(t => t.replace(/:+$/, '')).filter(Boolean);
   const scored = [];
   for (const it of items) {
     const t = norm(it.title);

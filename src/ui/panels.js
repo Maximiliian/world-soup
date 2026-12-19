@@ -7,7 +7,7 @@ import {
   h, toast, openModal, confirmDialog, formDialog, showTooltip, hideTooltip, setTooltipsEnabled,
 } from './dom.js';
 import { textColorFor } from '../core/colors.js';
-import { validateName } from '../core/save.js';
+import { validateName, downloadJSON } from '../core/save.js';
 import { renderSettings } from './settings.js';
 import { coatOfArmsEl, nationHeraldry, HERALDRY_EMBLEM_NAMES } from './heraldry.js';
 import { T } from '../config/strings.js';
@@ -18,13 +18,53 @@ function swatch(color) {
 
 function sectionTitle(text) { return h('h3', { text }); }
 
-function noteArea(world, kind, id, value, onSaved) {
+// Шаблоны заметок (п. 98): структура для нации, религии, происхождения, форта или маркера.
+export function noteTemplate(kind, item, world = null) {
+  const w = item || {};
+  const name = w.name || '…';
+  const turn = (world && world.turnNumber) || null;
+  if (kind === 'nation') {
+    return `Основана: ${turn ? 'ход ' + turn : '…'}, ${w.isTribe ? 'кочевое племя' : 'оседлая нация'}.\nПравители: ${w.leader && w.leader.name ? w.leader.name : '—'}.\nВойны и союзы: \nНаследие: `;
+  }
+  if (kind === 'faith') return `Основатель: ${w.founderName || '—'}.\nДогматы: \nПоследователи: \nНаследие: `;
+  if (kind === 'origin') return `Корень: ${name}.\nОтветвления: \nЗемли: \nНаследие: `;
+  if (kind === 'fort') return `Построен: \nКем: \nСобытия: `;
+  return `Описание: \nСобытия: `;
+}
+
+function noteArea(world, kind, id, value, onSaved, item = null) {
+  const wrapEl = h('div', { class: 'note-box' });
   const ta = h('textarea', { rows: 3, placeholder: 'Заметка...', value: value || '', style: { width: '100%' } });
   ta.addEventListener('change', () => {
     world.setNote(kind, id, ta.value);
     if (onSaved) onSaved();
   });
-  return ta;
+  const tpl = h('button', { class: 'btn btn-sm btn-ghost note-tpl', type: 'button', text: 'Шаблон', title: 'Вставить структуру заметки: основание, правители, войны, наследие' });
+  tpl.addEventListener('click', () => {
+    const text = noteTemplate(kind, item || (kind === 'nation' ? world.nations[id] : kind === 'faith' ? world.faiths[id] : kind === 'origin' ? world.origins[id] : kind === 'fort' ? (world.forts || []).find(f => f.id === id) : (world.markers || []).find(m => m.id === id)), world);
+    if (ta.value.trim() && !ta.value.includes(text.split('\n')[0])) ta.value = ta.value.replace(/\s*$/, '') + '\n\n' + text;
+    else ta.value = text;
+    ta.focus();
+    world.setNote(kind, id, ta.value);
+    if (onSaved) onSaved();
+  });
+  wrapEl.append(ta, h('div', { class: 'row gap note-btns' }, tpl));
+  return wrapEl;
+}
+
+// Быстрое действие «Столица» (п. 95): ставит столицу в центр клеток нации (n.capital = {x, y}).
+export function nationCenterPoint(world, n) {
+  if (!world || !n || !world.owner || !world.gridW || !world.gridH) return null;
+  let sx = 0, sy = 0, cnt = 0;
+  const total = world.gridW * world.gridH;
+  for (let i = 0; i < total; i++) {
+    if (world.owner[i] !== n.id) continue;
+    const c = world.cellCenter ? world.cellCenter(i) : null;
+    if (!c) continue;
+    sx += c.x ?? c[0]; sy += c.y ?? c[1]; cnt++;
+  }
+  if (!cnt) return null;
+  return { x: sx / cnt, y: sy / cnt };
 }
 
 export function infoTip(el, text) {
@@ -251,6 +291,30 @@ function renderNationInspector(game, root, n) {
     });
     btnRow.appendChild(selBtn);
   }
+  // Быстрые действия (п. 95): столица (поставить/снять) и история нации в летописи.
+  const capBtn = h('button', { class: `btn btn-sm${n.capital ? ' active' : ''}`, type: 'button', text: n.capital ? '★ Столица стоит' : '☆ Сделать столицей', title: 'Отметить столицу нации (видна в слое «Чудеса и столицы»)' });
+  capBtn.addEventListener('click', () => {
+    if (n.capital) { delete n.capital; toast(`Столица «${n.name}» снята.`); }
+    else {
+      const pt = nationCenterPoint(world, n);
+      if (!pt) { toast('У нации пока нет территории — столицу поставить некуда.', 'warn'); return; }
+      n.capital = { x: pt.x, y: pt.y };
+      toast(`Столица «${n.name}» отмечена.`, 'ok');
+    }
+    game.onWorldChanged?.({ borders: false, labels: false });
+    game.renderer?.invalidateAll?.();
+    renderInspector(game);
+  });
+  btnRow.appendChild(capBtn);
+  const histBtn = h('button', { class: 'btn btn-sm', type: 'button', text: '📜 История', title: 'Открыть историю нации в летописи мира' });
+  histBtn.addEventListener('click', async () => {
+    try {
+      const m = await import('./chronicle.js');
+      if (m && typeof m.openNationHistoryModal === 'function') m.openNationHistoryModal(game, n);
+      else toast('История нации пока недоступна.', 'warn');
+    } catch (err) { console.warn('history', err); toast('Не удалось открыть историю нации.', 'err'); }
+  });
+  btnRow.appendChild(histBtn);
   const delBtn = h('button', { class: 'btn btn-danger btn-sm', text: 'Удалить нацию' });
   delBtn.addEventListener('click', async () => {
     const ok = await confirmDialog('Удалить нацию?', `Нация «${n.name}» будет стёрта с карты и перемещена в список исчезнувших. Это действие нельзя отменить.`, { okText: 'Удалить', danger: true });
@@ -527,11 +591,52 @@ export function openDeadModal(game) {
 }
 
 // ================================================================ Notebook
+// Экспорт всех заметок мира в Markdown (п. 98).
+export function notesMarkdown(world) {
+  const lines = [`# Заметки: ${world.mapTitle || world.mapId || 'Мир'}`, '', `Ход: ${world.turnNumber || 1}`, ''];
+  const blocks = [
+    ['Нации', Object.values(world.nations || {})],
+    ['Исчезнувшие нации', world.deadNations || []],
+    ['Происхождения', Object.values(world.origins || {})],
+    ['Религии', Object.values(world.faiths || {})],
+    ['Форты', world.forts || []],
+    ['Маркеры', world.markers || []],
+  ];
+  let any = false;
+  for (const [title, items] of blocks) {
+    const withNotes = items.filter(it => it && it.notes && String(it.notes).trim());
+    if (!withNotes.length) continue;
+    any = true;
+    lines.push(`## ${title}`, '');
+    for (const it of withNotes) {
+      lines.push(`### ${it.name || 'Без имени'}`, '', String(it.notes).trim(), '');
+    }
+  }
+  if (!any) lines.push('_Заметок пока нет._', '');
+  return lines.join('\n');
+}
+export function exportAllNotes(world) {
+  try {
+    const blob = new Blob([notesMarkdown(world)], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `world-soup-notes-${new Date().toISOString().slice(0, 10)}.md`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    toast('Заметки выгружены в файл .md', 'ok');
+  } catch (err) { toast('Не удалось выгрузить заметки.', 'err'); }
+}
+
 export function openNotebookModal(game) {
   const world = game.world;
   const body = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '0.4em' } });
   const search = h('input', { class: 'input', type: 'search', placeholder: 'Поиск по заметкам и названиям...', autocomplete: 'off' });
-  body.appendChild(search);
+  const expNotes = h('button', { class: 'btn btn-sm', type: 'button', text: '⬇ Экспортировать все заметки (.md)', title: 'Скачать все заметки мира одним файлом Markdown (п. 98)' });
+  expNotes.addEventListener('click', () => exportAllNotes(world));
+  body.append(h('div', { class: 'row gap wrap' }, search, expNotes));
   const content = h('div');
   body.appendChild(content);
   const blocks = [

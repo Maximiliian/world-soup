@@ -55,6 +55,16 @@ export const MAP_OVERLAYS = [
 ];
 const OVERLAY_IDS = new Set(MAP_OVERLAYS.map((o) => o.id));
 
+// Кисти-перья (п. 79): визуальный инструмент заливки территорий. Меняет только отрисовку —
+// логика и стоимость клеток не зависят от выбора. Ключ настройки: settings.video.brushTool.
+export const MAP_BRUSHES = [
+  { id: 'pen', ru: 'Перо', title: 'Ровный чёткий край (по умолчанию)' },
+  { id: 'charcoal', ru: 'Уголь', title: 'Зернистый штрих поверх заливки' },
+  { id: 'watercolor', ru: 'Акварель', title: 'Мягкий полупрозрачный край' },
+  { id: 'stamp', ru: 'Штамп', title: 'Фактурные отпечатки' },
+];
+const BRUSH_IDS = new Set(MAP_BRUSHES.map((b) => b.id));
+
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 const lumOf = ([r, g, b]) => 0.3 * r + 0.59 * g + 0.11 * b;
 function mixRgb(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
@@ -277,6 +287,10 @@ export class CanvasRenderer {
     this._fx = [];
     this.directorEnabled = false;
     this._director = null;
+    // Кисти-перья (п. 79) и картографическая штриховка (п. 77)
+    this._brush = 'pen';
+    this._grainPatterns = {};
+    this._hatch = null; this._hatchBiomes = null; this._hatchKey = '';
     this._buildStatic();
     this._recomputeBorders();
     this.resize();
@@ -441,6 +455,221 @@ export class CanvasRenderer {
   setOverlays(map = {}) {
     for (const [id, on] of Object.entries(map)) this.setOverlay(id, on);
     return { ...this.overlays };
+  }
+
+  // ============================================================ Кисти-перья (п. 79)
+  // Ключ настройки: settings.video.brushTool (если задан), иначе this._brush. См. MAP_BRUSHES.
+  _brushOf() {
+    const st = this.settings;
+    const b = st && st.video && st.video.brushTool;
+    if (b && BRUSH_IDS.has(b)) return b;
+    return BRUSH_IDS.has(this._brush) ? this._brush : 'pen';
+  }
+
+  // Смена кисти. Пересчитывает палитру заливок и сбрасывает кэш путей (цвета с иной прозрачностью).
+  setBrush(id) {
+    if (!BRUSH_IDS.has(id)) return false;
+    if (this.settings && this.settings.video) this.settings.video.brushTool = id;
+    this._brush = id;
+    this._fillCache.clear();
+    this._terrDirty = true;
+    this.requestRender();
+    return true;
+  }
+
+  // Текстуры для «Угля» (зерно) и «Штампа» (отпечатки): маленькие бесшовные канвасы-паттерны.
+  // Рисуются один раз на контекст; масштабируются в экранных пикселях (см. pattern.setTransform).
+  _getBrushPatterns(ctx) {
+    const key = ctx && ctx.canvas ? (ctx.canvas.width + 'x' + ctx.canvas.height) : '';
+    if (this._grainPatterns.key === key && this._grainPatterns.grain) return this._grainPatterns;
+    try {
+      const mk = () => { const c = document.createElement('canvas'); c.width = 32; c.height = 32; return c; };
+      const g = mk(), gc = g.getContext('2d');
+      // зерно угля: тёмные и светлые крупинки
+      for (let i = 0; i < 90; i++) {
+        const x = hash2(i, 1) * 32, y = hash2(i, 2) * 32, r = 0.5 + hash2(i, 3) * 1.1;
+        const dark = hash2(i, 4) < 0.72;
+        gc.fillStyle = dark ? `rgba(12, 10, 8, ${0.18 + hash2(i, 5) * 0.3})` : `rgba(255, 250, 235, ${0.12 + hash2(i, 5) * 0.22})`;
+        gc.beginPath(); gc.arc(x, y, r, 0, Math.PI * 2); gc.fill();
+      }
+      const s = mk(), sc = s.getContext('2d');
+      // штамп: короткие штрихи-отпечатки и точки, сгруппированные в «ряды»
+      for (let row = 0; row < 4; row++) {
+        for (let col = 0; col < 4; col++) {
+          const h = hash2(col + 11, row + 7);
+          if (h < 0.28) continue;
+          const x = col * 8 + 1 + hash2(col, row + 3) * 3, y = row * 8 + 2 + hash2(row, col + 5) * 4;
+          sc.strokeStyle = `rgba(16, 14, 12, ${0.28 + h * 0.3})`;
+          sc.lineWidth = 1.1 + h * 0.9;
+          sc.lineCap = 'round';
+          sc.beginPath();
+          sc.moveTo(x, y);
+          sc.lineTo(x + 2.2 + hash2(col + 2, row) * 2.5, y + (hash2(col, row + 9) - 0.5) * 1.8);
+          sc.stroke();
+          if (h > 0.7) { sc.fillStyle = 'rgba(16, 14, 12, 0.3)'; sc.beginPath(); sc.arc(x + 3.2, y + 2.6, 0.8, 0, Math.PI * 2); sc.fill(); }
+        }
+      }
+      const grain = ctx.createPattern(g, 'repeat');
+      const stamp = ctx.createPattern(s, 'repeat');
+      this._grainPatterns = { key, grain, stamp, g, s };
+    } catch { this._grainPatterns = { key, grain: null, stamp: null }; }
+    return this._grainPatterns;
+  }
+
+  // Видимая область мира при текущей камере (для ограничения штриховки/текстур).
+  _visibleWorldRect() {
+    const vw = this.viewW || (this.canvas && this.canvas.clientWidth) || 1200;
+    const vh = this.viewH || (this.canvas && this.canvas.clientHeight) || 800;
+    const z = this.cam.zoom || 1;
+    return { x: this.cam.x - vw / (2 * z), y: this.cam.y - vh / (2 * z), w: vw / z, h: vh / z };
+  }
+
+  // ============================================================ Картографическая штриховка (п. 77)
+  // В стилях «Атлас»/«Гравюра» на крупном зуме: горы — пиками, леса/тайга/джунгли — деревьями,
+  // пустыни — дюнами и точками, саванна/тундра — пучками травы. Полностью отключается настройкой
+  // settings.video.mapHatching === false. Пути процедурные, в мировых координатах, кэшируются.
+  _hatchEnabled() {
+    const st = this.settings;
+    return !(st && st.video && (st.video.mapHatching === false || st.video.hatching === false));
+  }
+
+  _buildHatchPaths() {
+    const w = this.world;
+    const gw = w.gridW, gh = w.gridH, cw = w.cellW, ch = w.cellH, biomes = w.biomes;
+    const paths = { mountains: new Path2D(), crowns: new Path2D(), trunks: new Path2D(), firs: new Path2D(), dunes: new Path2D(), dots: new Path2D(), tufts: new Path2D() };
+    for (let gy = 0; gy < gh; gy++) {
+      for (let gx = 0; gx < gw; gx++) {
+        const b = biomes[gy * gw + gx];
+        if (!b || b === 5) continue;
+        const h1 = hash2(gx, gy), h2 = hash2(gx + 17, gy + 31), h3 = hash2(gx + 53, gy + 71);
+        if (b === 4) {
+          // горы: пик «∧» + штриховка правого склона
+          if (h1 > 0.82) continue;
+          const cx = (gx + 0.5 + (h2 - 0.5) * 0.3) * cw, cy = (gy + 0.5 + (h3 - 0.5) * 0.25) * ch;
+          const s = Math.min(cw, ch) * (0.42 + h2 * 0.16);
+          paths.mountains.moveTo(cx - s, cy + s * 0.55);
+          paths.mountains.lineTo(cx + (h3 - 0.5) * s * 0.3, cy - s * 0.8);
+          paths.mountains.lineTo(cx + s, cy + s * 0.55);
+          paths.mountains.moveTo(cx + s * 0.12, cy - s * 0.25);
+          paths.mountains.lineTo(cx + s * 0.52, cy + s * 0.3);
+          paths.mountains.moveTo(cx + s * 0.02, cy + s * 0.12);
+          paths.mountains.lineTo(cx + s * 0.3, cy + s * 0.46);
+        } else if (b === 2 || b === 6) {
+          // леса и джунгли: округлая крона + ствол; в джунглях — гуще и крупнее
+          const jungle = b === 6;
+          if (h1 > (jungle ? 0.78 : 0.62)) continue;
+          const cx = (gx + 0.5 + (h2 - 0.5) * 0.6) * cw, cy = (gy + 0.42 + (h3 - 0.5) * 0.4) * ch;
+          const r = Math.min(cw, ch) * (jungle ? 0.3 : 0.25) * (0.8 + h2 * 0.4);
+          paths.crowns.moveTo(cx + r, cy);
+          paths.crowns.arc(cx, cy, r, 0, Math.PI * 2);
+          paths.crowns.moveTo(cx + r * 0.02, cy);
+          paths.crowns.lineTo(cx - r, cy);
+          paths.trunks.moveTo(cx, cy + r * 0.8);
+          paths.trunks.lineTo(cx, cy + r * 1.75);
+        } else if (b === 8) {
+          // тайга: ёлочки «▲» с коротким стволом
+          if (h1 > 0.7) continue;
+          const cx = (gx + 0.5 + (h2 - 0.5) * 0.5) * cw, cy = (gy + 0.48 + (h3 - 0.5) * 0.35) * ch;
+          const s = Math.min(cw, ch) * (0.24 + h2 * 0.1);
+          paths.firs.moveTo(cx - s, cy + s * 0.3);
+          paths.firs.lineTo(cx, cy - s * 1.2);
+          paths.firs.lineTo(cx + s, cy + s * 0.3);
+          paths.firs.moveTo(cx - s * 0.72, cy + s * 0.1);
+          paths.firs.lineTo(cx, cy - s * 0.65);
+          paths.firs.lineTo(cx + s * 0.72, cy + s * 0.1);
+          paths.trunks.moveTo(cx, cy + s * 0.35);
+          paths.trunks.lineTo(cx, cy + s * 0.95);
+        } else if (b === 3) {
+          // пустыня: дюны-дуги и редкие точки
+          if (h1 > 0.5) {
+            const cx = (gx + 0.5 + (h2 - 0.5) * 0.4) * cw, cy = (gy + 0.55 + (h3 - 0.5) * 0.3) * ch;
+            const s = Math.min(cw, ch) * (0.34 + h2 * 0.14);
+            paths.dunes.moveTo(cx - s, cy);
+            paths.dunes.quadraticCurveTo(cx, cy - s * 0.85, cx + s, cy);
+          } else {
+            const cx = (gx + 0.2 + h2 * 0.6) * cw, cy = (gy + 0.2 + h3 * 0.6) * ch;
+            const r = Math.min(cw, ch) * 0.07;
+            paths.dots.moveTo(cx + r, cy);
+            paths.dots.arc(cx, cy, r, 0, Math.PI * 2);
+            paths.dots.moveTo(cx + r * 1.6, cy + ch * 0.25);
+            paths.dots.arc(cx + r * 1.6, cy + ch * 0.25, r * 0.8, 0, Math.PI * 2);
+          }
+        } else if (b === 7 || b === 5) {
+          // саванна/тундра: пучки травы «∨»
+          if (h1 > 0.34) continue;
+          const cx = (gx + 0.5 + (h2 - 0.5) * 0.6) * cw, cy = (gy + 0.5 + (h3 - 0.5) * 0.6) * ch;
+          const s = Math.min(cw, ch) * 0.2;
+          paths.tufts.moveTo(cx - s, cy - s * 0.6); paths.tufts.lineTo(cx, cy);
+          paths.tufts.lineTo(cx + s, cy - s * 0.7);
+          paths.tufts.moveTo(cx - s * 0.35, cy - s * 0.95); paths.tufts.lineTo(cx - s * 0.1, cy);
+        }
+      }
+    }
+    this._hatch = paths;
+    this._hatchBiomes = biomes;
+    this._hatchKey = `${w.mapId || ''}|${gw}x${gh}|${cw.toFixed(2)}x${ch.toFixed(2)}`;
+  }
+
+  _drawHatching(ctx, zoom, style, vw, vh) {
+    const w = this.world;
+    if (!w || !w.biomes) return;
+    const gw = w.gridW, gh = w.gridH;
+    if (this._hatchBiomes !== w.biomes || !this._hatch || this._hatchKey !== `${w.mapId || ''}|${gw}x${gh}|${w.cellW.toFixed(2)}x${w.cellH.toFixed(2)}`) {
+      this._buildHatchPaths();
+    }
+    // Символ имеет смысл, когда клетка на экране уже различима (иначе выходит «шум»).
+    const cellScreen = Math.min(w.cellW, w.cellH) * zoom;
+    if (cellScreen < 2.4) return;
+    // Видимая часть мира (с запасом в 2 клетки).
+    const pad = 2;
+    const x0 = Math.max(0, Math.floor((this.cam.x - vw / (2 * zoom)) / w.cellW) - pad);
+    const x1 = Math.min(gw - 1, Math.ceil((this.cam.x + vw / (2 * zoom)) / w.cellW) + pad);
+    const y0 = Math.max(0, Math.floor((this.cam.y - vh / (2 * zoom)) / w.cellH) - pad);
+    const y1 = Math.min(gh - 1, Math.ceil((this.cam.y + vh / (2 * zoom)) / w.cellH) + pad);
+    if (x1 < x0 || y1 < y0) return;
+    const wx = x0 * w.cellW, wy = y0 * w.cellH, ww = (x1 - x0 + 1) * w.cellW, wh = (y1 - y0 + 1) * w.cellH;
+    const engraving = style === 'engraving';
+    ctx.save();
+    // ограничиваем рисование видимым прямоугольником (Path2D общий на всю карту)
+    ctx.beginPath(); ctx.rect(wx, wy, ww, wh); ctx.clip();
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    const h = this._hatch;
+    const ink = engraving ? [42, 38, 32] : [60, 50, 34];
+    const inkCss = (rgb, a) => `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${a})`;
+    const lw = 1.05 / zoom;
+    // горы — пиками (чуть толще)
+    if (cellScreen >= 3.4) {
+      ctx.strokeStyle = inkCss(ink, engraving ? 0.62 : 0.5);
+      ctx.lineWidth = lw * 1.15;
+      ctx.stroke(h.mountains);
+    }
+    // леса — кронами и стволами
+    if (cellScreen >= 2.8) {
+      if (!engraving) {
+        ctx.fillStyle = 'rgba(52, 96, 48, 0.16)';
+        ctx.fill(h.crowns);
+      }
+      ctx.strokeStyle = engraving ? inkCss(ink, 0.56) : 'rgba(34, 78, 40, 0.6)';
+      ctx.lineWidth = lw;
+      ctx.stroke(h.crowns);
+      ctx.strokeStyle = engraving ? inkCss(ink, 0.5) : 'rgba(72, 52, 32, 0.6)';
+      ctx.stroke(h.trunks);
+      ctx.strokeStyle = engraving ? inkCss(ink, 0.56) : 'rgba(28, 70, 44, 0.62)';
+      ctx.stroke(h.firs);
+    }
+    // пустыня — дюнами и точками
+    ctx.strokeStyle = engraving ? inkCss(ink, 0.42) : 'rgba(150, 112, 56, 0.52)';
+    ctx.lineWidth = lw;
+    ctx.stroke(h.dunes);
+    if (cellScreen >= 2.8) {
+      ctx.fillStyle = engraving ? inkCss(ink, 0.45) : 'rgba(130, 96, 48, 0.55)';
+      ctx.fill(h.dots);
+    }
+    // травы (саванна/тундра)
+    ctx.strokeStyle = engraving ? inkCss(ink, 0.4) : 'rgba(104, 122, 52, 0.5)';
+    ctx.lineWidth = lw * 0.9;
+    ctx.stroke(h.tufts);
+    ctx.restore();
   }
 
   // ------------------------------------------------------------ build static layers
@@ -744,6 +973,14 @@ export class CanvasRenderer {
           const l = lumOf(rgb);
           rgb = [l, l, l]; a = 46;
         }
+      }
+      // Кисти-перья (п. 79): акварель — мягче и полупрозрачнее, уголь/штамп — чуть приглушённее,
+      // чтобы фактура читалась поверх заливки (цвет данных не меняется).
+      if (mode !== 'fort' && style !== 'engraving') {
+        const brush = this._brushOf();
+        if (brush === 'watercolor') a = Math.round(a * 0.78);
+        else if (brush === 'charcoal') a = Math.round(a * 0.9);
+        else if (brush === 'stamp') a = Math.round(a * 0.94);
       }
       pal[base] = rgb[0]; pal[base + 1] = rgb[1]; pal[base + 2] = rgb[2]; pal[base + 3] = a;
     }
@@ -1368,13 +1605,57 @@ export class CanvasRenderer {
 
     // 2. Территории: сглаженная векторная заливка (петли marching squares), обрезанная по векторному контуру берега
     if (this._fillPaths && this._fillPaths.size) {
+      const brush = this._brushOf();
       ctx.save();
       if (this._hasPolygons) ctx.clip(this._coastPath, 'evenodd');
-      for (const f of this._fillPaths.values()) {
-        ctx.fillStyle = f.css;
-        ctx.fill(f.path, 'evenodd');
+      if (brush === 'watercolor') {
+        // Акварель (п. 79): полупрозрачная заливка + мягкий растекающийся край (широкая полупрозрачная обводка).
+        ctx.save();
+        ctx.globalAlpha = 0.82;
+        for (const f of this._fillPaths.values()) { ctx.fillStyle = f.css; ctx.fill(f.path, 'evenodd'); }
+        ctx.restore();
+        ctx.lineJoin = 'round';
+        const edge = clamp(2.6 / zoom + 0.5, 0.6, 4.5);
+        for (const f of this._fillPaths.values()) {
+          ctx.strokeStyle = f.css;
+          ctx.globalAlpha = 0.22;
+          ctx.lineWidth = edge * 2.2;
+          ctx.stroke(f.path);
+          ctx.globalAlpha = 0.3;
+          ctx.lineWidth = edge;
+          ctx.stroke(f.path);
+        }
+        ctx.globalAlpha = 1;
+      } else {
+        for (const f of this._fillPaths.values()) {
+          ctx.fillStyle = f.css;
+          ctx.fill(f.path, 'evenodd');
+        }
+      }
+      // Уголь и Штамп: зернистая/фактурная текстура поверх заливки (клип по контуру нации), экранно-постоянная.
+      if ((brush === 'charcoal' || brush === 'stamp') && !fast) {
+        const pats = this._getBrushPatterns(ctx);
+        const pat = brush === 'charcoal' ? pats.grain : pats.stamp;
+        if (pat) {
+          try { if (pat.setTransform) pat.setTransform(new DOMMatrix([1 / zoom, 0, 0, 1 / zoom, 0, 0])); } catch { /* старый браузер */ }
+          const r = this._visibleWorldRect();
+          ctx.save();
+          ctx.globalAlpha = brush === 'charcoal' ? 0.5 : 0.62;
+          ctx.fillStyle = pat;
+          for (const f of this._fillPaths.values()) {
+            ctx.save();
+            ctx.clip(f.path, 'evenodd');
+            ctx.fillRect(r.x - 2, r.y - 2, r.w + 4, r.h + 4);
+            ctx.restore();
+          }
+          ctx.restore();
+        }
       }
       ctx.restore();
+    }
+    // 2a. Картографическая штриховка (п. 77): только «Атлас»/«Гравюра», крупный зум, выключается в настройках.
+    if (!fast && (styleNow === 'atlas' || styleNow === 'engraving') && zoom >= 1.15 && this._hatchEnabled()) {
+      this._drawHatching(ctx, zoom, styleNow, vw, vh);
     }
     // 2b. Оверлеи-кальки (п. 82): биомы, приправы, торговые пути, чудеса/столицы, болезни
     this._drawOverlays(ctx, zoom, fast, ts);
@@ -1941,45 +2222,79 @@ export class CanvasRenderer {
 
   // Торговые пути: overlayData.trade = [{ from:{x,y}|[x,y], to:{x,y}|[x,y], via?:[{x,y}], label? }]
   // (или уже готовая палитра в виде дуг) — рисуем пунктирные дуги поверх заливки, под подписями.
+  // Виды линий (п. 80): trade — торговые пути (пунктир, золото), migration — стрелки миграций
+  // (точечная оранжевая), expedition — морские экспедиции (штрих-пунктир, голубая), dynasty — династические
+  // браки (тонкая розовая линия с ромбом-союзом посередине). Данные: overlayData.trade (или routes) —
+  // массив { from, to, kind?, color?, bend?, via?, label? }; from/to — {x,y} или [x,y] в мировых координатах.
+  // Дополнительно можно задать overlayData.migrations / expeditions / marriages — массивы того же вида.
   _drawTradeOverlay(ctx, zoom) {
-    const list = this.overlayData && this.overlayData.trade;
-    if (!Array.isArray(list) || !list.length) return;
+    const d = this.overlayData || {};
+    const base = [];
+    if (Array.isArray(d.trade)) base.push(...d.trade);
+    if (Array.isArray(d.routes)) base.push(...d.routes);
+    if (Array.isArray(d.migrations)) for (const r of d.migrations) if (r) base.push({ kind: 'migration', ...r });
+    if (Array.isArray(d.expeditions)) for (const r of d.expeditions) if (r) base.push({ kind: 'expedition', ...r });
+    if (Array.isArray(d.marriages)) for (const r of d.marriages) if (r) base.push({ kind: 'dynasty', ...r });
+    if (!base.length) return;
     const pt = (q) => (Array.isArray(q) ? { x: q[0], y: q[1] } : q);
+    const STYLES = {
+      trade: { color: 'rgba(255, 214, 130, 0.85)', dash: [7, 5], lw: 1.7, arrow: true },
+      migration: { color: 'rgba(255, 160, 90, 0.92)', dash: [2, 6], lw: 2.2, arrow: true },
+      expedition: { color: 'rgba(110, 200, 255, 0.92)', dash: [10, 4, 2, 4], lw: 1.9, arrow: true },
+      dynasty: { color: 'rgba(240, 150, 200, 0.92)', dash: [], lw: 1.6, arrow: false, diamond: true },
+    };
     ctx.save();
     ctx.lineCap = 'round';
-    ctx.setLineDash([7 / zoom, 5 / zoom]);
-    ctx.lineWidth = 1.7 / zoom;
     let idx = 0;
-    for (const r of list) {
+    for (const r of base) {
       if (!r) continue;
+      const kind = STYLES[r.kind] ? r.kind : 'trade';
+      const st = STYLES[kind];
+      const col = r.color || st.color;
       const a = pt(r.from || r.a || r.start), b = pt(r.to || r.b || r.end);
-      if (!a || !b || !Number.isFinite(a.x) || !Number.isFinite(b.x)) continue;
+      if (!a || !b || !Number.isFinite(a.x) || !Number.isFinite(b.x) || !Number.isFinite(a.y) || !Number.isFinite(b.y)) continue;
       const dx = b.x - a.x, dy = b.y - a.y;
       const dist = Math.hypot(dx, dy);
       if (dist < 1) continue;
       const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-      const bend = r.bend != null ? r.bend : Math.min(0.22, 60 / Math.max(60, dist)) * (idx % 2 ? -1 : 1);
+      const defBend = kind === 'expedition' ? Math.min(0.3, 110 / Math.max(80, dist)) : Math.min(0.22, 60 / Math.max(60, dist));
+      const bend = r.bend != null ? r.bend : defBend * (idx % 2 ? -1 : 1);
       const cx = mx - dy * bend, cy = my + dx * bend;
-      ctx.strokeStyle = r.color || 'rgba(255, 214, 130, 0.85)';
+      ctx.strokeStyle = col;
+      ctx.lineWidth = (st.lw + (r.width || 0)) / zoom;
+      if (st.dash.length) ctx.setLineDash(st.dash.map((v) => v / zoom)); else ctx.setLineDash([]);
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.quadraticCurveTo(cx, cy, b.x, b.y);
       ctx.stroke();
-      // стрелка на конце дуги
-      const t = 0.92;
-      const ex = (1 - t) * (1 - t) * a.x + 2 * (1 - t) * t * cx + t * t * b.x;
-      const ey = (1 - t) * (1 - t) * a.y + 2 * (1 - t) * t * cy + t * t * b.y;
-      const ang = Math.atan2(b.y - ey, b.x - ex);
-      const ah = Math.max(5, 7 / zoom * 0.9);
-      ctx.setLineDash([]);
-      ctx.fillStyle = r.color || 'rgba(255, 214, 130, 0.9)';
-      ctx.beginPath();
-      ctx.moveTo(b.x, b.y);
-      ctx.lineTo(b.x - ah * Math.cos(ang - 0.42), b.y - ah * Math.sin(ang - 0.42));
-      ctx.lineTo(b.x - ah * Math.cos(ang + 0.42), b.y - ah * Math.sin(ang + 0.42));
-      ctx.closePath();
-      ctx.fill();
-      ctx.setLineDash([7 / zoom, 5 / zoom]);
+      if (st.arrow) {
+        // стрелка на конце дуги
+        const t = 0.92;
+        const ex = (1 - t) * (1 - t) * a.x + 2 * (1 - t) * t * cx + t * t * b.x;
+        const ey = (1 - t) * (1 - t) * a.y + 2 * (1 - t) * t * cy + t * t * b.y;
+        const ang = Math.atan2(b.y - ey, b.x - ex);
+        const ah = Math.max(4.5, 7.5 / zoom);
+        ctx.setLineDash([]);
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.moveTo(b.x, b.y);
+        ctx.lineTo(b.x - ah * Math.cos(ang - 0.42), b.y - ah * Math.sin(ang - 0.42));
+        ctx.lineTo(b.x - ah * Math.cos(ang + 0.42), b.y - ah * Math.sin(ang + 0.42));
+        ctx.closePath();
+        ctx.fill();
+      } else if (st.diamond) {
+        // династический брак: ромб-союз в середине дуги
+        const t = 0.5;
+        const px = (1 - t) * (1 - t) * a.x + 2 * (1 - t) * t * cx + t * t * b.x;
+        const py = (1 - t) * (1 - t) * a.y + 2 * (1 - t) * t * cy + t * t * b.y;
+        const r0 = Math.max(3.5, 6 / zoom);
+        ctx.setLineDash([]);
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.moveTo(px, py - r0); ctx.lineTo(px + r0, py); ctx.lineTo(px, py + r0); ctx.lineTo(px - r0, py);
+        ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = 'rgba(20, 12, 24, 0.7)'; ctx.lineWidth = 1 / zoom; ctx.stroke();
+      }
       idx++;
     }
     ctx.restore();
