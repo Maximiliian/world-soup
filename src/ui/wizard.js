@@ -10,7 +10,7 @@ import { notePresetUsed } from './meta.js';
 export const WIZARD_KEY = 'ws_wizard_v1';
 
 function defaultState() {
-  return { mapId: '', presetId: 'classic', difficulty: 'normal', count: 0, freeDraw: false, seed: '', tribe: false };
+  return { mapId: '', presetId: 'classic', difficulty: 'normal', count: 0, freeDraw: false, seed: '', tribe: false, clusters: true };
 }
 export function loadWizardState() {
   try {
@@ -100,7 +100,8 @@ export function launchFromWizard(game, st) {
     freeDraw: !!st.freeDraw,
   };
   if (n > 0) {
-    opts.startNations = makeStartNations(n, { tribeFirst: !!st.tribe });
+    if (st.clusters !== false) opts.startClusters = n; // placeStartClusters в main.js (п. 132)
+    else opts.startNations = makeStartNations(n, { tribeFirst: !!st.tribe });
     opts.skipFirstDialog = true;
   }
   try { game.applySettings?.(); } catch { /* ignore */ }
@@ -187,6 +188,8 @@ export function openPartyWizard(game, { step = 0 } = {}) {
     fd.addEventListener('change', () => { st.freeDraw = fd.checked; });
     const tr = h('input', { type: 'checkbox', checked: !!st.tribe });
     tr.addEventListener('change', () => { st.tribe = tr.checked; });
+    const cl = h('input', { type: 'checkbox', checked: st.clusters !== false });
+    cl.addEventListener('change', () => { st.clusters = cl.checked; });
     const hint = h('div', { class: 'small muted' },
       st.count > 0
         ? `Будет сразу создано наций: ${st.count}. Их имена и цвета случайны; вы сможете переименовать их в инспекторе.`
@@ -194,6 +197,7 @@ export function openPartyWizard(game, { step = 0 } = {}) {
     content.append(
       h('div', { class: 'form-row' }, h('label', { text: 'Сколько наций расставить' }), count),
       h('label', { class: 'check' }, tr, ' Первая нация — кочевое племя'),
+      h('label', { class: 'check', title: 'Нации сразу появляются с территориями, столицами и религиями (п. 132)' }, cl, ' Стартовые кластеры: нации сразу с территориями, столицами и религиями'),
       hint,
       h('div', { class: 'form-row' }, h('label', { text: 'Сид мира' }), seed, seedBtn),
       h('label', { class: 'check' }, fd, ' Свободное рисование (без карт и запаса кисти)'),

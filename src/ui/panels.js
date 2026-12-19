@@ -11,6 +11,7 @@ import { validateName, downloadJSON } from '../core/save.js';
 import { renderSettings } from './settings.js';
 import { coatOfArmsEl, nationHeraldry, HERALDRY_EMBLEM_NAMES } from './heraldry.js';
 import { T } from '../config/strings.js';
+import { openPactDialog } from './mechanicsUi.js';
 
 function swatch(color) {
   return h('span', { class: 'swatch', style: { background: color } });
@@ -315,6 +316,51 @@ function renderNationInspector(game, root, n) {
     } catch (err) { console.warn('history', err); toast('Не удалось открыть историю нации.', 'err'); }
   });
   btnRow.appendChild(histBtn);
+  // Приоритет B (механики): столица-механика, пакты/дань, сводка династии/населения/культуры.
+  const mech = (game.settings && game.settings.mechanics) || {};
+  const summ = typeof game.nationSummary === 'function' ? game.nationSummary(n.id) : null;
+  if (summ) {
+    const extra = [];
+    if (summ.dynasty) extra.push(['Династия', summ.dynasty]);
+    if (summ.title) extra.push(['Титул', summ.title]);
+    if (summ.nickname) extra.push(['Прозвище', summ.nickname]);
+    if (mech.population) extra.push(['Население', String(Math.round(summ.population))]);
+    if (mech.culture) extra.push(['Культура', String(Math.round(summ.culture))]);
+    if (summ.spices) {
+      const names = (BALANCE.spices && BALANCE.spices.names) || {};
+      let txt = '';
+      if (typeof summ.spices === 'string') txt = summ.spices;
+      else if (typeof summ.spices === 'object') {
+        txt = Object.keys(summ.spices).filter(k => k !== 'total' && !k.startsWith('_') && Number(summ.spices[k]) > 0).sort((x, y) => summ.spices[y] - summ.spices[x]).slice(0, 4).map(k => `${names[k] || k} ${summ.spices[k]}`).join(', ') || 'нет';
+      }
+      extra.push(['Приправы', txt]);
+    }
+    if (summ.capital) extra.push(['Столица', summ.capital.lost ? 'потеряна' : 'есть']);
+    else if (summ.capitalLost) extra.push(['Столица', 'потеряна']);
+    if (extra.length) {
+      const box = h('div', { class: 'insp-mech-summary' });
+      for (const [k, v] of extra) box.appendChild(h('div', { class: 'insp-row' }, h('label', { text: k }), h('span', { class: 'val', text: v })));
+      root.appendChild(box);
+    }
+    if (summ.pacts && summ.pacts.length) {
+      const names = { border: 'границы', trade: 'торговля', tribute: 'дань' };
+      const txt = summ.pacts.map(p => `${names[p.type] || p.type} с ${world.nations[p.a === n.id ? p.b : p.a]?.name || '—'}`).join('; ');
+      root.appendChild(h('div', { class: 'insp-row' }, h('label', { text: 'Пакты' }), h('span', { class: 'val', text: txt })));
+    }
+  }
+  if (mech.capitals && typeof game.setCapital === 'function') {
+    const reloc = !!n.capital;
+    const mechCapBtn = h('button', { class: 'btn btn-sm', type: 'button', text: reloc ? '↪ Перенести столицу' : '🏛 Назначить столицу', title: reloc ? 'Перенести столицу в центр территории (стоит DP)' : 'Назначить столицу государства в центре территории (п. 21)' });
+    mechCapBtn.addEventListener('click', () => {
+      if (game.setCapital(reloc, n.id)) { toast(reloc ? 'Столица перенесена.' : 'Столица назначена.', 'ok'); renderInspector(game); }
+    });
+    btnRow.appendChild(mechCapBtn);
+  }
+  if (mech.pacts && typeof game.makeBorderPact === 'function') {
+    const pactBtn = h('button', { class: 'btn btn-sm', type: 'button', text: '🤝 Пакты и дань', title: 'Заключить пакт о границах, торговый пакт или наложить дань (п. 39)' });
+    pactBtn.addEventListener('click', () => openPactDialog(game, n));
+    btnRow.appendChild(pactBtn);
+  }
   const delBtn = h('button', { class: 'btn btn-danger btn-sm', text: 'Удалить нацию' });
   delBtn.addEventListener('click', async () => {
     const ok = await confirmDialog('Удалить нацию?', `Нация «${n.name}» будет стёрта с карты и перемещена в список исчезнувших. Это действие нельзя отменить.`, { okText: 'Удалить', danger: true });
@@ -407,6 +453,14 @@ function renderFortInspector(game, root, f) {
   root.appendChild(h('div', { class: 'insp-row' }, h('label', { text: 'Радиус защиты' }), h('span', { class: 'val', text: `${Math.round(f.radius)} px (+${Math.round(BALANCE.cost.fortPerFort * 100)}% за форт, макс +${Math.round(BALANCE.cost.fortCap * 100)}%)` })));
   root.appendChild(sectionTitle('Заметка'));
   root.appendChild(noteArea(world, 'fort', f.id, f.notes));
+  if (game.settings?.mechanics?.siege && typeof game.siegeFort === 'function') {
+    const cost = BALANCE.siege?.cost ?? 900;
+    const siegeBtn = h('button', { class: 'btn btn-sm', type: 'button', style: { marginTop: '0.6em', marginRight: '0.4em' }, text: `⚔ Осадить форт (−${cost} DP)`, title: 'Осада разрушает форт за DP выбранной нации (п. 38)' });
+    siegeBtn.addEventListener('click', () => {
+      if (game.siegeFort(f.id)) { toast(`Форт «${f.name}» осаждён и разрушен.`, 'ok'); game.inspector = null; renderInspector(game); }
+    });
+    root.appendChild(siegeBtn);
+  }
   const del = h('button', { class: 'btn btn-danger btn-sm', style: { marginTop: '0.6em' }, text: 'Снести форт' });
   del.addEventListener('click', () => {
     world.removeFort(f.id);
@@ -562,7 +616,7 @@ export function openDeadModal(game) {
   body.append(info, search, list);
   const render = () => {
     const avail = revivalAvailability(world);
-    info.textContent = avail.kind ? 'Сейчас можно возродить нацию: нажмите «Возродить».' : 'Возрождение доступно, когда выпадет карта «Новая нация» или «Раскол».';
+    info.textContent = (game.settings?.mechanics?.awakenDead ? 'Кнопка «Пробудить» поднимает нацию из пепла в любой момент. ' : '') + (avail.kind ? 'Сейчас можно возродить нацию: нажмите «Возродить».' : 'Возрождение доступно, когда выпадет карта «Новая нация» или «Раскол».');
     const q = search.value.trim().toLowerCase();
     list.innerHTML = '';
     const rows = world.deadNations.map((d, idx) => ({ d, idx })).filter(({ d }) => !q || d.name.toLowerCase().includes(q));
@@ -575,6 +629,12 @@ export function openDeadModal(game) {
           h('div', { class: 'vtitle', text: d.name + (d.isTribe ? ' ⛺' : '') }),
           h('div', { class: 'vsub', text: `погибла на ходу ${d.diedTurn} · происхождение: ${origin ? origin.name : '—'} · лидер: ${d.leader?.name || '—'}` })),
         h('span', { class: 'vactions' }));
+      const canAwaken = game.settings?.mechanics?.awakenDead && typeof game.awakenDead === 'function';
+      if (canAwaken) {
+        const aw = h('button', { class: 'btn btn-sm', type: 'button', text: '🔥 Пробудить', title: 'Ручное пробуждение: нация восстаёт из пепла и занимает клетки вокруг прежнего центра (п. 23)' });
+        aw.addEventListener('click', () => { if (game.awakenDead(idx)) render(); });
+        item.querySelector('.vactions').appendChild(aw);
+      }
       const btn = h('button', { class: 'btn btn-sm btn-primary', text: 'Возродить', disabled: !avail.kind });
       btn.addEventListener('click', async () => {
         const nation = await reviveFromDead(game, idx, true);

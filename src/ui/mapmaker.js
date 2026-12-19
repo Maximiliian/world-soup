@@ -8,6 +8,7 @@ import { h, openModal, toast, confirmDialog } from './dom.js';
 import {
   validateMapGrid, encodeMapCode, decodeMapCode, normalizeImportedMap, recordFromState, copyText,
 } from './mapshare.js';
+import { MAP_TEMPLATES, generateRandomMap } from '../core/mapdata.js';
 
 function rgbCss(b) {
   const c = BIOME_COLORS[b] || BIOME_COLORS[0];
@@ -515,6 +516,42 @@ export function openMapMaker(game, existing = null, onSaved = null) {
       title: 'Импорт карты', body: h('div', { class: 'col gap' }, msg, fileInp, ta),
       buttons: [{ label: 'Отмена' }, { label: 'Загрузить в редактор', class: 'btn-primary', close: false, onClick: apply }],
     });
+  });
+
+  // ---- Группа «Генератор карт» (п. 136): случайная карта по шаблону и сиду.
+  const genGroup = group('Генератор карт');
+  const genTpl = h('select', { class: 'input', 'aria-label': 'Шаблон случайной карты', title: 'Шаблон рельефа для генератора' },
+    ...MAP_TEMPLATES.map((t) => h('option', { value: t.id, text: t.ru || t.id, title: t.title || '' })));
+  const genSeed = h('input', { class: 'input', type: 'text', placeholder: 'Сид', style: { width: '7em' }, title: 'Сид генератора: одинаковый сид даёт одинаковую карту' });
+  const genBtn = h('button', { class: 'btn btn-sm', type: 'button', text: '🎲 Сгенерировать', title: 'Сгенерировать случайную карту выбранного размера и шаблона (текущая карта заменится)' });
+  genGroup.append(genTpl, genSeed, genBtn);
+  genBtn.addEventListener('click', () => {
+    const W = Math.max(100, Math.min(1000, Number(wInp.value) || state.width || 400));
+    const H = Math.max(100, Math.min(1000, Number(hInp.value) || state.height || 300));
+    if (isEdit && (W !== state.width || H !== state.height)) { toast('Размер существующей карты изменить нельзя: генератор использует её текущий размер.', 'warn', 4000); }
+    if (!isEdit && (W !== state.width || H !== state.height)) {
+      state.width = W; state.height = H;
+      gridImg = null;
+      state.undo = []; state.redo = [];
+    }
+    const seedStr = genSeed.value.trim() || (String(Date.now() % 1000000007) + '-' + Math.floor(Math.random() * 100000));
+    let res = null;
+    try { res = generateRandomMap({ width: state.width, height: state.height, template: genTpl.value, seed: seedStr }); } catch (err) { console.warn('generateRandomMap', err); }
+    if (!res || !res.grid || res.grid.length !== state.width * state.height) { toast('Не удалось сгенерировать карту — попробуйте другой сид или размер.', 'err', 4000); return; }
+    pushUndo();
+    state.grid = res.grid instanceof Uint8Array ? res.grid.slice() : new Uint8Array(res.grid);
+    state.polygons = Array.isArray(res.polygons) && res.polygons.length ? res.polygons : [];
+    if (!state.polygons.length) recomputeCoast();
+    genSeed.value = seedStr;
+    const curName = nameInp.value.trim();
+    if (!curName || curName === 'Моя карта') nameInp.value = 'Карта: ' + (res.title || genTpl.value) + ' · ' + seedStr.slice(0, 18);
+    rebuildGridCanvasFull();
+    dirtyPreview = true;
+    state.dirty = true;
+    updateUndoButtons();
+    const st = res.stats || {};
+    const land = st.landShare != null ? Math.round(st.landShare * 100) : Math.round((Array.from(state.grid).filter(Boolean).length / state.grid.length) * 100);
+    toast(`Карта сгенерирована: шаблон «${genTpl.options[genTpl.selectedIndex]?.text || genTpl.value}», сид ${seedStr}, суша ${land}%${st.components != null ? ', частей суши: ' + st.components : ''}.`, 'ok', 4200);
   });
 
   // ---- Undo/Redo с клавиатуры (только пока открыт редактор)

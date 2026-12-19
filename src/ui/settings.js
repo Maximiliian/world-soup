@@ -390,6 +390,38 @@ export function renderSettings(game, onChange, { onReset } = {}) {
         min: 0, max: 20, step: 1, title: 'Максимум религий в мире (0 — без ограничения)',
         onInput: (v) => { mech.limitFounding = v; onChange && onChange(); },
       }));
+      p.appendChild(section('Глубокие механики (по желанию)'));
+      p.appendChild(h('div', { class: 'small muted', text: 'Все пункты ниже по умолчанию выключены: включайте по одному, чтобы усложнять партию. Кнопки этих механик появятся в инспекторе нации/форта и в боковой панели.' }));
+      const deep = [
+        ['dynasties', 'Династии', 'Династии лидеров и смена династий (п. 14)'],
+        ['leaderTitles', 'Титулы правителей', 'Правители получают титулы: король, вождь, император… (п. 15)'],
+        ['capitals', 'Столицы', 'Столица государства даёт бонус культуры и влияет на расколы (п. 21)'],
+        ['awakenDead', 'Пробуждение исчезнувших наций', 'Погибшие нации иногда восстают из пепла; в окне «Исчезнувшие» появится кнопка «Пробудить» (п. 23)'],
+        ['nicknames', 'Прозвища наций', 'Нации получают исторические прозвища за дела (п. 26)'],
+        ['spices', 'Приправы', 'Ресурсы на карте: тепловая карта и бонусы нации (п. 27)'],
+        ['population', 'Население', 'Население наций растёт и страдает от катастроф (п. 28)'],
+        ['culture', 'Культура', 'Культура копится от фортов, религии, столиц и торговли (п. 29)'],
+        ['seasons', 'Сезоны', 'Времена года сменяются и влияют на мир (п. 33)'],
+        ['biomeDisasters', 'Катастрофы по биомам', 'Пожары в лесу, засухи в пустыне, наводнения на равнинах (п. 36)'],
+        ['siege', 'Осада фортов', 'Форт можно осадить и разрушить за DP (п. 38)'],
+        ['pacts', 'Пакты и дань', 'Пакты о границах, торговые пакты и дань между нациями (п. 39)'],
+        ['cauldronSim', 'Котёл варится', 'Режим наблюдателя: ИИ играет за нации (п. 41)'],
+        ['dayNight', 'Смена дня и ночи', 'Лёгкое затемнение карты по игровому времени суток'],
+      ];
+      for (const [id, label, title] of deep) {
+        p.appendChild(checkRow(label, !!mech[id], (v) => { mech[id] = v; onChange && onChange(); }, title));
+      }
+      p.appendChild(sliderRow('Шанс пробуждения за ход', mech.awakenChance ?? 0.15, {
+        min: 0, max: 1, step: 0.05, fmt: (v) => `${Math.round(v * 100)}%`, title: 'Вероятность, что исчезнувшая нация пробудится за ход (при включённом пробуждении)',
+        onInput: (v) => { mech.awakenChance = v; onChange && onChange(); },
+      }));
+      const langOpts = [['any', 'Любой'], ['anglo', 'Английские'], ['latin', 'Латинские'], ['slavic', 'Славянские'], ['eastern', 'Восточные']];
+      for (const [key, label] of [['langLeaders', 'Язык имён лидеров'], ['langForts', 'Язык названий фортов'], ['langFaiths', 'Язык названий религий'], ['langMarkers', 'Язык названий маркеров']]) {
+        const sel = h('select', { 'aria-label': label });
+        for (const [id, ru] of langOpts) sel.appendChild(h('option', { value: id, text: ru, selected: (mech[key] || 'any') === id }));
+        sel.addEventListener('change', () => { mech[key] = sel.value; onChange && onChange(); });
+        p.appendChild(h('div', { class: 'form-row' }, h('label', { text: label, title: 'Из какого языка брать имена (п. 24)' }), sel));
+      }
       p.appendChild(section('Мир и подсказки'));
       p.appendChild(checkRow('Старт племенем (первая нация — племя)', mech.tribalStart, (v) => { mech.tribalStart = v; onChange && onChange(); }));
       p.appendChild(checkRow('Границы (обводка)', mech.enableBorders, (v) => { mech.enableBorders = v; onChange && onChange(); }));
@@ -413,7 +445,17 @@ export function renderSettings(game, onChange, { onReset } = {}) {
         min: 0, max: 1, step: 0.05, fmt: (v) => `${Math.round(v * 100)}%`,
         onInput: (v) => { aud.volume = v; onChange && onChange(); },
       }));
+      p.appendChild(sliderRow('Общая громкость (всё вместе)', aud.overallVolume ?? aud.volume ?? 1, {
+        min: 0, max: 1, step: 0.05, fmt: (v) => `${Math.round(v * 100)}%`, title: 'Общий множитель громкости для эффектов, музыки и голоса',
+        onInput: (v) => { aud.overallVolume = v; onChange && onChange(); },
+      }));
       p.appendChild(checkRow('Общий звук', aud.master !== false, (v) => { aud.master = v; onChange && onChange(); }));
+      p.appendChild(checkRow('Фоновые звуки природы (ветер, прибой)', aud.ambience === true, (v) => { aud.ambience = v; onChange && onChange(); }, 'Тихий эмбиент-шум, выключен по умолчанию'));
+      p.appendChild(checkRow('Голос летописца (озвучка событий)', aud.voice === true, (v) => { aud.voice = v; onChange && onChange(); }, 'Чтение важных событий вслух через голос браузера (Web Speech), по умолчанию выключено'));
+      p.appendChild(sliderRow('Громкость голоса', aud.voiceVolume ?? 0.8, {
+        min: 0, max: 1, step: 0.05, fmt: (v) => `${Math.round(v * 100)}%`,
+        onInput: (v) => { aud.voiceVolume = v; onChange && onChange(); },
+      }));
       p.appendChild(checkRow('Эффекты', aud.sfx !== false, (v) => { aud.sfx = v; onChange && onChange(); }));
       p.appendChild(sliderRow('Громкость эффектов', aud.sfxVolume ?? 1, {
         min: 0, max: 1, step: 0.05, fmt: (v) => `${Math.round(v * 100)}%`,
@@ -464,6 +506,22 @@ export function renderSettings(game, onChange, { onReset } = {}) {
           onChange && onChange();
         }, o.title));
       }
+      // Кисть-перо (п. 79) и штриховка карты (п. 80): чисто оформление отрисовки.
+      const brushSel = h('select', { 'aria-label': 'Кисть для рисования территорий' });
+      for (const br of [{ id: 'pen', ru: 'Перо' }, { id: 'charcoal', ru: 'Уголь' }, { id: 'watercolor', ru: 'Акварель' }, { id: 'stamp', ru: 'Штамп' }]) {
+        brushSel.appendChild(h('option', { value: br.id, text: br.ru, selected: (vid.brushTool || 'pen') === br.id }));
+      }
+      brushSel.addEventListener('change', () => {
+        vid.brushTool = brushSel.value;
+        try { if (game.renderer && typeof game.renderer.setBrush === 'function') game.renderer.setBrush(brushSel.value); } catch { /* ignore */ }
+        onChange && onChange();
+      });
+      p.appendChild(h('div', { class: 'form-row' }, h('label', { text: 'Кисть рисования', title: 'Как выглядит заливка территории: ровный край пера, зерно угля, акварель или штампы (п. 79)' }), brushSel));
+      p.appendChild(checkRow('Штриховка карты', vid.mapHatching !== false, (v) => {
+        vid.mapHatching = v;
+        try { if (game.renderer && typeof game.renderer.invalidateAll === 'function') game.renderer.invalidateAll(); } catch { /* ignore */ }
+        onChange && onChange();
+      }, 'Тонкая процедурная штриховка на стилях «Атлас» и «Гравюра» при приближении; выключите для ровного фона (п. 80)'));
       p.appendChild(checkRow('Мини-карта в углу', u.minimap !== false, (v) => { u.minimap = v; onChange && onChange(); }, 'Маленькая карта всего мира; клик по ней переносит камеру в нужное место'));
       p.appendChild(checkRow('Смена дня и ночи на карте', s.mechanics.dayNight === true, (v) => { s.mechanics.dayNight = v; onChange && onChange(); }, 'Лёгкое затемнение карты по игровому времени суток'));
       p.appendChild(checkRow('Камера-режиссёр', !!u.director, (v) => { u.director = v; try { if (game.renderer) game.renderer.directorEnabled = v; } catch { /* ignore */ } onChange && onChange(); }, 'Камера сама наводится на важные события: эпохи, унии, катастрофы, основания (п. 89)'));

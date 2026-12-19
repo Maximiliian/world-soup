@@ -1193,3 +1193,28 @@ html.theme-dark .scen-canvas { background: #0e2a33; }
   .scen-main { flex-direction: column; }
   .scen-side { flex: 1 1 auto; width: 100%; max-height: 38vh; min-width: 0; }
 }
+
+/* ================================================================ Приоритет B: котёл, прогноз, древо происхождений, пакты, сводка механик */
+.cauldron-box p, .forecast-box p, .pact-box p, .origin-tree-box p { margin: 0; }
+.cauldron-status { padding: 0.4em 0.6em; border-radius: 10px; border: 1.5px solid var(--line); background: var(--panel-2); font-size: var(--fs-cap); }
+.cauldron-status.is-running { border-color: #4caf50; box-shadow: 0 0 0 2px rgba(76, 175, 80, 0.18) inset; }
+.forecast-text { font-weight: 600; }
+.forecast-lines { margin: 0; padding-left: 1.15em; display: flex; flex-direction: column; gap: 0.2em; font-size: var(--fs-cap); }
+.forecast-nations { display: flex; flex-direction: column; gap: 0.15em; max-height: 38vh; overflow: auto; }
+.forecast-row { display: flex; align-items: center; gap: 0.5em; padding: 0.2em 0.4em; border-bottom: 1px dashed var(--line); }
+.forecast-row.is-up .forecast-delta { color: #2e9b4f; font-weight: 600; }
+.forecast-row.is-down .forecast-delta { color: #c9762f; font-weight: 600; }
+.forecast-row.is-dead { opacity: 0.7; }
+.forecast-row.is-dead .forecast-delta { color: #b8443c; font-weight: 600; }
+.origin-tree { font-size: var(--fs-cap); }
+.origin-node { border-left: 2px solid var(--line); padding: 0.2em 0 0.3em 0.6em; display: flex; flex-direction: column; gap: 0.2em; }
+.origin-node-head { display: flex; align-items: center; gap: 0.4em; flex-wrap: wrap; }
+.origin-node-name { font-weight: 600; }
+.origin-nations { display: flex; flex-wrap: wrap; gap: 0.3em; }
+.origin-nation-chip { display: inline-flex; align-items: center; gap: 0.3em; padding: 0.1em 0.45em; border: 1.5px solid var(--line); border-radius: 999px; background: var(--panel-2); }
+.origin-nation-chip.is-dead { opacity: 0.72; text-decoration: line-through dotted; }
+.pact-row { padding: 0.2em 0.35em; border-bottom: 1px dashed var(--line); }
+.insp-mech-summary { margin-top: 0.5em; padding-top: 0.35em; border-top: 1.5px dashed var(--line); }
+.scen-builtin-title { margin-top: 0.6em; }
+.scen-builtin-item .vicon { border: 2px solid var(--line); border-radius: 8px; width: 1.8em; height: 1.8em; display: inline-flex; align-items: center; justify-content: center; }
+html.theme-dark .cauldron-status { background: #22363e; }

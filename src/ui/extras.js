@@ -10,6 +10,7 @@ import { openPalette } from './palette.js';
 import { openRulesModal, openHotkeysModal, openWhatsNewModal, maybeShowWhatsNew, HOTKEYS } from './rules.js';
 import { openPartyWizard } from './wizard.js';
 import { openScenarioEditor } from './scenarioEditor.js';
+import { openCauldronModal, openForecastModal, openOriginTreeModal } from './mechanicsUi.js';
 import { openProfileModal, openMuseumModal, openSprintModal, recordWorld, trackSprint, loadProfile, saveProfile } from './meta.js';
 import { openNationHistoryModal } from './chronicle.js';
 
@@ -534,6 +535,42 @@ function bindMenuButtons(game) {
     scenBtn._bound = true;
     scenBtn.addEventListener('click', () => openScenarioEditor(game));
   }
+  const quick = document.getElementById('btn-quick-soup');
+  if (quick && !quick._bound) {
+    quick._bound = true;
+    quick.addEventListener('click', () => startQuickSoup(game, quick));
+  }
+}
+
+// ------------------------------------------------------------ Быстрая партия / Quick Soup (п. 140)
+// Случайная карта + рецепт супа + сид + 3–5 стартовых наций одним нажатием.
+export async function startQuickSoup(game, btn = null) {
+  if (!game) return false;
+  const old = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = '🍜 Варим…'; }
+  try {
+    const md = await import('../core/mapdata.js');
+    const soup = md.pickQuickSoup();
+    if (soup.preset) {
+      try {
+        const st = await import('./settings.js');
+        if (typeof st.applyPresetInPlace === 'function' && game.settings) {
+          st.applyPresetInPlace(game.settings, soup.preset);
+          game.applySettings?.();
+        }
+      } catch (err) { console.warn('quick soup preset', err); }
+    }
+    const world = await md.buildQuickSoupWorld(soup, game.settings);
+    game.startWorld(world, { skipFirstDialog: true });
+    toast(`Быстрая партия: ${soup.desc.titleRu || soup.desc.title || soup.mapId} · ${soup.preset ? (soup.preset.ru || soup.preset.id) : 'классика'} · сид ${soup.seed} · наций ${soup.nations}.`, 'ok', 4800);
+    return true;
+  } catch (err) {
+    console.error(err);
+    toast('Не удалось собрать быструю партию: ' + (err && err.message ? err.message : err), 'err', 4500);
+    return false;
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = old || '🍜 Быстрая партия'; }
+  }
 }
 
 // ------------------------------------------------------------ Печатный «Атлас мира» (п. 84)
@@ -670,6 +707,9 @@ export function setupUiExtras(game) {
   const EXTRA_PANELS = {
     atlas: (g) => openAtlasModal(g),
     scenario: (g) => openScenarioEditor(g),
+    cauldron: (g) => { setActiveTab("inspector"); openCauldronModal(g); },
+    forecast: (g) => { setActiveTab("inspector"); openForecastModal(g); },
+    origintree: (g) => { setActiveTab("inspector"); openOriginTreeModal(g); },
     rules: (g) => openRulesModal(),
     hotkeys: (g) => openHotkeysModal(),
     whatsnew: (g) => openWhatsNewModal(g),

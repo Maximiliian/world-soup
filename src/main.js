@@ -7,6 +7,7 @@ import { World } from './core/world.js';
 import { clamp } from './core/rng.js';
 import {
   loadMapIndex, loadWorldMap, MAP_INDEX, mapDisplayTitle,
+  loadScenarios, buildScenarioWorld, pickQuickSoup, buildQuickSoupWorld, placeStartClusters,
 } from './core/mapdata.js';
 import {
   validateName, makeSaveRecord, makeScenarioRecord, saveRecord, saveScenarioRecord,
@@ -418,6 +419,13 @@ class Game {
       const seedNum = seedToUint(opts.seed);
       const world = new World(mapData, this.settings, seedNum == null ? undefined : seedNum);
       if (opts.seed != null && opts.seed !== '') world.seedInput = String(opts.seed);
+      // Стартовые кластеры (п. 132): N наций сразу с территориями, столицами и религиями.
+      if (opts.startClusters && !(Array.isArray(opts.startNations) && opts.startNations.length)) {
+        try {
+          placeStartClusters(world, Math.max(1, Math.min(8, Number(opts.startClusters) || 3)), { seed: seedNum == null ? undefined : (seedNum >>> 0) });
+          world.drawOffer();
+        } catch (err) { console.warn('placeStartClusters', err); }
+      }
       // Мастер партии (п. 93): заранее заданные стартовые нации (без диалога первой нации).
       if (Array.isArray(opts.startNations) && opts.startNations.length) {
         opts.startNations.forEach((sn, i) => {
@@ -432,7 +440,7 @@ class Game {
         });
         world.selectedNationId = world.activeNationIds[0] || null;
       }
-      const hasSeedNations = Array.isArray(opts.startNations) && opts.startNations.length > 0;
+      const hasSeedNations = (Array.isArray(opts.startNations) && opts.startNations.length > 0) || !!opts.startClusters;
       this.startWorld(world, { skipFirstDialog: !!opts.skipFirstDialog || hasSeedNations });
       if (opts.freeDraw && world.selectedNationId) {
         world.activateFreeDraw(true);
@@ -446,6 +454,46 @@ class Game {
       hideLoading();
       toast('Не удалось загрузить карту: ' + (err && err.message ? err.message : err), 'err', 5000);
     }
+  }
+
+  // «Быстрая партия» / Quick Soup (п. 140): случайная карта + рецепт + 3–5 стартовых наций.
+  async startQuickSoup(opts = {}) {
+    try {
+      showLoading('Варим суп...', 'Quick Soup', 10);
+      await new Promise(r => setTimeout(r, 20));
+      const soup = pickQuickSoup(opts);
+      if (soup.preset) { try { applyPresetInPlace(this.settings, soup.preset); this.applySettings?.(); } catch (err) { console.warn('quick soup preset', err); } }
+      const world = await buildQuickSoupWorld(soup, this.settings);
+      this.startWorld(world, { skipFirstDialog: true });
+      hideLoading(150);
+      toast(`Быстрая партия: ${mapDisplayTitle(soup.desc)} · ${soup.preset ? soup.preset.ru : soup.presetId} · сид ${soup.seed}`, 'ok', 3600);
+    } catch (err) { console.error(err); hideLoading(); toast('Не удалось запустить быструю партию: ' + (err && err.message ? err.message : err), 'err', 5000); }
+  }
+  // Исторический сценарий (п. 131): id из maps/processed/scenarios.json.
+  async startScenario(id) {
+    try {
+      showLoading('Загрузка сценария...', String(id), 15);
+      await new Promise(r => setTimeout(r, 20));
+      const res = await buildScenarioWorld(id, this.settings);
+      this.startWorld(res.world, { skipFirstDialog: true });
+      hideLoading(150);
+      toast(`Сценарий «${res.scenario.title}»: ${res.scenario.subtitle || ''}`, 'ok', 3600);
+    } catch (err) { console.error(err); hideLoading(); toast('Не удалось загрузить сценарий: ' + (err && err.message ? err.message : err), 'err', 5000); }
+  }
+  // Точка события для анимаций (п. 78): центр нации или заданные координаты.
+  _fx(kind, opts = {}) {
+    const r = this.renderer, w = this.world;
+    if (!r || typeof r.addEventFx !== 'function' || !w) return;
+    let x = opts.x, y = opts.y;
+    const n = opts.nation || (opts.nationId != null ? w.nations[opts.nationId] : null);
+    if ((x == null || y == null) && n) {
+      const gw = w.gridW, owner = w.owner; let sx = 0, sy = 0, c = 0;
+      for (let i = 0; i < owner.length; i++) if (owner[i] === n.id) { sx += i % gw; sy += (i / gw) | 0; c++; }
+      if (c) { x = (sx / c + 0.5) * w.cellW; y = (sy / c + 0.5) * w.cellH; }
+      else if (n.lastCenter) { x = n.lastCenter.x; y = n.lastCenter.y; }
+    }
+    if (x == null || y == null) { x = w.width / 2; y = w.height / 2; }
+    r.addEventFx(kind, x, y, { color: (n && n.color) || null });
   }
 
   startWorld(world, { skipFirstDialog = false } = {}) {
@@ -472,6 +520,7 @@ class Game {
     else this.renderer.fitMap();
     hideLoading();
     this.audio.setSettings(this.settings.audio);
+    try { this.audio?.setMusicEra?.(world.epoch || null); } catch { /* ignore */ }
     this._setModeButtons();
     if (!skipFirstDialog && Object.keys(world.nations).length === 0) {
       this.openFirstNationDialog();
@@ -519,6 +568,8 @@ class Game {
       const n = notices && notices.length ? notices[notices.length - 1] : null;
       const prev = world.chronicle ? world.chronicle.lastEpochSummary : null;
       try { recordNotice(world, n); } catch (err) { console.warn('chronicle', err); }
+      // Голос летописца (п. 113): audio.announce сам проверяет settings.audio.voice === true.
+      try { if (typeof text === 'string' && text.length >= 12 && !/^Сначала /.test(text)) this.audio?.announce?.(text); } catch { /* ignore */ }
       if (world.chronicle && world.chronicle.lastEpochSummary && world.chronicle.lastEpochSummary !== prev) {
         this._pendingEpochSummary = world.chronicle.lastEpochSummary;
       }
@@ -1690,6 +1741,7 @@ class Game {
       const ok = w.resolveUnion(targetId);
       if (ok) {
         this.audio.play('union');
+        this._fx('union', { nationId: w.selectedNationId });
         if (this.inspector && this.inspector.kind === 'nation' && !w.nations[this.inspector.id]) this.inspector = { kind: 'nation', id: w.selectedNationId };
         this.renderer.invalidateAll();
         flashScreen();
@@ -1697,7 +1749,7 @@ class Game {
       }
     } else if (action.kind === 'spread') {
       const ok = w.resolveSpread(targetId);
-      if (ok) { this.audio.play('religion'); this.renderer.invalidateAll(); this.refreshUI(); }
+      if (ok) { this.audio.play('religion'); this._fx('religion', { nationId: w.selectedNationId }); this.renderer.invalidateAll(); this.refreshUI(); }
     }
   }
 
@@ -1903,6 +1955,7 @@ class Game {
         // если сработал Collapse (Divisive) — ход уже done
         if (w.turn.phase === 'done') {
           this.audio.play('disaster'); flashScreen();
+          this._fx('crack', { nation: w.selectedNation?.() });
           if (this.inspector && this.inspector.kind === 'nation' && !w.nations[this.inspector.id]) this.inspector = null;
         }
         break;
@@ -1937,6 +1990,8 @@ class Game {
     else if (kind === 'harvest_festival') { this.audio.play('ok'); }
     else if (kind === 'age') {
       this.audio.play('age'); flashScreen();
+      this._fx('age', { nation: w.selectedNation?.() });
+      try { this.audio?.setMusicEra?.(def.age); } catch { /* ignore */ }
       const ages = BALANCE.ages[def.age];
       if (ages) toast(`Началась ${ages.name} (${ages.ru}).`, 'ok', 4200);
     }
@@ -1944,6 +1999,7 @@ class Game {
     if (this.renderer) {
       if (kind === 'disaster' && w.lastDisaster) {
         const ld = w.lastDisaster; w.lastDisaster = null;
+        this._fx('disaster', { x: ld.cx, y: ld.cy, nationId: ld.nationId });
         if (ld.cx != null) this.renderer.flyToPoint(ld.cx, ld.cy);
         else if (w.nations[ld.nationId]) this.renderer.flyToNation(ld.nationId);
       } else if (kind === 'split' && w.turn.phase === 'done' && w.lastCollapse) {
@@ -2051,6 +2107,7 @@ class Game {
     w.epoch = null;
     w.notify(`Эпоха «${info ? info.name : ''}» завершена.`, 'info');
     this.audio.play('click');
+    try { this.audio?.setMusicEra?.(null); } catch { /* ignore */ }
     this.refreshUI();
     this.requestAutosave();
     this._flushEpochSummary();
@@ -2203,6 +2260,7 @@ class Game {
             w.beginNationDrawing(nation.id, baseBudget);
             this.inspector = { kind: 'nation', id: nation.id };
             this.audio.play('ok');
+            this._fx('found', { nation });
             this.renderer.invalidateAll();
             if (reviveIdx >= 0) this.renderer?.flyToNation(nation.id);
             this.refreshUI();
@@ -2300,6 +2358,7 @@ class Game {
             this.pendingSplitRevive = null;
             this.inspector = { kind: 'nation', id: nation.id };
             this.audio.play('split');
+            this._fx('crack', { nation });
             this.renderer.invalidateAll();
             if (reviveIdx >= 0) this.renderer?.flyToNation(nation.id);
             this.refreshUI();
@@ -2346,6 +2405,7 @@ class Game {
             const faith = w.foundReligion(v.value, colorInp.value);
             if (!faith) { this.drainNotices(); return false; }
             this.audio.play('religion');
+            this._fx('religion', { nation: w.selectedNation?.() });
             this.renderer.invalidateAll({ borders: true, labels: true, fullTerritory: true });
             this.refreshUI();
             m.close(true);
@@ -2378,6 +2438,7 @@ class Game {
             const ok = w.adoptReligion(Number(selEl.value));
             if (!ok) return false;
             this.audio.play('religion');
+            this._fx('religion', { nation: w.selectedNation?.() });
             this.renderer.invalidateAll({ borders: true, labels: true, fullTerritory: true });
             this.refreshUI();
             m.close(true);

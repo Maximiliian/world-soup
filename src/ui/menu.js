@@ -7,6 +7,8 @@ import {
   saveCustomMap, downloadJSON, slugify, readJSONFile, pickFile,
 } from '../core/save.js';
 import { encodeMapCode, normalizeImportedMap, copyText, validateMapGrid } from './mapshare.js';
+import { loadScenarios, SCENARIOS, buildScenarioWorld } from '../core/mapdata.js';
+import { BALANCE } from '../config/balance.js';
 import { openModal } from './dom.js';
 
 function fmtDate(ts) {
@@ -249,7 +251,35 @@ export async function setupMenu(game) {
     try { rows = await listScenarios(); } catch (err) { console.warn(err); }
     rows = rows.filter(r => !q || (r.name || '').toLowerCase().includes(q) || (r.mapTitle || '').toLowerCase().includes(q));
     scenarioList.innerHTML = '';
-    if (!rows.length) { scenarioList.appendChild(h('div', { class: 'empty-list', text: 'Сценариев пока нет. Сохраните текущую партию как Scenario в окне сохранений.' })); return; }
+    // Готовые исторические сценарии (п. 131): 6 декларативных наборов из maps/processed/scenarios.json.
+    let builtin = [];
+    try { await loadScenarios(); builtin = SCENARIOS || []; } catch (err) { console.warn(err); }
+    builtin = builtin.filter(sc => !q || `${sc.title || ''} ${sc.subtitle || ''} ${sc.desc || ''}`.toLowerCase().includes(q));
+    if (builtin.length) {
+      scenarioList.appendChild(h('div', { class: 'section-title scen-builtin-title', text: 'Готовые сценарии' }));
+      for (const sc of builtin) {
+        const age = sc.epoch && BALANCE.ages && BALANCE.ages[sc.epoch] ? (BALANCE.ages[sc.epoch].ru || BALANCE.ages[sc.epoch].name) : '';
+        const item = h('div', { class: 'vitem scen-builtin-item', style: { cursor: 'default' } },
+          h('span', { class: 'vicon', style: { borderColor: sc.accent || undefined }, text: '🏛' }),
+          h('span', { class: 'vgrow' },
+            h('div', { class: 'vtitle', text: sc.title || sc.id }),
+            h('div', { class: 'vsub', text: [sc.subtitle, age ? 'эпоха: ' + age : '', sc.nations ? 'наций: ' + sc.nations.length : ''].filter(Boolean).join(' · ') })),
+          h('span', { class: 'vactions' }));
+        const play = h('button', { class: 'btn btn-sm btn-primary', type: 'button', text: '▶ Играть', title: sc.desc || 'Начать партию по этому сценарию' });
+        play.addEventListener('click', async () => {
+          play.disabled = true; play.textContent = 'Загрузка…';
+          try {
+            const { world } = await buildScenarioWorld(sc.id, game.settings);
+            game.startWorld(world, { skipFirstDialog: true });
+            toast(`Сценарий «${sc.title || sc.id}» начат.`, 'ok');
+          } catch (err) { console.error(err); toast('Не удалось запустить сценарий: ' + (err && err.message ? err.message : err), 'err', 4500); play.disabled = false; play.textContent = '▶ Играть'; }
+        });
+        item.querySelector('.vactions').appendChild(play);
+        scenarioList.appendChild(item);
+      }
+    }
+    if (rows.length) scenarioList.appendChild(h('div', { class: 'section-title scen-builtin-title', text: 'Ваши сценарии' }));
+    if (!rows.length && !builtin.length) { scenarioList.appendChild(h('div', { class: 'empty-list', text: 'Сценариев нет. Создайте свой в «Редакторе сценариев» или сохраните партию как Scenario в окне сохранений.' })); return; }
     for (const r of rows) {
       const item = h('div', { class: 'vitem', style: { cursor: 'default' } },
         h('span', { class: 'vicon', text: '📜' }),

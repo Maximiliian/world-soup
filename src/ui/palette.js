@@ -8,6 +8,7 @@ import { openRulesModal, openHotkeysModal } from './rules.js';
 import { openProfileModal, openMuseumModal, openSprintModal } from './meta.js';
 import { openPartyWizard } from './wizard.js';
 import { openScenarioEditor } from './scenarioEditor.js';
+import { startQuickSoup } from './extras.js';
 
 function norm(s) { return String(s ?? '').toLowerCase().replace(/ё/g, 'е'); }
 
@@ -27,6 +28,7 @@ export function paletteItems(game) {
   add('Действие', '🏛️', 'Музей миров', () => openMuseumModal(game), 'витрина партий', 'музей');
   add('Действие', '🏁', 'Спринт дня', () => openSprintModal(game), 'карта и сид дня', 'спринт день челлендж');
   add('Действие', '✨', 'Что нового', () => import('./rules.js').then(m => m.openWhatsNewModal(game)), 'список изменений версии', 'новости версия changelog');
+  add('Действие', '🍜', 'Быстрая партия (Quick Soup)', () => startQuickSoup(game), 'случайная карта, рецепт супа, сид, 3–5 наций', 'быстрая партия quick soup случайная');
   add('Действие', '🎬', 'Редактор сценариев', () => openScenarioEditor(game), 'расставить нации, форты, религии и эпоху', 'сценарий редактор конструктор');
   add('Действие', '🖨️', 'Печатный атлас мира', () => game.openSidePanel('atlas'), 'карта, летопись, рейтинг, религии — печать/PDF', 'атлас печать pdf книга мира');
   add('Действие', '🖥️', 'Режим стрима', () => game.toggleStreamMode?.(), 'скрыть хром, крупные подписи', 'стрим презентация');
@@ -34,6 +36,9 @@ export function paletteItems(game) {
 
   if (inGame) {
     add('Действие', '📜', 'Летопись мира', () => game.openChronicle(), 'история партии', 'летопись история хроника');
+    add('Действие', '🍲', 'Котёл варится', () => game.openSidePanel('cauldron'), 'ИИ играет за нации, автоигра', 'котел автоигра наблюдатель ai');
+    add('Действие', '🔮', 'Сон оракула — прогноз', () => game.openSidePanel('forecast'), 'что будет через несколько ходов', 'прогноз оракул предсказание');
+    add('Действие', '🌳', 'Древо происхождений', () => game.openSidePanel('origintree'), 'кто от кого произошёл', 'древо происхождения родословная');
     add('Действие', '🗒️', 'Заметки', () => game.openSidePanel('notebook'), 'заметки и шаблоны', 'заметки блокнот');
     add('Действие', '📋', 'Списки сущностей', () => game.openSidePanel('lists'), 'нации, религии, форты', 'списки');
     add('Действие', '🗂️', 'Исчезнувшие нации', () => game.openSidePanel('dead'), '', 'исчезнувшие мертвые');
