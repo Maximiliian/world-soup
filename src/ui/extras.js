@@ -2,7 +2,7 @@
 // «Что дальше?» (101), онбординг-квест (102), подсказки первого раза (104), мини-карта (81),
 // режим стрима (106), камера-режиссёр (89), тема/стиль карты/оверлеи (76, 75, 82), связка мета-окон.
 // Подключается одной строкой в main.js: setupUiExtras(this) в конце boot().
-import { h, $, $$, toast, setTooltipsEnabled } from './dom.js';
+import { h, $, $$, toast, setTooltipsEnabled, openModal } from './dom.js';
 import { BALANCE } from '../config/balance.js';
 import { CARD_MAP } from '../config/content.js';
 import { ensureChronicle } from '../core/chronicle.js';

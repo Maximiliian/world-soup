@@ -129,8 +129,8 @@ export function decodeMapCode(raw) {
 export function normalizeImportedMap(obj) {
   const src = obj && obj.data && obj.data.grid ? obj.data : obj;
   if (!src || typeof src !== 'object') throw new Error('Файл не содержит карты.');
-  let grid = src.grid, width = Number(src.width), height = Number(src.height);
-  if (typeof grid === 'string' && src.rle) grid = rleDecode(src.rle);
+  let grid = src.grid, width = Number(src.width ?? src.w), height = Number(src.height ?? src.h);
+  if (src.rle) { if (!Number.isFinite(width) || !Number.isFinite(height)) throw new Error('В карте нет размеров.'); grid = rleDecode(src.rle, width * height * 2); }
   if (!Number.isFinite(width) || !Number.isFinite(height)) throw new Error('В карте нет размеров.');
   width = Math.round(width); height = Math.round(height);
   if (width < 100 || width > 1000 || height < 100 || height > 1000) throw new Error('Размер карты должен быть от 100 до 1000 px.');

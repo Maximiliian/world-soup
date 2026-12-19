@@ -562,3 +562,158 @@ export async function buildQuickSoupWorld(soup, settings = null) {
   world.drawOffer();
   return world;
 }
+
+// ============================================================ Генератор случайных карт (п. 136)
+// Фрактальный шум с сидом + шаблоны «континент», «архипелаг», «кольцо», «речные долины»; биомы по
+// широте, влажности и «высоте» (шуму). Возвращает { width, height, grid: Uint8Array(w*h) (0..8),
+// biomes: строка цифр, polygons, labels, template, seed, stats: { landShare, biomesUsed, components } }.
+// Для Map Maker (src/ui/mapmaker.js): state.grid = res.grid; state.width = res.width; state.height = res.height;
+// state.polygons = res.polygons; перерисовать. Без внешних источников и лицензий.
+export const MAP_TEMPLATES = [
+  { id: 'continent', ru: 'Континент', title: 'Один большой материк с заливами и полуостровами' },
+  { id: 'archipelago', ru: 'Архипелаг', title: 'Много островов и проливов' },
+  { id: 'ring', ru: 'Кольцо', title: 'Материк-кольцо вокруг внутреннего моря' },
+  { id: 'river_valleys', ru: 'Речные долины', title: 'Материк с речными долинами-низинами' },
+];
+
+function hashInt(x, y, seed) {
+  let h = Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(seed | 0, 1442695041);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+function valueNoise(x, y, seed) {
+  const xi = Math.floor(x), yi = Math.floor(y);
+  const fx = x - xi, fy = y - yi;
+  const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+  const a = hashInt(xi, yi, seed), b = hashInt(xi + 1, yi, seed);
+  const c = hashInt(xi, yi + 1, seed), d = hashInt(xi + 1, yi + 1, seed);
+  return (a + (b - a) * sx) + ((c + (d - c) * sx) - (a + (b - a) * sx)) * sy;
+}
+// Фрактальный шум (fBm) в 0..1: октавы value-noise с затуханием; период по x (для бесшовности по краям).
+function fbm(x, y, seed, octaves = 5, lacunarity = 2.03, gain = 0.5) {
+  let amp = 1, freq = 1, sum = 0, norm = 0;
+  for (let o = 0; o < octaves; o++) {
+    sum += amp * valueNoise(x * freq, y * freq, seed + o * 1013);
+    norm += amp; amp *= gain; freq *= lacunarity;
+  }
+  return sum / norm;
+}
+
+// Сид → uint32 (строки хешируются, числа берутся как есть).
+export function mapSeedToUint(seed) { return seedUintFrom(seed == null ? randomSeed() : seed); }
+
+export function generateRandomMap(opts = {}) {
+  const width = Math.max(64, Math.min(1000, Math.round(Number(opts.width) || 400)));
+  const height = Math.max(64, Math.min(1000, Math.round(Number(opts.height) || Math.round(width * 0.62))));
+  const seed = opts.seedUint != null ? (opts.seedUint >>> 0) : mapSeedToUint(opts.seed);
+  const tid = MAP_TEMPLATES.some((t) => t.id === opts.template) ? opts.template : 'continent';
+  const n = width * height;
+  const grid = new Uint8Array(n);
+  const aspect = width / height;
+  // параметры шаблона: freq — масштаб шума, threshold — доля суши, warp — искажение берега
+  const P = {
+    continent: { freq: 2.1, threshold: 0.14, warp: 0.55, islands: 0.18, ring: 0, valleys: 0 },
+    archipelago: { freq: 4.6, threshold: 0.2, warp: 0.4, islands: 0.46, ring: 0, valleys: 0 },
+    ring: { freq: 2.6, threshold: 0.13, warp: 0.5, islands: 0.12, ring: 1, valleys: 0 },
+    river_valleys: { freq: 2.3, threshold: 0.16, warp: 0.5, islands: 0.1, ring: 0, valleys: 1 },
+  }[tid];
+  const elev = new Float32Array(n);
+  const moist = new Float32Array(n);
+  const wx0 = hashInt(7, 11, seed) * 100, wy0 = hashInt(13, 17, seed) * 100;
+  // Поля высоты и влажности (с лёгким растяжением шума по горизонтали — карта не «квадратная»).
+  for (let y = 0; y < height; y++) {
+    const ny = (y + 0.5) / height; // 0..1 сверху вниз
+    for (let x = 0; x < width; x++) {
+      const nx = (x + 0.5) / width;
+      // бесшовность по горизонтали: искажение по косинусу/синусу угла
+      const ang = nx * Math.PI * 2;
+      const cx = Math.cos(ang) * 0.5 / Math.PI * P.freq * 2 + wx0; // круг радиуса ~freq/π
+      const cy = Math.sin(ang) * 0.5 / Math.PI * P.freq * 2 + wy0;
+      const sx = cx * aspect * 0.5, sy = (ny - 0.5) * P.freq * 0.5 + wy0 * 0.0 + 1.7;
+      const base = fbm(sx + 3.1, sy + cy * 0.15, seed, 5);
+      // искажение береговой линии (domain warp)
+      const w1 = fbm(sx * 1.7 + 20, sy * 1.7 + cy * 0.25, seed + 555, 3) - 0.5;
+      const w2 = fbm(sx * 1.7 + 40, sy * 1.7 + cy * 0.25, seed + 777, 3) - 0.5;
+      let v = fbm((sx + w1 * P.warp) * 1.0 + 11, (sy + w2 * P.warp) * 1.0 + 23, seed + 31, 5);
+      let e = (v - 0.5) * 1.9 + 0.5;
+      // радиальная маска: к краям карты — океан (суша не упирается в рамку)
+      const dx = (nx - 0.5) * 2, dy = (ny - 0.5) * 2;
+      const dist = Math.min(1.25, Math.sqrt(dx * dx * 0.92 + dy * dy * 1.08));
+      const edge = Math.max(0, Math.min(1, (1.02 - dist) / 0.34));
+      const mask = edge * edge * (3 - 2 * edge);
+      if (P.ring) {
+        // кольцо: суша там, где расстояние от центра близко к радиусу 0.56 (с шумом)
+        const rr = 0.56 + (fbm(nx * 3.1 + 2, ny * 3.1 + 5, seed + 91, 3) - 0.5) * 0.28;
+        const band = 1 - Math.min(1, Math.abs(dist - rr) / 0.26);
+        e = band * 0.85 + e * 0.42;
+      } else {
+        e = e * (0.62 + 0.38 * mask) + (mask - 0.62) * 0.42;
+        if (P.islands > 0) e += (fbm(nx * 7.3 + 5, ny * 7.3 + 9, seed + 131, 3) - 0.5) * P.islands * 0.9;
+      }
+      if (P.valleys) {
+        // речные долины: узкие «низины» по линиям нулевого уровня ridged-шума (вода прорезает сушу)
+        const r = Math.abs(fbm(nx * 2.6 + 9, ny * 2.6 + 4, seed + 211, 4) - 0.5) * 2;
+        if (r < 0.055) e -= (0.055 - r) * 3.2;
+      }
+      elev[y * width + x] = e;
+      const m = fbm(nx * 3.2 + 50, ny * 3.2 + 70, seed + 401, 4);
+      const latBelt = 1 - Math.min(1, Math.abs(ny - 0.5) * 2); // 1 на экваторе, 0 у полюсов
+      moist[y * width + x] = Math.max(0, Math.min(1, m * 0.85 + latBelt * 0.22 - (ny < 0.09 || ny > 0.91 ? 0.15 : 0)));
+    }
+  }
+  // вода/суша: порог подбираем так, чтобы доля суши была примерно заданной (0.30–0.46)
+  const wantLand = opts.landShare != null ? Math.max(0.05, Math.min(0.85, opts.landShare)) : (tid === 'archipelago' ? 0.3 : 0.4);
+  const sorted = Float32Array.from(elev).sort();
+  let thr = sorted[Math.min(n - 1, Math.floor(n * (1 - wantLand)))];
+  // рамка карты — всегда вода (1 клетка), чтобы берега замыкались и было «море вокруг»
+  const isLand = (x, y) => x >= 0 && y >= 0 && x < width && y < height && elev[y * width + x] > thr;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      if (x === 0 || y === 0 || x === width - 1 || y === height - 1) { grid[i] = 0; continue; }
+      if (elev[i] <= thr) { grid[i] = 0; continue; }
+      const ny = (y + 0.5) / height;
+      const latAbs = Math.abs(ny - 0.5) * 2; // 0 экватор … 1 полюс
+      const m = moist[i];
+      const h = elev[i];
+      // «высота»: центр суши выше (elevation выше порога) → горы; пики на стыках плит (отдельный шум)
+      const ridge = fbm((x / width) * 5.1 + 3, (y / height) * 5.1 + 8, seed + 811, 3);
+      const high = (h - thr) / (1 - thr + 1e-6) + (ridge - 0.5) * 0.35;
+      let b;
+      if (latAbs > 0.86) b = 5; // полярные льды/тундра
+      else if (high > 0.58) b = 4; // горы
+      else if (latAbs > 0.68) b = (m > 0.5 ? 8 : 5); // тайга / тундра
+      else if (latAbs < 0.2) b = (m > 0.52 ? 6 : m < 0.3 ? 7 : 2); // джунгли / саванна / леса у экватора
+      else if (m < 0.3) b = 3; // пустыня
+      else if (m < 0.42) b = 7; // саванна
+      else if (m > 0.62 || latAbs > 0.55) b = (latAbs > 0.5 && m > 0.66 ? 8 : 2); // леса / тайга
+      else b = 1; // равнины
+      grid[i] = b;
+    }
+  }
+  // Убираем одиночные «висячие» клетки суши без соседей (снижает число «сломанных» карт, п. 138).
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 1; x < width - 1; x++) {
+      const i = y * width + x;
+      if (!grid[i]) continue;
+      const nb = (grid[i - 1] ? 1 : 0) + (grid[i + 1] ? 1 : 0) + (grid[i - width] ? 1 : 0) + (grid[i + width] ? 1 : 0);
+      if (nb === 0) grid[i] = 0;
+    }
+  }
+  let land = 0; const used = new Set();
+  let biomes = '';
+  const chars = new Array(n);
+  for (let i = 0; i < n; i++) { const b = grid[i]; if (b) { land++; used.add(b); } chars[i] = String.fromCharCode(48 + b); }
+  biomes = chars.join('');
+  const polygons = buildCustomMapPolygons(grid, width, height);
+  const tmeta = MAP_TEMPLATES.find((t) => t.id === tid);
+  let minX = width, maxX = 0, minY = height, maxY = 0;
+  for (let i = 0; i < n; i++) if (grid[i]) { const x = i % width, y = (i / width) | 0; if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y; }
+  const labels = land ? [{ text: tmeta ? tmeta.ru : 'Земля', x: (minX + maxX + 1) / 2, y: (minY + maxY + 1) / 2, size: 16 }] : [];
+  return {
+    width, height, grid, biomes, polygons, labels,
+    template: tid, title: tmeta ? tmeta.ru : 'Карта', seed: String(opts.seed != null ? opts.seed : seed), seedUint: seed,
+    stats: { land, landShare: land / n, biomesUsed: used.size, components: polygons.length },
+  };
+}
