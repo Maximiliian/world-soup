@@ -159,6 +159,21 @@ export class World {
     const idx = this.cellOfWorld(wx, wy);
     return idx < 0 ? 0 : this.owner[idx];
   }
+  // Индексы клеток, чьи центры лежат в радиусе radiusWorld от точки (wx, wy).
+  cellsInRadius(wx, wy, radiusWorld) {
+    const out = [];
+    const rCellsX = Math.ceil(radiusWorld / this.cellW) + 1;
+    const rCellsY = Math.ceil(radiusWorld / this.cellH) + 1;
+    const cgx = Math.floor(wx / this.cellW), cgy = Math.floor(wy / this.cellH);
+    const r2 = radiusWorld * radiusWorld;
+    for (let gy = Math.max(0, cgy - rCellsY); gy <= Math.min(this.gridH - 1, cgy + rCellsY); gy++) {
+      for (let gx = Math.max(0, cgx - rCellsX); gx <= Math.min(this.gridW - 1, cgx + rCellsX); gx++) {
+        const dx = (gx + 0.5) * this.cellW - wx, dy = (gy + 0.5) * this.cellH - wy;
+        if (dx * dx + dy * dy <= r2) out.push(gy * this.gridW + gx);
+      }
+    }
+    return out;
+  }
   get activeNationIds() {
     return Object.keys(this.nations).map(Number);
   }

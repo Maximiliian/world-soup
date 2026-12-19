@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { BALANCE, DEFAULT_SETTINGS } from '../src/config/balance.js';
 import { CARDS, CARD_MAP, TRAITS, MIGRATION_CARD, BIOME_NAMES } from '../src/config/content.js';
 import { World } from '../src/core/world.js';
+import * as Mechanics from '../src/core/mechanics.js';
 import { buildCustomMapPolygons, customMapToMapData } from '../src/core/mapdata.js';
 import {
   validateName, makeSaveRecord, makeScenarioRecord, saveRecord, listSaves, deleteSave,
@@ -1167,6 +1168,469 @@ section('wave2: burn card / no-repeat / epoch deck / tempo / time travel / wsoup
   eq(parseWsoupFile({ nope: true }).ok, false, 'parseWsoupFile rejects garbage');
   const parsedSave = parseWsoupFile(makeSaveRecord(wf, 'Save1'));
   ok(parsedSave.ok, 'parseWsoupFile accepts a regular save record');
+}
+// ============================================================ wave2 B: династии/титулы/столицы/имена/прозвища/приправы/население/культура/сезоны/бедствия/осада/пакты/котёл/прогноз
+section('wave2 B: optional mechanics (dynasties, titles, capitals, names, spices, pop, culture, seasons, siege, pacts, cauldron, forecast)');
+{
+  const M = Mechanics;
+  const allOn = () => {
+    const s = DEFAULT_SETTINGS();
+    Object.assign(s.mechanics, {
+      dynasties: true, leaderTitles: true, capitals: true, awakenDead: true, awakenChance: 1,
+      nicknames: true, spices: true, population: true, culture: true, seasons: true,
+      biomeDisasters: true, siege: true, pacts: true, cauldronSim: true,
+      noRepeatCards: false,
+    });
+    for (const k of Object.keys(s.cards)) s.cards[k] = 0;
+    s.cards.expand_medium = 8; s.cards.expand_small = 5; s.cards.expand_large = 4;
+    s.cards.build_castle = 3; s.cards.new_leader = 2; s.cards.found_religion = 2;
+    return s;
+  };
+  const firstTurn = (w, name, color, pred = null) => {
+    w.initFirstNation({ name, color });
+    const cells = landCells(w, pred || (i => w.biomes[i] === 1 || w.biomes[i] === 2 || w.biomes[i] === 3));
+    const c = w.cellCenter(cells[0]);
+    w.startStroke(c.x, c.y, 14, {});
+    w.endStroke();
+    w.finishTurn();
+  };
+  // --- по умолчанию всё выключено и не меняет поведение
+  const s0 = DEFAULT_SETTINGS();
+  for (const k of ['dynasties', 'leaderTitles', 'capitals', 'awakenDead', 'nicknames', 'spices', 'population', 'culture', 'seasons', 'biomeDisasters', 'siege', 'pacts', 'cauldronSim']) {
+    eq(s0.mechanics[k], false, `default off: ${k}`);
+  }
+  eq(s0.mechanics.langLeaders, 'any', 'default lang any');
+  eq(s0.mechanics.langForts, 'any', 'default langForts any');
+  {
+    const w = new World(earth, DEFAULT_SETTINGS(), 9100);
+    w.settings.mechanics.noRepeatCards = false;
+    firstTurn(w, 'Defia', '#aa0000');
+    const n = w.nations[w.selectedNationId];
+    ok(!n.dynasty, 'default: no dynasty');
+    ok(!n.capital, 'default: no capital');
+    ok(!n.spices && !n.population && !n.culture, 'default: no spices/population/culture');
+    eq(w.season, null, 'default: no season');
+    eq(w.pacts.length, 0, 'default: no pacts');
+    for (let i = 0; i < 5; i++) w.autoPlayTurn();
+    ok(w.turnNumber >= 6, 'default: autoplay works without cauldronSim flag');
+    eq(w.season, null, 'default: still no season after turns');
+    ok(!w.nations[w.selectedNationId].capital, 'default: still no capital');
+  }
+  // --- производство игрового мира с включёнными механиками
+  const s = allOn();
+  s.mechanics.langLeaders = 'slavic'; s.mechanics.langForts = 'latin'; s.mechanics.langFaiths = 'eastern'; s.mechanics.langMarkers = 'slavic';
+  const w = new World(earth, s, 4242);
+  firstTurn(w, 'Рома', '#aa0000');
+  w.autoPlayTurn(); // первый полный ход: после него столица назначается автоматически
+  const n1 = w.nations[1];
+  // --- 24. язык названий
+  eq(w.nameLanguages().leaders, 'slavic', 'nameLanguages leaders');
+  const langPool = ['Olga', 'Pavel', 'Rurik', 'Svetlana', 'Viktor', 'Yaroslav', 'Zbigniew', 'Jadwiga', 'Bogdan', 'Miroslava', 'Vladimir', 'Zora', 'Kazimir', 'Ludmila', 'Ratimir', 'Svyatopolk', 'Vseslav', 'Dobrynya', 'Yelena', 'Stanislav'];
+  let langOk = true;
+  for (let i = 0; i < 30; i++) if (!langPool.includes(w.randomLeaderName())) langOk = false;
+  ok(langOk, 'langLeaders=slavic: leader names from slavic pool');
+  const latinForts = ['Castrum', 'Castellum', 'Aurelia', 'Valeria', 'Fortuna', 'Nova', 'Antiqua', 'Maxima', 'Vespera', 'Solana'];
+  let fortOk = true;
+  for (let i = 0; i < 20; i++) { const fn = w.randomFortName(); if (!latinForts.some(x => fn.startsWith(x))) fortOk = false; }
+  ok(fortOk, 'langForts=latin: fort names latin (' + w.randomFortName() + ')');
+  ok(/^(Sect of|Path of|Circle of|House of) /.test(w.randomFaithName()), 'langFaiths=eastern: faith name');
+  w.settings.mechanics.langLeaders = 'any'; w.settings.mechanics.langMarkers = 'any';
+  ok(['Camp', 'Forum', 'Port', 'Pass', 'Ruins', 'Temple', 'Market', 'Mine', 'Bridge', 'Oasis', 'Shrine', 'Tower'].includes(w.randomMarkerName()), 'marker names from pool (any)');
+  w.settings.mechanics.langMarkers = 'latin';
+  ok(['Castra', 'Portus', 'Fons', 'Via', 'Turris', 'Vallis', 'Pons', 'Arx'].includes(w.randomMarkerName()), 'marker names latin pool');
+  w.settings.mechanics.langLeaders = 'slavic';
+  // --- 14. династии
+  ok(!!n1.dynasty && typeof n1.dynasty.name === 'string' && n1.dynasty.rulers === 1, 'dynasty assigned on nation creation');
+  ok(w.dynastyLabel(n1).startsWith('Дом ') && /1 правитель$/.test(w.dynastyLabel(n1)), 'dynasty label: ' + w.dynastyLabel(n1));
+  {
+    const origNext = w.rng.next;
+    w.rng.next = () => 0; // всегда продолжаем дом
+    const dName = n1.dynasty.name;
+    const l2 = w.newLeader(1);
+    eq(l2.name.slice(-3), ' II', 'continued dynasty: roman numeral II');
+    eq(n1.dynasty.rulers, 2, 'rulers incremented');
+    eq(n1.dynasty.name, dName, 'same dynasty name');
+    ok(w.dynastyLabel(n1).includes('2 правителя'), 'label plural 2: ' + w.dynastyLabel(n1));
+    w.newLeader(1);
+    eq(n1.dynasty.rulers, 3, 'rulers 3');
+    ok(w.dynastyLabel(n1).includes('3 правителя'), 'label plural 3');
+    w.rng.next = () => 0.999; // смена династии
+    const l4 = w.newLeader(1);
+    ok(n1.dynasty.name !== dName, 'dynasty switched');
+    eq(n1.dynasty.rulers, 1, 'new dynasty rulers 1');
+    ok(!/ (II|III|IV|V)$/.test(l4.name), 'new dynasty leader without numeral');
+    ok(w.notices.some(x => /династия сменилась/.test(x.text)), 'dynasty change is a notable event');
+    w.rng.next = origNext;
+    ok(!n1.leader.title, 'new leader starts without title');
+  }
+  // --- 15. титулы лидеров
+  {
+    const T = BALANCE.titles;
+    n1.stats = {};
+    M.recordStat(w, n1, 'built', T.builder);
+    eq(w.leaderTitle(n1), T.names.builder, 'title: Строитель');
+    ok(Array.isArray(n1.titleHistory) && n1.titleHistory.length === 1, 'title history recorded');
+    n1.stats = {}; n1.leader.title = null; n1.titleHistory = [];
+    M.recordStat(w, n1, 'unions', T.peacemaker);
+    eq(w.leaderTitle(n1), T.names.peacemaker, 'title: Миротворец');
+    n1.stats = {}; n1.leader.title = null;
+    n1.culture = 0;
+    M.recordStat(w, n1, 'religions', T.enlightener);
+    ok(!n1.leader.title, 'Просветитель needs culture');
+    n1.culture = T.cultureMin;
+    M.updateTitle(w, n1);
+    eq(w.leaderTitle(n1), T.names.enlightener, 'title: Просветитель');
+    n1.stats = {}; n1.leader.title = null;
+    M.recordStat(w, n1, 'splits', T.schismatic);
+    eq(w.leaderTitle(n1), T.names.schismatic, 'title: Раскольник');
+    n1.stats = {}; n1.leader.title = null;
+    M.recordStat(w, n1, 'captured', T.conqueror);
+    eq(w.leaderTitle(n1), T.names.conqueror, 'title: Завоеватель');
+    const wT = World.fromJSON(w.toJSON(), s);
+    eq(wT.nations[1].stats.captured, T.conqueror, 'stats persisted in save');
+    eq(wT.nations[1].leader.title, T.names.conqueror, 'title persisted in save');
+    n1.stats = {}; n1.leader.title = null;
+  }
+  // --- 21. столицы
+  ok(!!n1.capital, 'capital auto-placed at center');
+  {
+    // берём свою клетку у столицы и ищем такую же по биому далеко от столицы
+    const cx = n1.capital.x, cy = n1.capital.y;
+    const caps = BALANCE.capitals;
+    // гарантируем, что у нации есть земля и рядом со столицей, и далеко от неё
+    for (const idx of landCells(w, i => !w.owner[i] && w.biomes[i] === w.biomes[w.cellOfWorld(cx, cy)])) {
+      const c = w.cellCenter(idx);
+      const d = Math.hypot(c.x - cx, c.y - cy);
+      if (d > 90) { w.owner[idx] = 1; n1.area++; break; }
+    }
+    let nearIdx = -1, farIdx = -1, farD = -1;
+    for (const idx of landCells(w, i => w.owner[i] === 1)) {
+      const c = w.cellCenter(idx);
+      const d = Math.hypot(c.x - cx, c.y - cy);
+      if (d <= 6 && w.biomes[idx] === w.biomes[w.cellOfWorld(cx, cy)] && nearIdx < 0) nearIdx = idx;
+      if (d > farD) { farD = d; farIdx = idx; }
+    }
+    ok(nearIdx >= 0 && farIdx >= 0, 'found cells near/far from capital');
+    if (nearIdx >= 0 && farIdx >= 0) {
+      const costNear = w.computeCellCost(nearIdx, n1), costFar = w.computeCellCost(farIdx, n1);
+      ok(costNear > costFar, `cells near capital cost more (${costNear} > ${costFar})`);
+      eq(M.capitalMult(w, n1, nearIdx), caps.costMult, 'capitalMult = costMult near capital');
+      eq(M.capitalMult(w, n1, farIdx), 1, 'capitalMult = 1 far from capital');
+    }
+    // потеря столицы при захвате клетки
+    const capIdx = w.cellOfWorld(cx, cy);
+    ok(w.owner[capIdx] === 1 || w.biomes[capIdx], 'capital cell exists');
+    const other = w.createNation({ name: 'Галлия', color: '#0000aa' });
+    // рисуем врагом вокруг столицы, пока столица не падёт
+    const lands = landCells(w, i => w.owner[i] === 1);
+    const before = w.owner[capIdx];
+    w.owner[capIdx] = other.id; other.area++; n1.area--;
+    const capC = w.cellCenter(capIdx);
+    // прямой вызов хука через paintAt: ставим врага и рисуем
+    w.selectedNationId = other.id;
+    w.turn.phase = 'active'; w.turn.budget = 100000; w.turn.action = { kind: 'draw', mode: 'expand', free: false };
+    const keepNext = w.rng.next;
+    w.rng.next = () => 0;
+    w.startStroke(capC.x, capC.y, 3, {});
+    w.endStroke();
+    w.rng.next = keepNext;
+    ok(n1.capitalLost === true, 'capital falls when captured');
+    ok(w.notices.some(x => /Столица Галлия|Столица .* пала/.test(x.text)), 'capital fall notice');
+    eq(M.noCapitalSplitMult(w, n1, 'split_regular'), 1 + caps.noCapitalSplitBoost, 'no capital boosts split risk');
+    eq(M.noCapitalSplitMult(w, n1, 'expand_small'), 1, 'no capital does not change other cards');
+    ok(!!w.relocateCapital(1) && !!n1.capital && !n1.capitalLost, 'capital relocated');
+  }
+  // --- 17. древо происхождений
+  {
+    const tree = w.originTree();
+    ok(Array.isArray(tree) && tree.length >= 1, 'originTree returns roots');
+    ok(tree[0].nations.some(x => x.name === 'Рома'), 'origin tree lists nations');
+    ok(Array.isArray(tree[0].children), 'origin tree has children array');
+  }
+  // --- 26. прозвища
+  eq(n1.nickname, BALANCE.nicknames.names.young, 'young nation nickname');
+  {
+    const N = BALANCE.nicknames;
+    const n2b = w.createNation({ name: 'Тест', color: '#00aa00' });
+    n2b.firstTurn = 1;
+    for (const id of Object.keys(w.nations)) { const nn = w.nations[id]; nn.nickname = null; nn.topStreak = 0; nn.epochsSeen = []; nn.firstTurn = 1; nn.survivedCollapses = 0; }
+    // маленькая нация получает мало земли, первая — больше
+    const free2 = landCells(w, i => w.owner[i] !== n1.id && w.owner[i] !== n2b.id && (w.biomes[i] === 1 || w.biomes[i] === 2));
+    for (let k = 0; k < 30 && k < free2.length; k++) { w.owner[free2[k]] = 1; n1.area++; }
+    for (let k = 30; k < 35 && k < free2.length; k++) { w.owner[free2[k]] = n2b.id; n2b.area++; free2[k]; }
+    let gotGreat = false;
+    for (let t = 0; t < N.greatStreak; t++) { w.updateNicknames(); if (n1.nickname === N.names.great) gotGreat = true; }
+    ok(gotGreat, 'top nation gets «Великая» after streak');
+    n1.topStreak = 0; n1.nickname = null; n1.epochsSeen = ['conquest', 'division', 'unity'];
+    w.updateNicknames();
+    eq(n1.nickname, N.names.ancient, 'three epochs -> «Древняя»');
+    n1.epochsSeen = []; n1.nickname = null; n1.survivedCollapses = N.schismsSurvived;
+    w.updateNicknames();
+    eq(n1.nickname, N.names.unbroken, 'survived collapses -> «Несокрушимая»');
+    eq(w.nationLabel(n1), `${n1.name} «${N.names.unbroken}»`, 'nationLabel with nickname');
+    n1.survivedCollapses = 0; n1.nickname = null;
+    w.nations[n2b.id].nickname = null; w.nations[n2b.id].topStreak = 0; w.nations[n2b.id].firstTurn = 1; w.nations[n2b.id].epochsSeen = [];
+  }
+  // --- 27. приправы
+  {
+    M.recomputeSpices(w);
+    ok(n1.spices && typeof n1.spices.grain === 'number', 'spices computed');
+    let own = 0;
+    const resByBiome = { 1: 'grain', 2: 'wood', 3: 'salt', 4: 'ore', 5: 'fur', 6: 'spice', 7: 'cattle', 8: 'fur' };
+    const exp = {};
+    for (let i = 0; i < w.owner.length; i++) {
+      if (w.owner[i] !== 1) continue;
+      own++;
+      const b = w.biomes[i]; if (!b) continue;
+      const r = resByBiome[b]; if (r) exp[r] = (exp[r] || 0) + 1;
+    }
+    let sum = 0; for (const k of Object.keys(BALANCE.spices.names)) sum += n1.spices[k] || 0;
+    ok(sum >= own, 'spices total covers owned land cells (+coast fish)');
+    ok(Object.keys(exp).every(k => n1.spices[k] >= exp[k]), 'spice counts per biome match');
+    ok(n1.spices.fish >= 1, 'coastal cells give fish');
+    const txt = M.spicesText(n1);
+    ok(txt.length > 0 && /Зерно|Дерево|Руда|Соль|Скот|Пряности|Меха|Рыба/.test(txt), 'spicesText readable');
+  }
+  // --- 28. население
+  {
+    ok(n1.population > 0, 'population grows over turns');
+    const popBefore = n1.population;
+    M.populationLoss(w, n1, Math.max(1, Math.floor(n1.area / 2)), n1.area);
+    ok(n1.population < popBefore, 'disaster reduces population');
+    ok(w.computePopulation(n1) > 0, 'computePopulation returns estimate');
+  }
+  // --- 29. культура
+  {
+    ok(n1.culture > 0, 'culture accumulates over turns');
+    const c0 = n1.culture;
+    ok(w.spendCulture(1, 1) === true, 'spendCulture succeeds');
+    near(n1.culture, c0 - 1, 1e-6, 'spendCulture deducts');
+    eq(w.spendCulture(1, 999999), false, 'spendCulture fails when not enough');
+  }
+  // --- 33. сезоны
+  {
+    ok(w.season && w.season.id && typeof w.season.untilTurn === 'number', 'season active: ' + (w.season && w.season.id));
+    const S = BALANCE.seasons;
+    // выставляем засуху и проверяем стоимость пустыни
+    w.season = { id: 'drought', ru: 'Засуха', desc: '', sinceTurn: w.turnNumber, untilTurn: w.turnNumber + 4 };
+    const desert = landCells(w, i => w.biomes[i] === 3)[0];
+    const plains = landCells(w, i => w.biomes[i] === 1)[0];
+    eq(M.seasonCostMult(w, desert), S.list[0].biomeCost[3], 'drought raises desert cost');
+    eq(M.seasonCostMult(w, plains), 1, 'drought leaves plains cost');
+    // истечение сезона
+    w.season.untilTurn = w.turnNumber - 1;
+    M.onTurnFinished(w);
+    ok(!w.season || w.season.id !== 'drought', 'expired season removed');
+    ok(w.notices.some(x => /Сезон/.test(x.text)), 'season announced in notices');
+    w.season = null; w._nextSeasonTurn = w.turnNumber; w.settings.mechanics.seasons = false;
+    M.onTurnFinished(w);
+    eq(w.season, null, 'seasons off: no season');
+    w.settings.mechanics.seasons = true;
+  }
+  // --- 36. бедствия по биомам
+  {
+    w.turn.phase = 'offer';
+    const dis = w.disaster();
+    ok(!!dis && dis.erased > 0, 'disaster works');
+    ok(w.lastDisaster && typeof w.lastDisaster.kind === 'string' && w.lastDisaster.kind.length > 0, 'biome disaster flavor: ' + (w.lastDisaster && w.lastDisaster.kind));
+    ok(BALANCE.biomeDisasters[w.lastDisaster.biome] && BALANCE.biomeDisasters[w.lastDisaster.biome].ru === w.lastDisaster.kind, 'flavor matches dominant biome');
+    ok(w.notices.some(x => x.text.includes(w.lastDisaster.kind)), 'flavored disaster notice');
+    w.settings.mechanics.biomeDisasters = false;
+    w.disaster();
+    eq(w.lastDisaster.kind, null, 'biomeDisasters off: no flavor');
+    w.settings.mechanics.biomeDisasters = true;
+  }
+  // --- 38. осада форта
+  {
+    w.selectedNationId = 1;
+    w.turn.phase = 'offer'; w.turn.cardId = 'expand_medium'; w.turn.budget = 0; w.turn.action = null;
+    ok(w.playCard(), 'expand card for siege');
+    const fcell = landCells(w, i => w.owner[i] !== 1 && w.biomes[i] === 1)[0];
+    const fc = w.cellCenter(fcell);
+    w.placeFort(fc.x, fc.y, 'Стена врага');
+    const enemyFort = w.forts[w.forts.length - 1];
+    enemyFort.nationId = 2;
+    w.turn.budget = 100;
+    eq(w.siegeFort(enemyFort.id), false, 'siege fails without budget');
+    w.turn.budget = 5000;
+    const fortsBefore = w.forts.length;
+    ok(w.siegeFort(enemyFort.id), 'siege succeeds');
+    eq(w.forts.length, fortsBefore - 1, 'fort destroyed');
+    near(w.turn.budget, 5000 - BALANCE.siege.cost, 1e-6, 'siege costs DP');
+    const own = w.placeFort(fc.x, fc.y, 'Свой форт');
+    w.turn.budget = 5000;
+    eq(w.canSiegeFort(own.id).reason, 'own', 'cannot siege own fort');
+    w.settings.mechanics.siege = false;
+    eq(w.canSiegeFort(own.id).reason, 'off', 'siege off by setting');
+    w.settings.mechanics.siege = true;
+    w.cancelAction();
+  }
+  // --- 39. пакты и дань
+  {
+    const wA = new World(earth, allOn(), 5151);
+    firstTurn(wA, 'Альфа', '#aa0000');
+    const a = wA.nations[1];
+    const b = wA.createNation({ name: 'Бета', color: '#0000aa' });
+    M.onNationCreated(wA, b);
+    // свободные клетки на границе с Альфой — чтобы пакт было чем проверить
+    const freeB = [];
+    {
+      const gw = wA.gridW, gh = wA.gridH;
+      for (let i = 0; i < wA.owner.length && freeB.length < 12; i++) {
+        if (wA.owner[i] !== 0 || !wA.biomes[i]) continue;
+        const gx = i % gw, gy = (i / gw) | 0;
+        const nb = [gx > 0 ? i - 1 : -1, gx < gw - 1 ? i + 1 : -1, gy > 0 ? i - gw : -1, gy < gh - 1 ? i + gw : -1];
+        if (nb.some(j => j >= 0 && wA.owner[j] === 1)) freeB.push(i);
+      }
+    }
+    for (let k = 0; k < 12 && k < freeB.length; k++) { wA.owner[freeB[k]] = b.id; b.area++; }
+    ok(b.area >= 6, 'beta got border cells: ' + b.area);
+    // пакт о границах
+    eq(M.borderBlocks(wA, 1, b.id), false, 'no pact initially');
+    const pact = wA.makeBorderPact(1, b.id);
+    ok(!!pact && pact.untilTurn === wA.turnNumber + BALANCE.pacts.borderTurns, 'border pact made');
+    ok(M.borderBlocks(wA, b.id, 1), 'border pact symmetric');
+    // рисование по территории союзника заблокировано
+    wA.selectedNationId = 1;
+    wA.turn = { cardId: null, phase: 'active', budget: 5000, budgetMax: 5000, action: { kind: 'draw', mode: 'expand', free: false } };
+    let adjIdx = -1;
+    for (const idx of freeB) {
+      const gx = idx % wA.gridW, gy = (idx / wA.gridW) | 0;
+      const nb = [gx > 0 ? idx - 1 : -1, gx < wA.gridW - 1 ? idx + 1 : -1, gy > 0 ? idx - wA.gridW : -1, gy < wA.gridH - 1 ? idx + wA.gridW : -1];
+      if (nb.some(j => j >= 0 && wA.owner[j] === 1)) { adjIdx = idx; break; }
+    }
+    ok(adjIdx >= 0, 'found beta cell adjacent to alpha');
+    if (adjIdx >= 0) {
+      const c = wA.cellCenter(adjIdx);
+      wA.startStroke(c.x, c.y, 2, {}); wA.endStroke();
+      eq(wA.owner[adjIdx], b.id, 'border pact blocks capturing ally land');
+      ok(wA.notices.some(x => /Пакт о границах/.test(x.text)), 'pact block notice');
+    }
+    wA.turn.phase = 'offer'; wA.turn.cardId = 'expand_medium'; wA.turn.action = null;
+    // истечение пакта
+    wA.turnNumber = pact.untilTurn + 1;
+    eq(M.borderBlocks(wA, 1, b.id), false, 'border pact expired');
+    M.onTurnFinished(wA);
+    eq(wA.pacts.filter(p => p.type === 'border').length, 0, 'expired border pact removed');
+    // дань
+    const base = 1000;
+    wA.turnNumber = 20;
+    ok(wA.takeTribute(b.id, 1), 'tribute taken');
+    eq(b.tributeOwed.turn, 21, 'tribute applies next turn');
+    wA.turnNumber = 20;
+    eq(M.tributeMult(wA, b), 1, 'tribute not yet applied');
+    wA.turnNumber = 21;
+    const full = wA.computeBudget(base, b);
+    const saved = b.tributeOwed; b.tributeOwed = null;
+    const noTribute = wA.computeBudget(base, b);
+    b.tributeOwed = saved;
+    near(full, noTribute * (1 - BALANCE.pacts.tributePct), 1e-6, 'tribute takes 25% of next budget');
+    ok(full < noTribute, 'tribute reduces budget');
+    const inS = a.tributeIn;
+    const got = wA.computeBudget(base, a);
+    a.tributeIn = null;
+    const noIn = wA.computeBudget(base, a);
+    a.tributeIn = inS;
+    near(got, noIn * (1 + BALANCE.pacts.tributePct), 1e-6, 'overlord receives tribute budget');
+    ok(!!wA.makeTradePact(1, b.id), 'trade pact made');
+    eq(wA.activePacts(1).some(p => p.type === 'trade'), true, 'trade pact active for nation');
+    // сериализация пактов и сезона
+    wA.season = { id: 'warm', ru: 'Тёплые годы', desc: '', sinceTurn: 20, untilTurn: 24 };
+    const wRound = World.fromJSON(wA.toJSON(), wA.settings);
+    eq(wRound.pacts.length, wA.pacts.length, 'pacts survive save');
+    eq(wRound.season && wRound.season.id, 'warm', 'season survives save');
+    eq(wRound.nextPacts, wA.nextPacts, 'nextPacts survives save');
+    // старый сейв без новых полей
+    const oldJson = wA.toJSON();
+    delete oldJson.pacts; delete oldJson.nextPacts; delete oldJson.season; delete oldJson.nextSeasonTurn; delete oldJson.lastAwaken;
+    const wOld = World.fromJSON(oldJson, DEFAULT_SETTINGS());
+    eq(wOld.pacts.length, 0, 'old save: pacts default []');
+    eq(wOld.season, null, 'old save: season null');
+    eq(wOld.nextPacts, 0, 'old save: nextPacts 0');
+  }
+  // --- 23. пробуждение мёртвых
+  {
+    const wK = new World(earth, allOn(), 6262);
+    firstTurn(wK, 'Живая', '#aa0000');
+    const live = wK.nations[1];
+    const die = wK.createNation({ name: 'Мёртвая', color: '#00aa00' });
+    M.onNationCreated(wK, die);
+    const dCells = landCells(wK, i => !wK.owner[i] && wK.biomes[i] === 1);
+    const cl = wK.cellCenter(dCells[0]);
+    for (const idx of wK.cellsInRadius(cl.x, cl.y, 12)) { if (!wK.owner[idx] && wK.biomes[idx]) { wK.owner[idx] = die.id; die.area++; } }
+    ok(die.area > 0, 'mortal nation has cells');
+    // убиваем: стираем все клетки и вызываем killNation (как при захвате)
+    for (let i = 0; i < wK.owner.length; i++) if (wK.owner[i] === die.id) { wK.owner[i] = 0; }
+    die.area = 0;
+    // lastCenter считается до обнуления — выставим как в реальном killNation
+    die.lastCenter = null;
+    // используем реальный путь: вернём клетки и вызовем killNation с area=0
+    for (const idx of wK.cellsInRadius(cl.x, cl.y, 12)) { if (!wK.owner[idx] && wK.biomes[idx]) wK.owner[idx] = die.id; }
+    die.area = 0;
+    wK.killNation(die.id);
+    const deadIdx = wK.deadNations.length - 1;
+    const dead = wK.deadNations[deadIdx];
+    ok(dead.name === 'Мёртвая' && !!dead.lastCenter, 'dead nation stores lastCenter');
+    ok(!!dead.dynasty, 'dead nation stores dynasty');
+    const revived = wK.awakenDead(deadIdx);
+    ok(!!revived && revived.name === 'Мёртвая' && revived.area > 0, 'awakenDead revives nation with cells');
+    ok(!!revived.dynasty, 'dynasty restored on awakening');
+    ok(wK.lastAwaken && wK.lastAwaken.nationId === revived.id && wK.lastAwaken.cells > 0, 'lastAwaken recorded');
+    ok(wK.notices.some(x => /пробудилась/.test(x.text)), 'awakening notice');
+    eq(wK.awakenDead(99), null, 'awakenDead invalid index -> null');
+    // авто-пробуждение в конце хода
+    const die2 = wK.createNation({ name: 'Спящая', color: '#0000aa' });
+    M.onNationCreated(wK, die2);
+    // ищем свободную сушу подальше от уже занятых земель
+    let cl2 = null;
+    for (const idx of landCells(wK, i => !wK.owner[i])) {
+      const c = wK.cellCenter(idx);
+      if (Math.hypot(c.x - cl.x, c.y - cl.y) > 400) { cl2 = c; break; }
+    }
+    ok(!!cl2, 'found free land for second dead nation');
+    for (const idx of wK.cellsInRadius(cl2.x, cl2.y, 12)) { if (!wK.owner[idx] && wK.biomes[idx]) { wK.owner[idx] = die2.id; die2.area++; } }
+    ok(die2.area > 0, 'second nation has cells');
+    wK.killNation(die2.id);
+    const dead2 = wK.deadNations[wK.deadNations.length - 1];
+    ok(dead2 && dead2.name === 'Спящая' && !!dead2.lastCenter, 'second dead nation stored');
+    dead2.diedTurn = wK.turnNumber - (BALANCE.awaken.minTurnsAfterDeath + 1);
+    wK.settings.mechanics.awakenChance = 1;
+    const before = Object.keys(wK.nations).length;
+    M.onTurnFinished(wK);
+    ok(Object.keys(wK.nations).length > before, 'auto awakening at turn end');
+    // с выключенной механикой не пробуждает
+    wK.deadNations.push({ ...dead2, diedTurn: 0 });
+    wK.settings.mechanics.awakenDead = false;
+    const cnt = Object.keys(wK.nations).length;
+    M.onTurnFinished(wK);
+    eq(Object.keys(wK.nations).length, cnt, 'awakenDead off: no auto awakening');
+  }
+  // --- 41. «Котёл варится» и 42. прогноз
+  {
+    const wC = new World(earth, allOn(), 7373);
+    firstTurn(wC, 'Котёл', '#aa5500');
+    const startTurn = wC.turnNumber;
+    let steps = 0;
+    for (let i = 0; i < 6; i++) { const r = wC.autoPlayTurn(); if (r && r.finished) steps++; }
+    ok(steps >= 4, 'autoPlayTurn advances turns: ' + steps);
+    eq(wC.turnNumber, startTurn + steps, 'autoPlayTurn turn counter consistent');
+    ok(wC.nations[1].area > 0, 'autoplay nation still alive');
+    eq(wC.turn.phase, 'offer', 'after autoplay turn is in offer phase');
+    // прогноз
+    const snapTurn = wC.turnNumber;
+    const snapJson = JSON.stringify(wC.toJSON());
+    const f1 = wC.forecast(5);
+    ok(!!f1 && typeof f1.text === 'string' && f1.text.startsWith('Через '), 'forecast text: ' + (f1 && f1.text));
+    ok(f1.steps >= 1 && f1.steps <= 5, 'forecast steps within range');
+    eq(wC.turnNumber, snapTurn, 'forecast does not mutate turn');
+    eq(JSON.stringify(wC.toJSON()), snapJson, 'forecast does not mutate world');
+    const f2 = wC.forecast(5);
+    eq(f2.text, f1.text, 'forecast is deterministic');
+    const fMax = wC.forecast(999);
+    ok(fMax.steps <= BALANCE.forecast.maxSteps, 'forecast capped by maxSteps');
+    const fZero = wC.forecast(0);
+    ok(fZero && fZero.steps >= 1, 'forecast steps min 1');
+  }
 }
 // ============================================================ summary
 console.log(`\n${passed} passed, ${failed} failed`);

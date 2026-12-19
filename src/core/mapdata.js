@@ -416,6 +416,9 @@ export function applyScenario(world, scenario, opts = {}) {
       const cp = lonLatToWorld(world, sn.capital.lon, sn.capital.lat);
       const cm = world.placeMarker(cp.x, cp.y, sn.capital.name || sn.name, '★');
       if (cm) cm.color = sn.color || '#f3c969';
+      // Столица для механики «столицы» (п. 95, nation.capital = {x, y} у W1) — та же точка.
+      nation.capital = { x: cp.x, y: cp.y };
+      nation.capitalLost = false;
     }
     created.push(nation);
   }

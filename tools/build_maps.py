@@ -81,6 +81,24 @@ MAP_SPECS = [
     {"id": "himalaya", "title": "Himalaya & Tibet", "source": "ne", "bbox": [64, 20, 100, 41], "width": 1000, "seed": 193},
     {"id": "doggerland", "title": "Doggerland -70m", "source": "etopo", "bbox": [-8, 49, 12, 62], "width": 1000, "seed": 197, "iso": -70.0},
     {"id": "sundaland", "title": "Sundaland -70m", "source": "etopo", "bbox": [95, -10, 140, 23], "width": 1000, "seed": 199, "iso": -70.0},
+    # --- п. 133: речные цивилизации (небольшие плотные карты с реками в фокусе)
+    {"id": "nile", "title": "Nile & Delta", "source": "ne", "bbox": [24, 21, 36.5, 33], "width": 700, "seed": 211},
+    {"id": "mesopotamia", "title": "Mesopotamia", "source": "ne", "bbox": [36, 28.5, 50.5, 39], "width": 700, "seed": 223},
+    {"id": "indus", "title": "Indus Valley", "source": "ne", "bbox": [62, 21, 78, 36], "width": 700, "seed": 227},
+    {"id": "huanghe", "title": "Huang He & Yangtze", "source": "ne", "bbox": [97, 21, 123, 42], "width": 760, "seed": 229},
+    {"id": "danube_rhine", "title": "Danube & Rhine", "source": "ne", "bbox": [2, 43.5, 32, 52.5], "width": 1000, "seed": 233},
+    # --- п. 134: архипелаги и моря
+    {"id": "aegean", "title": "Aegean Sea", "source": "ne", "bbox": [19, 33, 31, 42], "width": 760, "seed": 239},
+    {"id": "indonesia_philippines", "title": "Indonesia & Philippines", "source": "ne", "bbox": [94, -11, 142, 22], "width": 1000, "seed": 241},
+    {"id": "iceland_atlantic", "title": "Iceland & North Atlantic", "source": "ne", "bbox": [-32, 58, 4, 72], "width": 900, "seed": 251},
+    {"id": "japan_archipelago", "title": "Japan Archipelago", "source": "ne", "bbox": [127, 24, 147, 46.5], "width": 800, "seed": 257},
+    # --- п. 135: Шёлковый путь, полярные карты и «+70 м» / «−120 м»
+    {"id": "silk_road", "title": "Silk Road", "source": "ne", "bbox": [26, 24, 122, 48], "width": 1000, "seed": 263},
+    {"id": "arctic", "title": "Arctic", "source": "ne", "bbox": [-180, 60, 180, 90], "width": 1000, "seed": 269},
+    {"id": "antarctica", "title": "Antarctica", "source": "ne", "bbox": [-180, -90, 180, -60], "width": 1000, "seed": 271},
+    {"id": "europe_70m", "title": "Europe +70m", "source": "etopo", "bbox": [-25, 33, 48, 72], "width": 1000, "seed": 277, "iso": 70.0},
+    {"id": "europe_iceage", "title": "Europe Ice Age -120m", "source": "etopo", "bbox": [-25, 33, 48, 72], "width": 1000, "seed": 281, "iso": -120.0},
+    {"id": "mediterranean_70m", "title": "Mediterranean +70m", "source": "etopo", "bbox": [-11, 28.5, 42, 47.5], "width": 1000, "seed": 283, "iso": 70.0},
 ]
 
 REGION_LABELS = {
@@ -222,6 +240,82 @@ REGION_LABELS = {
         ("Sumatra", 101, -1), ("Java", 110, -7.3), ("Borneo", 114, 1), ("Malay Peninsula", 102, 4),
         ("Sundaland", 106, 3), ("Indochina", 104, 14), ("Philippines", 122, 13), ("Sulawesi", 121, -2),
         ("New Guinea", 137, -5),
+    ],
+    # --- п. 133: речные цивилизации (подписи латиницей, как на остальных картах)
+    "nile": [
+        ("Nile Delta", 31.0, 30.8), ("Lower Nile", 31.2, 27.5), ("Upper Nile", 32.5, 22.5),
+        ("Sinai", 33.8, 29.5), ("Red Sea", 35.2, 25), ("Libyan Desert", 27, 26.5),
+        ("Levant", 35.3, 32.2), ("Mediterranean", 30, 33),
+    ],
+    "mesopotamia": [
+        ("Tigris", 44.6, 33.6), ("Euphrates", 41.2, 34.6), ("Sumer", 46.2, 31.2), ("Akkad", 44.2, 33.2),
+        ("Babylonia", 44.8, 32.2), ("Assyria", 43.2, 36.0), ("Zagros", 47.5, 34.5), ("Syrian Desert", 39.5, 33),
+        ("Persian Gulf", 49.5, 29.2), ("Elam", 48.2, 31.5),
+    ],
+    "indus": [
+        ("Indus", 68.6, 27.2), ("Punjab", 74.5, 31.2), ("Sindh", 68.4, 25.6), ("Kashmir", 75.3, 34.2),
+        ("Gujarat", 71.5, 22.5), ("Thar Desert", 71.5, 27), ("Hindu Kush", 69.5, 35.2), ("Arabian Sea", 65.5, 22),
+    ],
+    "huanghe": [
+        ("Yellow River", 110.5, 36.5), ("Yangtze", 112.5, 30.4), ("North China Plain", 116, 36),
+        ("Wei Valley", 108.5, 34.5), ("Sichuan", 103.8, 30.6), ("Pearl River", 112.8, 23.4),
+        ("East China Sea", 122, 29), ("Mongolian Steppe", 108, 42), ("Tibet", 99, 32),
+    ],
+    "danube_rhine": [
+        ("Rhine", 7.2, 49.2), ("Danube", 19.5, 46.2), ("Alps", 10.5, 46.6), ("Bavaria", 11.5, 48.6),
+        ("Bohemia", 14.5, 50), ("Carpathians", 24, 47.5), ("Balkans", 21, 44.2), ("Black Sea", 30.5, 44.5),
+        ("Gaul", 3.5, 46.2), ("North Sea", 4.5, 54),
+    ],
+    # --- п. 134: архипелаги и моря
+    "aegean": [
+        ("Crete", 24.9, 35.2), ("Cyclades", 25.2, 37.2), ("Rhodes", 28.0, 36.2), ("Cyprus", 33.0, 35.1),
+        ("Attica", 23.8, 38.0), ("Peloponnese", 22.3, 37.5), ("Anatolia", 27.5, 38.2), ("Thrace", 26, 41.2),
+        ("Aegean Sea", 25, 39), ("Black Sea", 30.5, 41.8),
+    ],
+    "indonesia_philippines": [
+        ("Sumatra", 101.5, -0.8), ("Java", 110, -7.4), ("Borneo", 114, 0.8), ("Sulawesi", 121, -2),
+        ("Luzon", 121, 16.5), ("Mindanao", 124.5, 7.8), ("Visayas", 124, 11), ("Maluku", 127.5, -1.5),
+        ("New Guinea", 137, -4.5), ("Malay Peninsula", 102, 4), ("Sunda Strait", 105.3, -6.0), ("Celebes Sea", 122, 3.5),
+    ],
+    "iceland_atlantic": [
+        ("Iceland", -18.8, 64.9), ("Reykjavik", -21.9, 64.1), ("Greenland", -28, 69), ("Faroe Islands", -6.9, 62),
+        ("Jan Mayen", -8.5, 71), ("Norwegian Sea", -2, 67), ("Denmark Strait", -28, 66), ("North Atlantic", -12, 60.5),
+    ],
+    "japan_archipelago": [
+        ("Hokkaido", 142.8, 43.3), ("Honshu", 139.5, 36.8), ("Kyushu", 131, 32.6), ("Shikoku", 133.5, 33.7),
+        ("Tokyo", 139.7, 35.7), ("Kyoto", 135.8, 35.0), ("Satsuma", 130.5, 31.6), ("Ryukyu", 127.5, 26.3),
+        ("Sea of Japan", 134.5, 39.5), ("Pacific Ocean", 143, 33), ("Tsugaru Strait", 140.8, 41.6),
+    ],
+    # --- п. 135: Шёлковый путь, Арктика, Антарктика, затопления/оледенения
+    "silk_road": [
+        ("Chang'an", 108.9, 34.3), ("Dunhuang", 94.7, 40.1), ("Taklamakan", 83.5, 39), ("Kashgar", 75.9, 39.5),
+        ("Samarkand", 66.9, 39.6), ("Merv", 62.2, 37.6), ("Baghdad", 44.4, 33.3), ("Constantinople", 28.9, 41),
+        ("Antioch", 36.2, 36.2), ("Persia", 54, 33), ("Tarim Basin", 84, 40.5), ("Steppe", 72, 47),
+    ],
+    "arctic": [
+        ("North Pole", 0, 89.5), ("Greenland", -42, 74), ("Svalbard", 16, 78.5), ("Northern Canada", -100, 70),
+        ("Alaska", -152, 68), ("Siberia", 100, 70), ("Novaya Zemlya", 56, 74), ("Taymyr", 100, 76),
+        ("Baffin Island", -68, 68), ("Laptev Sea", 125, 76), ("Beaufort Sea", -140, 74),
+    ],
+    "antarctica": [
+        ("Antarctic Peninsula", -63, -66), ("West Antarctica", -110, -77), ("East Antarctica", 80, -75),
+        ("Ross Ice Shelf", 180, -80), ("Weddell Sea", -42, -73), ("South Pole", 0, -89.5),
+        ("Marie Byrd Land", -130, -78), ("Queen Maud Land", 10, -73), ("Vinson Massif", -85.6, -78.5),
+    ],
+    "europe_70m": [
+        ("Britain", -2, 53), ("Ireland", -8, 53.3), ("Doggerland", 2.5, 54.5), ("Denmark", 9.2, 56.2),
+        ("France", 2.5, 47), ("Iberia", -3.5, 40), ("Italy", 12.5, 42), ("Balkans", 21, 44),
+        ("Scandinavia", 15, 62), ("Baltic", 20, 57), ("Eastern Europe", 32, 50), ("North Africa", 10, 34),
+    ],
+    "europe_iceage": [
+        ("Ice Sheet", 14, 63), ("Doggerland", 1.5, 54.5), ("Britain", -2.5, 53), ("Ireland", -8, 53.3),
+        ("Caribou Land", 5, 50), ("France", 2.5, 46), ("Iberia", -3.5, 40), ("Italy", 12.5, 42),
+        ("Balkans", 21, 43), ("Black Sea Steppe", 33, 47), ("Peloponnese", 22.3, 37.5), ("North Africa", 10, 34),
+    ],
+    "mediterranean_70m": [
+        ("Iberia", -3.5, 40), ("France", 2.5, 47), ("Italy", 12.5, 42), ("Greece", 22, 39),
+        ("Anatolia", 33, 39), ("Levant", 36, 33), ("Egypt", 30, 29), ("Nile Delta", 31, 30.8),
+        ("North Africa", 9, 33), ("Adriatic", 15, 43), ("Aegean", 25, 39), ("Sicily", 14, 37.5),
     ],
 }
 
@@ -1280,6 +1374,85 @@ INDEX_META = {
     "sundaland": {
         "titleRu": "Сундаланд (−70 м)",
         "desc": "Юго-Восточная Азия при уровне моря на 70 м ниже современного: Суматра, Ява и Борнео — один полуостров (NOAA ETOPO 2022, CC0).",
+        "source": "NOAA ETOPO 2022 (CC0-1.0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+
+    # --- п. 133: речные цивилизации
+    "nile": {
+        "titleRu": "Нил и дельта",
+        "desc": "Долина и дельта Нила, Синай, Левант и Красное море: плотная карта для коротких партий на 15–20 ходов.",
+        "source": "Natural Earth 1:10m Land (Public Domain) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "mesopotamia": {
+        "titleRu": "Междуречье",
+        "desc": "Тигр и Евфрат от Ассирии до Шумера, Загрос и Персидский залив — колыбель первых городов.",
+        "source": "Natural Earth 1:10m Land (Public Domain) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "indus": {
+        "titleRu": "Инд",
+        "desc": "Долина Инда, Пенджаб, Синд, Гуджарат и пустыня Тар: речная цивилизация Хараппы.",
+        "source": "Natural Earth 1:10m Land (Public Domain) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "huanghe": {
+        "titleRu": "Хуанхэ и Янцзы",
+        "desc": "Две великие реки Китая, Северо-Китайская равнина, Сычуань и Жемчужная река.",
+        "source": "Natural Earth 1:10m Land (Public Domain) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "danube_rhine": {
+        "titleRu": "Дунай и Рейн",
+        "desc": "Рейн, Дунай, Альпы, Богемия и Балканы — речные рубежи Европы.",
+        "source": "Natural Earth 1:10m Land (Public Domain) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    # --- п. 134: архипелаги и моря
+    "aegean": {
+        "titleRu": "Эгейское море",
+        "desc": "Греция, Крит, Киклады, Родос, Кипр и берега Анатолии: архипелаг для морских переходов и колоний.",
+        "source": "Natural Earth 1:10m Land (Public Domain) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "indonesia_philippines": {
+        "titleRu": "Индонезия и Филиппины",
+        "desc": "Суматра, Ява, Борнео, Сулавеси, Лусон, Минданао, Молукки и Новая Гвинея — тысячи островов.",
+        "source": "Natural Earth 1:10m Land (Public Domain) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "iceland_atlantic": {
+        "titleRu": "Исландия и Северная Атлантика",
+        "desc": "Исландия, Фареры, Ян-Майен, восточная Гренландия и Норвежское море.",
+        "source": "Natural Earth 1:10m Land (Public Domain) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "japan_archipelago": {
+        "titleRu": "Японский архипелаг",
+        "desc": "Хоккайдо, Хонсю, Сикоку, Кюсю и Рюкю с морями вокруг — плотный архипелаг для коротких партий.",
+        "source": "Natural Earth 1:10m Land (Public Domain) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    # --- п. 135: Шёлковый путь, полярные карты, затопления и оледенения
+    "silk_road": {
+        "titleRu": "Шёлковый путь",
+        "desc": "Коридор от Чанъаня и Дуньхуана через Тарим, Самарканд, Мерв и Багдад к Константинополю.",
+        "source": "Natural Earth 1:10m Land (Public Domain) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "arctic": {
+        "titleRu": "Арктика",
+        "desc": "Северный Ледовитый океан, Гренландия, Свальбард, север Канады, Аляска и Сибирь.",
+        "source": "Natural Earth 1:10m Land (Public Domain) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "antarctica": {
+        "titleRu": "Антарктика",
+        "desc": "Южный материк целиком: Антарктический полуостров, Земля Мэри Бэрд, Восточная Антарктида и шельф Росса.",
+        "source": "Natural Earth 1:10m Land (Public Domain) + ETOPO 2022 (CC0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "europe_70m": {
+        "titleRu": "Европа +70 м",
+        "desc": "Европа после подъёма океана на 70 метров: Доггерленд и Северное море — вода, Британия — архипелаг, низменности затоплены (NOAA ETOPO 2022, CC0).",
+        "source": "NOAA ETOPO 2022 (CC0-1.0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "europe_iceage": {
+        "titleRu": "Европа ледникового периода",
+        "desc": "Европа при уровне моря на 120 м ниже современного: ледниковый щит на севере, Доггерленд и суша вместо проливов (NOAA ETOPO 2022, CC0).",
+        "source": "NOAA ETOPO 2022 (CC0-1.0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
+    },
+    "mediterranean_70m": {
+        "titleRu": "Средиземноморье +70 м",
+        "desc": "Средиземное море после подъёма океана на 70 метров: дельты и прибрежные равнины под водой (NOAA ETOPO 2022, CC0).",
         "source": "NOAA ETOPO 2022 (CC0-1.0) + Köppen-Geiger, Beck et al. 2018 (CC BY 4.0)",
     },
 }

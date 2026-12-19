@@ -1162,3 +1162,34 @@ html.theme-dark .btn-accent, html.theme-dark .wizard-step.active, html.theme-dar
 @media (prefers-reduced-motion: reduce) {
   .whatnext, .quest, .insp-tabs, .palette-row { transition: none !important; animation: none !important; }
 }
+
+/* ================================================================ Волна 3: проверка/обмен карт (137–138), редактор сценариев (139), атлас (84) */
+.issue-list { margin: 0.25em 0 0; padding-left: 1.15em; display: flex; flex-direction: column; gap: 0.2em; }
+.maker-group .btn { white-space: nowrap; }
+.atlas-box p { margin: 0; }
+.atlas-pages { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 0.2em; font-size: var(--fs-cap); color: var(--muted); }
+
+.scen-editor { display: flex; flex-direction: column; gap: 0.55em; }
+.scen-setup { padding: 0.55em 0.7em; display: flex; flex-direction: column; gap: 0.3em; box-shadow: none; }
+.scen-main { display: flex; gap: 0.6em; align-items: flex-start; }
+.scen-canvas-box { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 0.3em; }
+.scen-canvas { display: block; border-radius: 10px; border: 2px solid var(--edge); cursor: crosshair; background: #16414c; max-width: 100%; }
+.scen-side { flex: 0 1 300px; min-width: 220px; max-height: 56vh; overflow: auto; display: flex; flex-direction: column; gap: 0.35em; padding-right: 2px; }
+.scen-side .section-title { margin-top: 0.35em; }
+.scen-tools { display: flex; flex-wrap: wrap; gap: 0.3em; }
+.scen-radius { align-items: center; }
+.scen-nation { display: flex; flex-direction: column; gap: 0.25em; padding: 0.35em 0.4em; border: 1.5px solid var(--line); border-radius: 10px; background: var(--panel-2); }
+.scen-nation .input { padding: 0.25em 0.4em; font-size: var(--fs-cap); min-width: 0; }
+.scen-nation select.input { flex: 1 1 7em; }
+.scen-fort { align-items: center; padding: 0.2em 0.3em; border-bottom: 1px dashed var(--line); }
+.scen-fort select.input { flex: 0 1 9em; padding: 0.2em 0.35em; font-size: var(--fs-cap); min-width: 0; }
+.scen-foot { align-items: center; padding-top: 0.35em; border-top: 1.5px dashed var(--line); }
+html.m-layout .scen-main { flex-direction: column; }
+html.m-layout .scen-side { flex: 1 1 auto; width: 100%; max-height: 38vh; }
+html.m-layout .scen-canvas-box { width: 100%; }
+html.theme-dark .scen-nation, html.theme-dark .scen-setup { background: #22363e; }
+html.theme-dark .scen-canvas { background: #0e2a33; }
+@media (max-width: 860px) {
+  .scen-main { flex-direction: column; }
+  .scen-side { flex: 1 1 auto; width: 100%; max-height: 38vh; min-width: 0; }
+}

@@ -449,6 +449,7 @@ class Game {
   }
 
   startWorld(world, { skipFirstDialog = false } = {}) {
+    if (this._cauldron) this.cauldronStop();
     this._clearDrawPending();
     this.world = world;
     this._attachChronicle(world);
@@ -556,6 +557,7 @@ class Game {
     let nw = null;
     try { nw = w.timeTravelTo(turn); } catch (err) { console.warn('timeTravelTo', err); nw = null; }
     if (!nw) { toast(`Снимок хода ${turn} не найден.`, 'warn'); return false; }
+    if (this._cauldron) this.cauldronStop();
     this._clearDrawPending?.();
     this.pendingSplitRevive = null;
     this.inspector = null;
@@ -576,6 +578,182 @@ class Game {
     return true;
   }
 
+  // ---- приоритет B (разделы 2–3): обёртки над опциональными механиками World для UI.
+  // Все они необязательны: если панель/кнопка не вызывает их, игра ведёт себя как раньше.
+  originTree() {
+    const w = this.world;
+    if (!w || typeof w.originTree !== 'function') return [];
+    return w.originTree();
+  }
+  nationSummary(nationId = null) {
+    const w = this.world;
+    if (!w) return null;
+    const id = nationId == null ? w.selectedNationId : nationId;
+    const n = w.nations[id];
+    if (!n) return null;
+    const m = this.settings.mechanics || {};
+    return {
+      id: n.id, name: n.name, label: w.nationLabel(n),
+      dynasty: m.dynasties ? (w.dynastyLabel(n) || '') : '',
+      title: m.leaderTitles ? (w.leaderTitle(n) || '') : '',
+      nickname: n.nickname || '',
+      leader: n.leader ? n.leader.name : '',
+      area: n.area,
+      capital: (m.capitals && n.capital) ? { ...n.capital, lost: !!n.capitalLost } : null,
+      capitalLost: !!n.capitalLost,
+      culture: m.culture ? (Number(n.culture) || 0) : 0,
+      population: m.population ? (Number(n.population) || 0) : 0,
+      spices: m.spices ? (w.nationSpices(n) || null) : null,
+      pacts: w.activePacts(n.id),
+    };
+  }
+  _afterMechanicsChange({ borders = false, labels = true } = {}) {
+    this.drainNotices();
+    this.renderer?.invalidateAll({ borders, labels });
+    this.renderer?.invalidateOverlay?.();
+    this.refreshUI();
+    this.requestAutosave();
+  }
+  // 23. ручное пробуждение исчезнувшей нации (кнопка «Пробудить» в списке исчезнувших).
+  awakenDead(deadIndex) {
+    const w = this.world;
+    if (!w || typeof w.awakenDead !== 'function') return false;
+    if (!w.deadNations || !w.deadNations[deadIndex]) { toast('Нация не найдена в списке исчезнувших.', 'warn'); return false; }
+    const nation = w.awakenDead(deadIndex);
+    if (!nation) { this.audio?.play?.('error'); this.drainNotices(); return false; }
+    this.inspector = { kind: 'nation', id: nation.id };
+    this.audio?.play?.('turn');
+    this._afterMechanicsChange({ borders: true });
+    toast(`Нация ${nation.name} пробудилась!`, 'ok', 3200);
+    return true;
+  }
+  // 21. столица: назначить в центр страны или перенести (relocate=true).
+  setCapital(relocate = false, nationId = null) {
+    const w = this.world;
+    if (!w) return false;
+    if (!this.settings.mechanics.capitals) { toast('Столицы выключены в настройках механик.', 'warn'); return false; }
+    const id = nationId == null ? w.selectedNationId : nationId;
+    const c = relocate ? w.relocateCapital(id) : w.makeCapital(id);
+    if (!c) { this.drainNotices(); toast('Не удалось назначить столицу: у нации нет территории.', 'warn'); return false; }
+    this.audio?.play?.('click');
+    this._afterMechanicsChange();
+    return true;
+  }
+  // 38. осада форта: по id или по мировым координатам клика.
+  siegeFort(fortId) {
+    const w = this.world;
+    if (!w) return false;
+    const ok = w.siegeFort(fortId);
+    if (!ok) { this.audio?.play?.('error'); this.drainNotices(); this.refreshUI(); return false; }
+    this.audio?.play?.('click');
+    this._afterMechanicsChange();
+    return true;
+  }
+  siegeFortAt(wx, wy) {
+    const w = this.world;
+    if (!w) return false;
+    const ok = w.siegeFortAt(wx, wy);
+    if (!ok) { this.audio?.play?.('error'); this.drainNotices(); this.refreshUI(); return false; }
+    this.audio?.play?.('click');
+    this._afterMechanicsChange();
+    return true;
+  }
+  // 39. пакты и дань.
+  _pactAction(fn) {
+    const w = this.world;
+    if (!w) return false;
+    if (!this.settings.mechanics.pacts) { toast('Пакты и дань выключены в настройках механик.', 'warn'); return false; }
+    const r = fn(w);
+    this.drainNotices();
+    if (!r) { this.audio?.play?.('error'); return false; }
+    this.audio?.play?.('click');
+    this.refreshUI();
+    this.requestAutosave();
+    return true;
+  }
+  makeBorderPact(aId, bId) { return this._pactAction((w) => w.makeBorderPact(aId, bId)); }
+  takeTribute(fromId, toId) { return this._pactAction((w) => w.takeTribute(fromId, toId)); }
+  makeTradePact(aId, bId) { return this._pactAction((w) => w.makeTradePact(aId, bId)); }
+  // 42. «Заглянуть в котёл»: прогноз на копии мира, оригинал не меняется.
+  forecast(steps) {
+    const w = this.world;
+    if (!w || typeof w.forecast !== 'function') return null;
+    const res = w.forecast(steps);
+    this._lastForecast = res;
+    if (res) { this.drainNotices(); toast(res.text, 'info', 5200); }
+    return res;
+  }
+  // 41. «Котёл варится»: ИИ разыгрывает карты за выбранную нацию (или за все) с выбранной скоростью.
+  cauldronRunning() { return !!(this._cauldron && this._cauldron.running); }
+  cauldronStart(speed = null, opts = {}) {
+    const w = this.world;
+    if (!w) return false;
+    const m = this.settings.mechanics;
+    if (speed != null) m.cauldronSpeed = Number(speed);
+    if (![1, 3, 10].includes(Number(m.cauldronSpeed))) m.cauldronSpeed = 3;
+    if (opts.all != null) m.cauldronAll = !!opts.all;
+    this.cauldronStop();
+    const state = { world: w, running: true, timer: null, steps: 0 };
+    this._cauldron = state;
+    const tick = () => {
+      if (this._cauldron !== state || !state.running || this.world !== state.world || !this.world) return;
+      const ww = this.world;
+      if (!ww.turn || !Object.keys(ww.nations).length) { this.cauldronStop('Мир затих: играть больше некому.'); return; }
+      let res = null;
+      try { res = ww.autoPlayTurn(); } catch (err) { console.warn('cauldron', err); this.cauldronStop('Котёл перегрелся — автоигра остановлена.'); return; }
+      state.steps++;
+      this.pendingSplitRevive = null;
+      this.audio?.play?.('turn');
+      this._afterMechanicsChange({ borders: true });
+      this._flushEpochSummary?.();
+      if (!res) { this.cauldronStop('Котёл перестал вариться: ход невозможен.'); return; }
+      const sp = Math.max(1, Number(m.cauldronSpeed) || 3);
+      state.timer = setTimeout(tick, Math.round(1000 / sp));
+    };
+    tick();
+    return true;
+  }
+  cauldronPause() {
+    const c = this._cauldron;
+    if (!c) return false;
+    c.running = false;
+    if (c.timer) { clearTimeout(c.timer); c.timer = null; }
+    return true;
+  }
+  cauldronResume() {
+    const c = this._cauldron;
+    if (!c || this.world !== c.world) { this._cauldron = null; return false; }
+    if (c.running && c.timer) return true;
+    const speed = this.settings.mechanics.cauldronSpeed;
+    return this.cauldronStart(speed, { all: this.settings.mechanics.cauldronAll });
+  }
+  cauldronStop(msg = null) {
+    const c = this._cauldron;
+    if (c) {
+      c.running = false;
+      if (c.timer) { clearTimeout(c.timer); c.timer = null; }
+    }
+    this._cauldron = null;
+    if (msg) toast(msg, 'info', 3600);
+  }
+  cauldronStep(n = 1) {
+    const w = this.world;
+    if (!w) return 0;
+    let done = 0;
+    for (let i = 0; i < Math.max(1, n | 0); i++) {
+      let res = null;
+      try { res = w.autoPlayTurn(); } catch (err) { console.warn('cauldron step', err); break; }
+      if (!res) break;
+      done++;
+    }
+    if (done) {
+      this.pendingSplitRevive = null;
+      this.audio?.play?.('turn');
+      this._afterMechanicsChange({ borders: true });
+      this._flushEpochSummary?.();
+    }
+    return done;
+  }
   // ================================================================ notices / UI sync
   drainNotices() {
     const w = this.world;

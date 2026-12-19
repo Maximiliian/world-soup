@@ -3,8 +3,11 @@
 import { BALANCE } from '../config/balance.js';
 import { BIOME_COLORS, BIOME_NAMES, BIOME_LIST } from '../config/content.js';
 import { buildCustomMapPolygons } from '../core/mapdata.js';
-import { saveCustomMap, validateName } from '../core/save.js';
+import { saveCustomMap, validateName, downloadJSON, readJSONFile, slugify } from '../core/save.js';
 import { h, openModal, toast, confirmDialog } from './dom.js';
+import {
+  validateMapGrid, encodeMapCode, decodeMapCode, normalizeImportedMap, recordFromState, copyText,
+} from './mapshare.js';
 
 function rgbCss(b) {
   const c = BIOME_COLORS[b] || BIOME_COLORS[0];
@@ -397,6 +400,123 @@ export function openMapMaker(game, existing = null, onSaved = null) {
     dirtyPreview = true;
   });
 
+
+  // ---- Группа «Проверка и обмен» (п. 137, 138): проверка карты, экспорт/импорт JSON, код карты, «поделиться»
+  const shareGroup = group('Карта: проверка и обмен');
+  const checkBtn = h('button', { class: 'btn btn-sm', type: 'button', text: '✓ Проверить', title: 'Проверить карту: мало суши, висячие клетки, пустые биомы, вода вокруг берега' });
+  const exportBtn = h('button', { class: 'btn btn-sm', type: 'button', text: '⬇ Экспорт JSON', title: 'Скачать карту файлом .map.json' });
+  const importBtn = h('button', { class: 'btn btn-sm', type: 'button', text: '⬆ Импорт', title: 'Загрузить карту из файла или вставить код карты' });
+  const codeBtn = h('button', { class: 'btn btn-sm', type: 'button', text: '📋 Код карты', title: 'Скопировать короткий код карты для чата' });
+  const shareBtn = h('button', { class: 'btn btn-sm', type: 'button', text: '🔗 Поделиться', title: 'Отправить карту через меню «Поделиться» (или скопировать код)' });
+  shareGroup.append(checkBtn, exportBtn, importBtn, codeBtn, shareBtn);
+
+  function currentRecord() {
+    const nm = validateName(nameInp.value, { max: 40, label: 'Название карты' });
+    const rec = recordFromState(state, nm.ok ? nm.value : (state.name || 'Моя карта'), existing);
+    rec.id = state.id || rec.id;
+    return rec;
+  }
+  function runCheck(showToast) {
+    const res = validateMapGrid(state.grid, state.width, state.height);
+    if (showToast) {
+      if (res.errors.length) toast('Ошибка карты: ' + res.errors[0], 'err', 5000);
+      else if (res.warnings.length) toast(`Замечания (${res.warnings.length}): ${res.warnings[0]}`, 'warn', 5000);
+      else toast(`Карта в порядке: суша ${(res.stats.landShare * 100).toFixed(0)}%, биомов ${res.stats.biomesUsed}/8, частей суши ${res.stats.components}.`, 'ok', 4000);
+    }
+    return res;
+  }
+  // Окно со списком замечаний. resolve(true) — «продолжить/сохранить», false — «исправить/закрыть».
+  function issuesDialog(title, res, okText, cancelText) {
+    return new Promise((resolve) => {
+      let answered = false;
+      const blocks = [];
+      if (res.errors.length) blocks.push(h('div', {}, h('b', { text: 'Ошибки:' }), h('ul', { class: 'issue-list' }, ...res.errors.map((e) => h('li', { text: e })))));
+      if (res.warnings.length) blocks.push(h('div', {}, h('b', { text: 'Замечания:' }), h('ul', { class: 'issue-list' }, ...res.warnings.map((w) => h('li', { text: w })))));
+      if (!blocks.length) blocks.push(h('p', { text: `Всё хорошо: суша ${res.stats.land} кл. (${(res.stats.landShare * 100).toFixed(1)}%), частей суши: ${res.stats.components}, биомов: ${res.stats.biomesUsed} из 8.` }));
+      const buttons = [];
+      if (cancelText) buttons.push({ label: cancelText, onClick: () => { answered = true; resolve(false); } });
+      buttons.push({ label: okText || 'Понятно', class: 'btn-primary', onClick: () => { answered = true; resolve(true); } });
+      openModal({ title, narrow: true, body: h('div', { class: 'col gap' }, ...blocks), buttons, onClose: () => { if (!answered) resolve(false); } });
+    });
+  }
+  // Возвращает true, если можно сохранять (ошибок нет и игрок согласился с предупреждениями).
+  async function confirmWarnings() {
+    const res = runCheck(false);
+    if (res.errors.length) { toast(res.errors[0], 'err', 5000); return false; }
+    if (res.warnings.length) return issuesDialog('Проверка карты нашла замечания', res, 'Всё равно сохранить', 'Исправить');
+    return true;
+  }
+  // Загрузить импортированную запись в состояние редактора.
+  function loadRecordIntoState(rec, fromWhere) {
+    pushUndo();
+    state.id = isEdit ? state.id : null;
+    state.name = rec.name || state.name;
+    state.width = rec.width; state.height = rec.height;
+    state.grid = strToGrid(rec.grid, rec.width * rec.height);
+    state.polygons = rec.polygons && rec.polygons.length ? rec.polygons : [];
+    if (!state.polygons.length) recomputeCoast();
+    state.undo = []; state.redo = [];
+    nameInp.value = state.name;
+    wInp.value = rec.width; hInp.value = rec.height;
+    rebuildGridCanvasFull();
+    computeView();
+    dirtyPreview = true;
+    updateUndoButtons();
+    updateCursorHint();
+    toast(`Карта «${state.name}» загружена${fromWhere ? ' ' + fromWhere : ''}: ${rec.width}×${rec.height} px.`, 'ok');
+    runCheck(true);
+  }
+  checkBtn.addEventListener('click', async () => {
+    const res = runCheck(false);
+    await issuesDialog('Проверка карты', res, 'Понятно', null);
+  });
+  exportBtn.addEventListener('click', () => {
+    const rec = currentRecord();
+    const nm = validateName(nameInp.value, { max: 40, label: 'Название карты' });
+    if (!nm.ok) { toast(nm.error, 'warn'); nameInp.focus(); return; }
+    downloadJSON(`${slugify(rec.name)}.map.json`, rec);
+    toast('Карта выгружена в файл .map.json — его можно импортировать на другом устройстве.', 'ok', 4000);
+  });
+  codeBtn.addEventListener('click', async () => {
+    const rec = currentRecord();
+    const code = encodeMapCode(rec);
+    const ok = await copyText(code);
+    toast(ok ? 'Код карты скопирован в буфер — вставьте его в чат.' : 'Не удалось скопировать автоматически — скопируйте код из окна.', ok ? 'ok' : 'warn', 3500);
+    const ta = h('textarea', { class: 'input', rows: 5, readonly: true, value: code, style: { width: '100%', fontFamily: 'monospace', fontSize: '0.82em' } });
+    ta.addEventListener('focus', () => ta.select());
+    const copyBtn = h('button', { class: 'btn btn-primary', type: 'button', text: 'Скопировать' });
+    copyBtn.addEventListener('click', async () => { const r = await copyText(code); toast(r ? 'Скопировано.' : 'Скопируйте вручную (Ctrl+C).', r ? 'ok' : 'warn'); });
+    openModal({ title: `Код карты «${rec.name}»`, body: h('div', { class: 'col gap' }, h('div', { class: 'small muted', text: `Размер кода: ${code.length} симв. Вёрстка сжата (RLE). Получатель: Редактор → «⬆ Импорт» → вставить код.` }), ta, h('div', { class: 'row gap' }, copyBtn)), buttons: [{ label: 'Закрыть', class: 'btn-primary' }] });
+  });
+  shareBtn.addEventListener('click', async () => {
+    const rec = currentRecord();
+    const code = encodeMapCode(rec);
+    if (navigator.share) {
+      try { await navigator.share({ title: `Карта World Soup: ${rec.name}`, text: `Карта «${rec.name}» (${rec.width}×${rec.height}). Код для импорта в Редакторе:\n${code}` }); return; } catch (err) { if (err && err.name === 'AbortError') return; }
+    }
+    const ok = await copyText(`Карта World Soup «${rec.name}» (${rec.width}×${rec.height}). Код для импорта в Редакторе:\n${code}`);
+    toast(ok ? 'Код карты скопирован — отправьте его другу.' : 'Не удалось скопировать код.', ok ? 'ok' : 'warn');
+  });
+  importBtn.addEventListener('click', () => {
+    const ta = h('textarea', { class: 'input', rows: 4, placeholder: 'Вставьте код карты WSMAP1.… или оставьте пустым и выберите файл', style: { width: '100%', fontFamily: 'monospace', fontSize: '0.82em' } });
+    const fileInp = h('input', { type: 'file', accept: '.json,application/json', class: 'input' });
+    const msg = h('div', { class: 'small muted', text: 'Можно загрузить файл .map.json или код карты (WSMAP1.…). Текущая карта в редакторе будет заменена.' });
+    const apply = async () => {
+      try {
+        let rec;
+        if (ta.value.trim()) rec = decodeMapCode(ta.value);
+        else if (fileInp.files && fileInp.files[0]) rec = normalizeImportedMap(await readJSONFile(fileInp.files[0]));
+        else { toast('Вставьте код карты или выберите файл.', 'warn'); return; }
+        loadRecordIntoState(rec, ta.value.trim() ? 'из кода' : 'из файла');
+        impModal.close(true);
+      } catch (err) { toast('Не удалось импортировать карту: ' + (err && err.message ? err.message : err), 'err', 4500); }
+    };
+    const impModal = openModal({
+      title: 'Импорт карты', body: h('div', { class: 'col gap' }, msg, fileInp, ta),
+      buttons: [{ label: 'Отмена' }, { label: 'Загрузить в редактор', class: 'btn-primary', close: false, onClick: apply }],
+    });
+  });
+
   // ---- Undo/Redo с клавиатуры (только пока открыт редактор)
   const onKey = (e) => {
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
@@ -431,9 +551,7 @@ export function openMapMaker(game, existing = null, onSaved = null) {
             toast('Размер карты должен быть от 100 до 1000 px.', 'warn');
             return false;
           }
-          let land = 0;
-          for (let i = 0; i < state.grid.length; i++) if (state.grid[i]) land++;
-          if (!land) { toast('На карте нет суши — нарисуйте хотя бы немного земли.', 'warn'); return false; }
+          if (!(await confirmWarnings())) return false;
           const rec = {
             id: state.id || ('custom_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6)),
             name: nameCheck.value,
@@ -467,16 +585,8 @@ export function openMapMaker(game, existing = null, onSaved = null) {
         const saveBtn = modal.footEl.querySelector('.btn-primary');
         const nameCheck = validateName(nameInp.value, { max: 40, label: 'Название карты' });
         if (!nameCheck.ok) { toast(nameCheck.error, 'warn'); return false; }
-        let land = 0;
-        for (let i = 0; i < state.grid.length; i++) if (state.grid[i]) land++;
-        if (!land) { toast('На карте нет суши — нарисуйте хотя бы немного земли.', 'warn'); return false; }
-        const rec = {
-          id: state.id || ('custom_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6)),
-          name: nameCheck.value, width: state.width, height: state.height,
-          grid: gridToStr(state.grid),
-          polygons: state.polygons && state.polygons.length ? state.polygons : buildCustomMapPolygons(state.grid, state.width, state.height),
-          labels: existing?.labels || [], created: state.created || Date.now(), updated: Date.now(),
-        };
+        if (!(await confirmWarnings())) return false;
+        const rec = recordFromState(state, nameCheck.value, existing);
         try { await saveCustomMap(rec); } catch (err) { toast('Не удалось сохранить карту: ' + err.message, 'err'); return false; }
         modal.close(rec);
         if (onSaved) onSaved(rec);

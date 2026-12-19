@@ -3,7 +3,7 @@
 // пока флаг не включён. Модуль не импортирует world.js (только BALANCE/content), чтобы не было циклов.
 import { BALANCE } from '../config/balance.js';
 import {
-  LEADER_NAMES, LANGUAGES_FOR_NAMES, CARD_MAP,
+  LEADER_NAMES, LANGUAGES_FOR_NAMES, CARD_MAP, TRAIT_MAP,
   LEADER_NAMES_BY_LANG, DYNASTY_NAMES_BY_LANG, FAITH_PARTS_BY_LANG, MARKER_NAMES_BY_LANG,
 } from '../config/content.js';
 
@@ -102,8 +102,8 @@ export function romanFor(n) {
 export function onNewLeader(w, nation) {
   if (!mech(w).dynasties) {
     nation.leader = w.generateLeader();
-    const t = (TRAIT_NAMES[nation.leader.traits[0]] || '—');
-    w.notify(`Новый лидер ${nation.name}: ${nation.leader.name} (${t}).`, 'info');
+    const tt = TRAIT_MAP[nation.leader.traits[0]];
+    w.notify(`Новый лидер ${nation.name}: ${nation.leader.name} (${tt ? tt.name : '—'}).`, 'info');
     return nation.leader;
   }
   if (!nation.dynasty) assignDynasty(w, nation);
@@ -124,8 +124,8 @@ export function onNewLeader(w, nation) {
   leader.yearsInPower = 0;
   leader.areaGained = 0;
   nation.leader = leader;
-  const t = (TRAIT_NAMES[leader.traits[0]] || '—');
-  w.notify(`Новый лидер ${nation.name}: ${leader.name} (${t}), ${dynastyLabel(w, nation)}.`, 'info');
+  const tt = TRAIT_MAP[leader.traits[0]];
+  w.notify(`Новый лидер ${nation.name}: ${leader.name} (${tt ? tt.name : '—'}), ${dynastyLabel(w, nation)}.`, 'info');
   if (switchedFrom) w.notify(`${nation.name}: династия сменилась — Дом ${switchedFrom} уступил место Дому ${nation.dynasty.name}.`, 'info');
   return leader;
 }

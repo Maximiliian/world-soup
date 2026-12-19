@@ -4,8 +4,10 @@ import { SPLASH_TEXTS, FACTS } from '../config/content.js';
 import { MAP_INDEX } from '../core/mapdata.js';
 import {
   listSaves, listScenarios, listCustomMaps, deleteSave, deleteScenario, deleteCustomMap,
-  downloadJSON, slugify,
+  saveCustomMap, downloadJSON, slugify, readJSONFile, pickFile,
 } from '../core/save.js';
+import { encodeMapCode, normalizeImportedMap, copyText, validateMapGrid } from './mapshare.js';
+import { openModal } from './dom.js';
 
 function fmtDate(ts) {
   try {
@@ -55,6 +57,26 @@ export async function setupMenu(game) {
   };
   importBtnFor(saveSearch, 'save');
   importBtnFor(scenarioSearch, 'scenario');
+  // Импорт пользовательской карты (п. 137): файл .map.json из «Редактора карт → Экспорт JSON».
+  if (customSearch) {
+    const row = customSearch.parentElement;
+    if (row && !row.querySelector('.import-map-btn')) {
+      const btn = h('button', { class: 'btn import-map-btn', text: 'Импорт карты', title: 'Загрузить файл карты .map.json, выгруженный из Редактора карт' });
+      btn.addEventListener('click', async () => {
+        try {
+          const file = await pickFile('.json,application/json');
+          if (!file) return;
+          const rec = normalizeImportedMap(await readJSONFile(file));
+          rec.id = 'custom_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+          rec.created = Date.now();
+          await saveCustomMap(rec);
+          toast(`Карта «${rec.name}» импортирована.`, 'ok');
+          refreshCustom();
+        } catch (err) { toast('Не удалось импортировать карту: ' + (err && err.message ? err.message : err), 'err', 4500); }
+      });
+      row.appendChild(btn);
+    }
+  }
 
   // ------------------------------ maps
   function filteredMaps() {
@@ -273,6 +295,26 @@ export async function setupMenu(game) {
       edit.addEventListener('click', () => game.openMaker(r));
       const exp = h('button', { class: 'btn btn-sm', text: 'Экспорт' });
       exp.addEventListener('click', () => { downloadJSON(`${slugify(r.name)}.map.json`, r); toast('Карта выгружена в файл.', 'ok'); });
+      const code = h('button', { class: 'btn btn-sm', text: 'Код', title: 'Скопировать код карты для чата (WSMAP1.…)' });
+      code.addEventListener('click', async () => {
+        const c = encodeMapCode(r);
+        const ok = await copyText(c);
+        toast(ok ? 'Код карты скопирован в буфер.' : 'Не удалось скопировать код.', ok ? 'ok' : 'warn');
+        const ta = h('textarea', { class: 'input', rows: 4, readonly: true, value: c, style: { width: '100%', fontFamily: 'monospace', fontSize: '0.82em' } });
+        ta.addEventListener('focus', () => ta.select());
+        openModal({ title: `Код карты «${r.name}»`, narrow: true, body: h('div', { class: 'col gap' }, h('div', { class: 'small muted', text: 'Вставьте код в чат или в Редактор карт → «⬆ Импорт».' }), ta), buttons: [{ label: 'Закрыть', class: 'btn-primary' }] });
+      });
+      const chk = h('button', { class: 'btn btn-sm', text: 'Проверка', title: 'Проверить карту: суша, связность, биомы, берега' });
+      chk.addEventListener('click', () => {
+        const g = new Uint8Array(r.width * r.height);
+        for (let i = 0; i < g.length; i++) { const v = (r.grid.charCodeAt(i) || 48) - 48; g[i] = v >= 1 && v <= 8 ? v : 0; }
+        const res = validateMapGrid(g, r.width, r.height);
+        const blocks = [];
+        if (res.errors.length) blocks.push(h('div', {}, h('b', { text: 'Ошибки:' }), h('ul', {}, ...res.errors.map((e) => h('li', { text: e })))));
+        if (res.warnings.length) blocks.push(h('div', {}, h('b', { text: 'Замечания:' }), h('ul', {}, ...res.warnings.map((w) => h('li', { text: w })))));
+        if (!blocks.length) blocks.push(h('p', { text: 'Карта в порядке: суша есть, биомы разнообразны, берега в воде.' }));
+        openModal({ title: `Проверка карты «${r.name}»`, narrow: true, body: h('div', { class: 'col gap' }, ...blocks), buttons: [{ label: 'Понятно', class: 'btn-primary' }] });
+      });
       const del = h('button', { class: 'btn btn-sm btn-danger', text: 'Удалить' });
       del.addEventListener('click', async () => {
         const ok = await confirmDialog('Удалить карту?', `Карта «${r.name}» будет удалена безвозвратно.`, { okText: 'Удалить', danger: true });
@@ -280,7 +322,7 @@ export async function setupMenu(game) {
         await deleteCustomMap(r.id);
         refreshCustom();
       });
-      item.querySelector('.vactions').append(play, edit, exp, del);
+      item.querySelector('.vactions').append(play, edit, exp, code, chk, del);
       customList.appendChild(item);
     }
   }

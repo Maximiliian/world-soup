@@ -1642,7 +1642,7 @@ export class CanvasRenderer {
           try { if (pat.setTransform) pat.setTransform(new DOMMatrix([1 / zoom, 0, 0, 1 / zoom, 0, 0])); } catch { /* старый браузер */ }
           const r = this._visibleWorldRect();
           ctx.save();
-          ctx.globalAlpha = brush === 'charcoal' ? 0.5 : 0.62;
+          ctx.globalAlpha = brush === 'charcoal' ? 0.72 : 0.8;
           ctx.fillStyle = pat;
           for (const f of this._fillPaths.values()) {
             ctx.save();

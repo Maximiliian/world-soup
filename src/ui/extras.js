@@ -9,6 +9,7 @@ import { ensureChronicle } from '../core/chronicle.js';
 import { openPalette } from './palette.js';
 import { openRulesModal, openHotkeysModal, openWhatsNewModal, maybeShowWhatsNew, HOTKEYS } from './rules.js';
 import { openPartyWizard } from './wizard.js';
+import { openScenarioEditor } from './scenarioEditor.js';
 import { openProfileModal, openMuseumModal, openSprintModal, recordWorld, trackSprint, loadProfile, saveProfile } from './meta.js';
 import { openNationHistoryModal } from './chronicle.js';
 
@@ -528,6 +529,54 @@ function bindMenuButtons(game) {
     rulesBtn._bound = true;
     rulesBtn.addEventListener('click', () => openRulesModal());
   }
+  const scenBtn = document.getElementById('btn-menu-scenario-editor');
+  if (scenBtn && !scenBtn._bound) {
+    scenBtn._bound = true;
+    scenBtn.addEventListener('click', () => openScenarioEditor(game));
+  }
+}
+
+// ------------------------------------------------------------ Печатный «Атлас мира» (п. 84)
+// Вёрстку делает renderer.buildAtlas/printAtlas/downloadAtlas (п. 84): карта, летопись, рейтинг, религии и происхождения.
+export function openAtlasModal(game) {
+  const r = game && game.renderer;
+  if (!game.world || !r || typeof r.buildAtlas !== 'function') {
+    toast('Атлас доступен внутри партии: начните мир и откройте кнопку «Атлас».', 'info');
+    return;
+  }
+  const labelsChk = h('input', { type: 'checkbox' });
+  labelsChk.checked = true;
+  const scaleSel = h('select', {}, [1, 2, 3].map(v => h('option', { value: String(v), text: `${v}×`, selected: v === 2 })));
+  const opts = () => ({ labels: labelsChk.checked, scale: Number(scaleSel.value) || 2 });
+  const printBtn = h('button', { class: 'btn btn-primary', type: 'button', text: '🖨 Печать / PDF', title: 'Открыть вёрстку в новом окне и вызвать печать; в диалоге выберите «Сохранить как PDF»' });
+  printBtn.addEventListener('click', () => {
+    let ok = false;
+    try { ok = r.printAtlas(opts()); } catch (err) { console.warn('printAtlas', err); }
+    if (!ok) {
+      toast('Браузер заблокировал новое окно — сохраняем атлас HTML-файлом.', 'warn', 4500);
+      const a = r.downloadAtlas(opts());
+      if (a) toast('Атлас сохранён как HTML: откройте его и нажмите Ctrl+P → «Сохранить как PDF».', 'ok', 5000);
+      else toast('Не удалось построить атлас.', 'err');
+    }
+  });
+  const htmlBtn = h('button', { class: 'btn', type: 'button', text: '⬇ Скачать HTML', title: 'Автономный HTML-файл атласа: карта, летопись, рейтинг, религии; печатается из браузера' });
+  htmlBtn.addEventListener('click', () => {
+    const a = r.downloadAtlas(opts());
+    if (a) toast('Атлас сохранён: откройте HTML-файл и нажмите Ctrl+P → «Сохранить как PDF».', 'ok', 5000);
+    else toast('Не удалось построить атлас.', 'err');
+  });
+  const w = game.world;
+  const pages = ['Страница-карта: весь мир с подписями, легендой наций и гербами', 'Страница-летопись: главные события партии', 'Страница-рейтинг: нации по площади и площади с долями', 'Религии и происхождения', 'Исчезнувшие нации'];
+  const body = h('div', { class: 'col gap atlas-box' },
+    h('p', { text: `Сувенирный атлас мира «${w.mapTitle || w.mapId || 'Мир'}» (ход ${w.turnNumber || 1}). Вёрстка A4 с разрывами страниц — для печати или PDF.` }),
+    h('ul', { class: 'atlas-pages' }, ...pages.map(p => h('li', { text: p }))),
+    h('div', { class: 'row gap wrap' },
+      h('label', { class: 'row gap' }, h('span', { class: 'small muted', text: 'Масштаб карты' }), scaleSel),
+      h('label', { class: 'row gap' }, labelsChk, h('span', { class: 'small muted', text: 'Подписи наций на карте' }))),
+    h('div', { class: 'row gap wrap' }, printBtn, htmlBtn),
+    h('div', { class: 'small muted', text: 'Если после нажатия «Печать / PDF» окно не открылось — разрешите всплывающие окна или воспользуйтесь «Скачать HTML».' }),
+  );
+  openModal({ title: '🖨 Печатный «Атлас мира»', body, buttons: [{ label: 'Закрыть' }] });
 }
 
 // ------------------------------------------------------------ мобильные жесты (п. 105)
@@ -619,6 +668,8 @@ export function setupUiExtras(game) {
   });
   const origOpenSidePanel = game.openSidePanel;
   const EXTRA_PANELS = {
+    atlas: (g) => openAtlasModal(g),
+    scenario: (g) => openScenarioEditor(g),
     rules: (g) => openRulesModal(),
     hotkeys: (g) => openHotkeysModal(),
     whatsnew: (g) => openWhatsNewModal(g),

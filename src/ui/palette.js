@@ -7,6 +7,7 @@ import { MAP_MODES } from '../config/content.js';
 import { openRulesModal, openHotkeysModal } from './rules.js';
 import { openProfileModal, openMuseumModal, openSprintModal } from './meta.js';
 import { openPartyWizard } from './wizard.js';
+import { openScenarioEditor } from './scenarioEditor.js';
 
 function norm(s) { return String(s ?? '').toLowerCase().replace(/ё/g, 'е'); }
 
@@ -26,11 +27,12 @@ export function paletteItems(game) {
   add('Действие', '🏛️', 'Музей миров', () => openMuseumModal(game), 'витрина партий', 'музей');
   add('Действие', '🏁', 'Спринт дня', () => openSprintModal(game), 'карта и сид дня', 'спринт день челлендж');
   add('Действие', '✨', 'Что нового', () => import('./rules.js').then(m => m.openWhatsNewModal(game)), 'список изменений версии', 'новости версия changelog');
+  add('Действие', '🎬', 'Редактор сценариев', () => openScenarioEditor(game), 'расставить нации, форты, религии и эпоху', 'сценарий редактор конструктор');
+  add('Действие', '🖨️', 'Печатный атлас мира', () => game.openSidePanel('atlas'), 'карта, летопись, рейтинг, религии — печать/PDF', 'атлас печать pdf книга мира');
   add('Действие', '🖥️', 'Режим стрима', () => game.toggleStreamMode?.(), 'скрыть хром, крупные подписи', 'стрим презентация');
   add('Действие', '🎥', 'Камера-режиссёр', () => { if (game.renderer) { game.renderer.directorEnabled = !game.renderer.directorEnabled; toast('Камера-режиссёр: ' + (game.renderer.directorEnabled ? 'вкл' : 'выкл')); } }, 'авто-кадр на событиях', 'режиссер камера');
 
   if (inGame) {
-    const ch = game.openChronicle ? null : null;
     add('Действие', '📜', 'Летопись мира', () => game.openChronicle(), 'история партии', 'летопись история хроника');
     add('Действие', '🗒️', 'Заметки', () => game.openSidePanel('notebook'), 'заметки и шаблоны', 'заметки блокнот');
     add('Действие', '📋', 'Списки сущностей', () => game.openSidePanel('lists'), 'нации, религии, форты', 'списки');
