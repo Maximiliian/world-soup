@@ -13,6 +13,7 @@ import {
   listSaves, listScenarios, deleteSave, deleteScenario, validateSaveData, downloadJSON,
   readJSONFile, pickFile, slugify, loadStoredSettings, persistSettings,
   makeAutosaveRecord, loadAutosave, writeAutosave,
+  loadAutosaveSlots, loadAutosaveSlot, makeWsoupFile, parseWsoupFile, WSOUP_FORMAT,
 } from './core/save.js';
 import { CanvasRenderer } from './render/canvasRenderer.js';
 import { AudioSystem } from './audio/audio.js';
@@ -25,7 +26,8 @@ import {
   openLeaderboardModal, openSettingsModal, revivalAvailability, infoTip,
 } from './ui/panels.js';
 import { setupMenu } from './ui/menu.js';
-import { applyMotionPreference } from './ui/settings.js';
+import { applyMotionPreference, applyPresetInPlace } from './ui/settings.js';
+import { setupUiExtras } from './ui/extras.js';
 import { openMapMaker } from './ui/mapmaker.js';
 import { setupMobile } from './ui/mobile.js';
 import { setupPwa } from './ui/pwa.js';
@@ -33,6 +35,33 @@ import { recordNotice, ensureChronicle, recordCardPlayed } from './core/chronicl
 import { openChronicleModal, epochSummaryNode } from './ui/chronicle.js';
 import { T, TUTORIAL_STEPS } from './config/strings.js';
 
+// Сид партии (п. 43): число или строка → uint32; исходное значение сохраняем отдельно.
+function seedToUint(seed) {
+  if (seed == null || seed === '') return null;
+  if (typeof seed === 'number' && Number.isFinite(seed)) return (seed >>> 0) || 1;
+  const str = String(seed).trim();
+  if (/^\d+$/.test(str)) return (Number(str) >>> 0) || 1;
+  let hsh = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) { hsh ^= str.charCodeAt(i); hsh = Math.imul(hsh, 16777619); }
+  return (hsh >>> 0) || 1;
+}
+// Ссылка-приглашение (п. 143): #w=<base64 UTF-8 JSON> с партией.
+function encodeInvite(obj) {
+  const bytes = new TextEncoder().encode(JSON.stringify(obj));
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function decodeInvite(str) {
+  try {
+    let b64 = String(str).replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4) b64 += '=';
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch { return null; }
+}
 class Game {
   constructor() {
     this.world = null;
@@ -118,16 +147,77 @@ class Game {
     hideLoading();
     this._booting = false;
     this._booted = true;
+    try { setupUiExtras(this); } catch (err) { console.warn('setupUiExtras', err); }
 
-    // Если в URL есть ?map=id — можно сразу стартовать (удобно для тестов)
+    // Ссылки (п. 43, 143): ?map=id&seed=...&preset=...&continue=1, а также #w=<партия в base64>.
     try {
       const qs = new URLSearchParams(location.search);
-      if (qs.get('map')) {
+      if (qs.get('continue') === '1') {
+        await this.continueAutosave();
+      }
+      const inviteRaw = this._readInviteHash();
+      if (inviteRaw) {
+        await this.openInvite(inviteRaw);
+      } else if (qs.get('map')) {
         const id = qs.get('map');
         const desc = (MAP_INDEX.find(m => m.id === id) || { id, title: id });
-        await this.startMapFromMenu({ ...desc, isCustom: false }, { skipFirstDialog: qs.get('quick') === '1', skipConfirm: true });
+        const presetId = qs.get('preset');
+        if (presetId) {
+          const preset = (BALANCE.presets || []).find(p => p.id === presetId);
+          if (preset) {
+            applyPresetInPlace(this.settings, preset);
+            this.applySettings();
+            toast(`Рецепт супа: ${preset.ru}`, 'info', 3200);
+          }
+        }
+        const seed = qs.get('seed');
+        await this.startMapFromMenu({ ...desc, isCustom: false }, { skipFirstDialog: qs.get('quick') === '1', skipConfirm: true, seed: seed != null && seed !== '' ? seed : undefined });
       }
     } catch { /* ignore */ }
+  }
+  // ---- ссылка-приглашение (п. 143)
+  _readInviteHash() {
+    try {
+      const raw = String(location.hash || '');
+      const m = raw.match(/(?:^#|&)w=([^&]+)/);
+      return m ? m[1] : null;
+    } catch { return null; }
+  }
+  // Открыть партию из ссылки-приглашения #w=... (мир + необязательные настройки).
+  async openInvite(b64, { silent = false } = {}) {
+    const obj = decodeInvite(b64);
+    if (!obj) { if (!silent) toast('Ссылка-приглашение повреждена или нечитаема.', 'err', 4500); return false; }
+    const parsed = parseWsoupFile(obj);
+    if (!parsed.ok) { if (!silent) toast('Ссылка не содержит корректной партии: ' + parsed.error, 'err', 4500); return false; }
+    try {
+      showLoading('Открытие партии по ссылке...', parsed.data.map?.title || parsed.data.map?.id || '', 40);
+      await new Promise(r => setTimeout(r, 20));
+      if (parsed.settings) {
+        for (const key of ['cards', 'traits', 'mechanics', 'audio', 'video', 'ui']) {
+          if (parsed.settings[key] && typeof parsed.settings[key] === 'object') this.settings[key] = { ...this.settings[key], ...parsed.settings[key] };
+        }
+        this.applySettings();
+      }
+      const world = World.fromJSON(parsed.data, this.settings);
+      this.startWorld(world, { skipFirstDialog: true });
+      this.audio?.play?.('turn');
+      toast(`Партия по ссылке открыта: ${world.mapTitle || world.mapId}, ход ${world.turnNumber}.`, 'ok', 3600);
+      hideLoading(100);
+      return true;
+    } catch (err) {
+      console.error(err);
+      hideLoading();
+      if (!silent) toast('Не удалось открыть партию по ссылке: ' + (err && err.message ? err.message : err), 'err', 5000);
+      return false;
+    }
+  }
+  // Ссылка-приглашение на текущую партию.
+  makeInviteLink() {
+    const w = this.world;
+    if (!w) return '';
+    const obj = makeWsoupFile(w, null, { invite: true });
+    const base = location.href.split('#')[0];
+    return `${base}#w=${encodeInvite(obj)}`;
   }
 
   applyUiScale() {
@@ -213,32 +303,60 @@ class Game {
     this._writeAutosaveNow();
   }
 
-  async continueAutosave() {
-    let rec = this._autosaveInfo;
-    if (!rec) rec = await loadAutosave();
-    if (!rec || !rec.data) {
+  // Автосохранение: последний слот; если он повреждён — пробуем предыдущие (ротация, п. 141).
+  async continueAutosave(slot = null) {
+    let candidates = [];
+    if (slot != null) {
+      const r = await loadAutosaveSlot(slot);
+      if (r) candidates.push(r);
+    } else {
+      if (this._autosaveInfo) candidates.push(this._autosaveInfo);
+      const slots = await loadAutosaveSlots();
+      for (const s of slots) {
+        const r = await loadAutosaveSlot(s.slot);
+        if (r && !candidates.some(c => c.savedAt === r.savedAt)) candidates.push(r);
+      }
+      if (!candidates.length) {
+        const r = await loadAutosave();
+        if (r) candidates.push(r);
+      }
+    }
+    if (!candidates.length) {
       this._autosaveInfo = null;
       this._refreshContinueBtn();
       toast('Автосохранение не найдено.', 'warn');
       return;
     }
-    try {
-      showLoading('Загрузка автосохранения...', rec.mapTitle || '', 25);
-      await new Promise(r => setTimeout(r, 20));
-      const v = validateSaveData(rec.data);
-      if (!v.ok) { hideLoading(); toast('Автосохранение повреждено: ' + v.error, 'err', 5000); return; }
-      showLoading('Восстановление мира...', rec.mapTitle || '', 65);
-      await new Promise(r => setTimeout(r, 20));
-      const world = World.fromJSON(v.data, this.settings);
-      this.startWorld(world, { skipFirstDialog: true });
-      this.audio.play('turn');
-      toast(`Партия продолжена: ${rec.mapTitle || world.mapTitle || ''}, ход ${world.turnNumber}.`, 'ok');
-      hideLoading(120);
-    } catch (err) {
-      console.error(err);
-      hideLoading();
-      toast('Не удалось продолжить партию: ' + (err && err.message ? err.message : err), 'err', 5000);
+    let lastErr = '';
+    for (let ci = 0; ci < candidates.length; ci++) {
+      const rec = candidates[ci];
+      if (!rec || !rec.data) continue;
+      try {
+        showLoading('Загрузка автосохранения...', rec.mapTitle || '', 25);
+        await new Promise(r => setTimeout(r, 20));
+        const v = validateSaveData(rec.data);
+        if (!v.ok) { lastErr = v.error; hideLoading(); continue; }
+        showLoading('Восстановление мира...', rec.mapTitle || '', 65);
+        await new Promise(r => setTimeout(r, 20));
+        const world = World.fromJSON(v.data, this.settings);
+        this.startWorld(world, { skipFirstDialog: true });
+        this.audio.play('turn');
+        if (ci > 0) toast('Последнее автосохранение повреждено — восстановлено предыдущее.', 'warn', 4200);
+        toast(`Партия продолжена: ${rec.mapTitle || world.mapTitle || ''}, ход ${world.turnNumber}.`, 'ok');
+        hideLoading(120);
+        return;
+      } catch (err) { console.error(err); lastErr = err && err.message ? err.message : String(err); hideLoading(); }
     }
+    toast('Не удалось продолжить партию: ' + (lastErr || 'автосохранение повреждено.'), 'err', 5000);
+  }
+  // «Восстановить предыдущее» (п. 141): загрузить более ранний слот автосохранения.
+  async restorePreviousAutosave() {
+    const slots = await loadAutosaveSlots();
+    if (!slots.length) { toast('Слотов автосохранения нет.', 'warn'); return; }
+    const cur = this.world ? this.world.turnNumber : -1;
+    const prev = slots.find(s => s.slot !== 0) || slots[0];
+    if (!prev) { toast('Предыдущих автосохранений нет.', 'warn'); return; }
+    await this.continueAutosave(prev.slot);
   }
 
   showMenu() {
@@ -297,8 +415,32 @@ class Game {
       const mapData = await loadWorldMap(desc);
       showLoading('Подготовка мира...', mapDisplayTitle(desc), 55);
       await new Promise(r => setTimeout(r, 20));
-      const world = new World(mapData, this.settings);
-      this.startWorld(world, { skipFirstDialog: !!opts.skipFirstDialog });
+      const seedNum = seedToUint(opts.seed);
+      const world = new World(mapData, this.settings, seedNum == null ? undefined : seedNum);
+      if (opts.seed != null && opts.seed !== '') world.seedInput = String(opts.seed);
+      // Мастер партии (п. 93): заранее заданные стартовые нации (без диалога первой нации).
+      if (Array.isArray(opts.startNations) && opts.startNations.length) {
+        opts.startNations.forEach((sn, i) => {
+          if (!sn) return;
+          if (i === 0) {
+            const n = world.initFirstNation({ name: sn.name || null, color: sn.color || null });
+            if (sn.isTribe) n.isTribe = true;
+          } else {
+            const origin = sn.color ? world.createOrigin({ name: sn.name, color: sn.color }) : world.createOrigin();
+            world.createNation({ name: sn.name || null, color: sn.color || null, originId: origin.id, isTribe: !!sn.isTribe });
+          }
+        });
+        world.selectedNationId = world.activeNationIds[0] || null;
+      }
+      const hasSeedNations = Array.isArray(opts.startNations) && opts.startNations.length > 0;
+      this.startWorld(world, { skipFirstDialog: !!opts.skipFirstDialog || hasSeedNations });
+      if (opts.freeDraw && world.selectedNationId) {
+        world.activateFreeDraw(true);
+        world._freeDrawReturn = null; // выход из стартового свободного рисования ведёт к колоде
+        this.renderer?.invalidateAll?.();
+        this.refreshUI();
+      }
+      if (opts.seed != null && opts.seed !== '') toast(`Сид партии: ${opts.seed}`, 'info', 3200);
     } catch (err) {
       console.error(err);
       hideLoading();
@@ -401,6 +543,37 @@ class Game {
     if (!this.world) return null;
     this.audio?.unlock?.();
     return openChronicleModal(this, opts);
+  }
+  // ---- машина времени (п. 4): список снимков и откат к ходу
+  timeTravelSnapshots() {
+    const w = this.world;
+    if (!w || typeof w.timeTravelSnapshots !== 'function') return [];
+    return w.timeTravelSnapshots();
+  }
+  timeTravelTo(turn) {
+    const w = this.world;
+    if (!w || typeof w.timeTravelTo !== 'function') return false;
+    let nw = null;
+    try { nw = w.timeTravelTo(turn); } catch (err) { console.warn('timeTravelTo', err); nw = null; }
+    if (!nw) { toast(`Снимок хода ${turn} не найден.`, 'warn'); return false; }
+    this._clearDrawPending?.();
+    this.pendingSplitRevive = null;
+    this.inspector = null;
+    this._lastNotice = null;
+    this._attachChronicle(nw);
+    this.world = nw;
+    nw.settings = this.settings;
+    if (this.renderer) {
+      this.renderer.setWorld(nw, this.settings);
+      this.renderer.setMode(this.mode);
+    }
+    this.audio?.play?.('turn');
+    if (nw.selectedNationId && nw.nations[nw.selectedNationId]) this.inspector = { kind: 'nation', id: nw.selectedNationId };
+    this.renderer?.invalidateAll?.();
+    this.refreshUI?.();
+    this.requestAutosave(120);
+    toast(`Время повернуло вспять: ход ${nw.turnNumber}. Можно переиграть развилку.`, 'ok', 3600);
+    return true;
   }
 
   // ================================================================ notices / UI sync
@@ -548,6 +721,14 @@ class Game {
       refreshBtn.disabled = !canRefresh;
       refreshBtn.textContent = 'Другая карта';
       refreshBtn.title = canRefresh ? 'Пропустить карту и получить другую (до розыгрыша)' : 'Другая карта доступна только до розыгрыша';
+    }
+    if (this.el.btnBurn) {
+      const canBurn = phase === 'offer' && !firstDraw && !w.freeDraw;
+      this.el.btnBurn.classList.toggle('hidden', !canBurn);
+      this.el.btnBurn.disabled = !canBurn;
+      this.el.btnBurn.title = canBurn
+        ? 'Сжечь карту: пропустить ход и получить +20% к запасу кисти следующего хода'
+        : 'Сжечь карту доступно только до розыгрыша карты';
     }
     if (this.el.btnCancel) {
       const canCancel = w.canCancel();
@@ -876,6 +1057,16 @@ class Game {
     this._bindTips();
     e.btnPlayCard?.addEventListener('click', () => this.onPlayCard());
     e.btnRefresh?.addEventListener('click', () => this.onRefresh());
+    // «Сжечь карту» (п. 65): кнопка появляется рядом с «Другая карта» (index.html не трогаем).
+    if (e.btnRefresh && !$('#btn-burn')) {
+      const burn = h('button', {
+        id: 'btn-burn', class: 'btn', type: 'button', text: 'Сжечь карту',
+        title: 'Сжечь карту: пропустить её и получить +20% к запасу кисти следующего хода',
+      });
+      burn.addEventListener('click', () => this.onBurnCard());
+      e.btnRefresh.insertAdjacentElement('afterend', burn);
+      this.el.btnBurn = burn;
+    }
     e.btnEndTurn?.addEventListener('click', () => this.onEndTurn());
     e.btnEndAge?.addEventListener('click', () => this.onEndAge());
     e.btnCancel?.addEventListener('click', () => this.cancelCurrentAction());
@@ -1636,6 +1827,20 @@ class Game {
     this.requestAutosave();
   }
 
+  // «Сжечь карту» (п. 65): официальный пропуск карты с пользой — +20% к запасу кисти следующего хода.
+  onBurnCard() {
+    const w = this.world;
+    if (!w) return;
+    if (w.turn.phase !== 'offer' || w.freeDraw) { toast('Сжечь карту можно только до её розыгрыша.', 'warn'); return; }
+    const ok = w.burnCard();
+    if (!ok) { this.audio.play('error'); this.drainNotices(); return; }
+    this.audio.play('click');
+    this.drainNotices();
+    this.renderer?.invalidateAll({ borders: false, labels: true });
+    this.refreshUI();
+    this.requestAutosave();
+    toast('Карта сожжена — запас кисти следующего хода +20%.', 'ok', 3200);
+  }
   onEndTurn() {
     const w = this.world;
     if (!w) return;
@@ -2132,7 +2337,10 @@ class Game {
     const expSaveBtn = h('button', { class: 'btn', text: 'Экспорт сохранения в файл', type: 'button' });
     const expScenBtn = h('button', { class: 'btn', text: 'Экспорт сценария в файл', type: 'button' });
     const importBtn = h('button', { class: 'btn', text: 'Импорт из файла', type: 'button' });
-    btnRow.append(saveBtn, scenBtn, expSaveBtn, expScenBtn, importBtn);
+    // п. 142: вся партия (мир + летопись) и настройки одним файлом .wsoup.json.
+    const expAllBtn = h('button', { class: 'btn', text: 'Экспорт партии и настроек (.wsoup.json)', type: 'button' });
+    const importAllBtn = h('button', { class: 'btn', text: 'Импорт .wsoup.json', type: 'button' });
+    btnRow.append(saveBtn, scenBtn, expSaveBtn, expScenBtn, importBtn, expAllBtn, importAllBtn);
     body.appendChild(btnRow);
     body.appendChild(h('div', { class: 'small muted', text: 'Сценарий — это сохранение вместе со списком исчезнувших наций; его можно загрузить из вкладки «Сценарии» главного меню.' }));
 
@@ -2173,6 +2381,15 @@ class Game {
     importBtn.addEventListener('click', async () => {
       await this.importSaveFile('any');
       refreshLists();
+    });
+    expAllBtn.addEventListener('click', async () => {
+      const name = checkName(); if (!name) return;
+      downloadJSON(`${slugify(name)}.wsoup.json`, makeWsoupFile(w, this.settings, { name }));
+      toast('Партия и настройки выгружены в один файл .wsoup.json.', 'ok');
+    });
+    importAllBtn.addEventListener('click', async () => {
+      const ok = await this.importWsoupFile();
+      if (ok) { modal.close(); refreshLists(); }
     });
 
     const listWrap = h('div');
@@ -2248,11 +2465,60 @@ class Game {
     }
   }
 
+  // Импорт единого файла партии и настроек (п. 142, .wsoup.json). Настройки из файла применяются к игре.
+  async importWsoupFile() {
+    try {
+      const file = await pickFile('.json,.wsoup.json,application/json');
+      if (!file) return false;
+      const obj = await readJSONFile(file);
+      const parsed = parseWsoupFile(obj);
+      if (!parsed.ok) { toast('Некорректный файл: ' + parsed.error, 'err', 5000); return false; }
+      if (parsed.settings && confirmDialog) {
+        // Настройки из файла применяем мягко: поверх текущих, недостающие ключи — по умолчанию.
+        const okSet = await confirmDialog('Применить настройки из файла?', 'В файле есть настройки колоды, механик и интерфейса. Заменить ими текущие?', { okText: 'Применить', cancelText: 'Только партию' });
+        if (okSet) {
+          for (const key of ['cards', 'traits', 'mechanics', 'audio', 'video', 'ui']) {
+            if (parsed.settings[key] && typeof parsed.settings[key] === 'object') this.settings[key] = { ...this.settings[key], ...parsed.settings[key] };
+          }
+          this.applySettings();
+        }
+      }
+      showLoading('Загрузка партии из файла...', file.name || '', 30);
+      await new Promise(r => setTimeout(r, 20));
+      const world = World.fromJSON(parsed.data, this.settings);
+      this.startWorld(world, { skipFirstDialog: true });
+      this.audio.play('turn');
+      toast(`Партия загружена из файла ${file.name || ''}: ${world.mapTitle || world.mapId}, ход ${world.turnNumber}.`, 'ok', 3600);
+      hideLoading(100);
+      return true;
+    } catch (err) {
+      console.error(err);
+      hideLoading();
+      toast('Импорт не удался: ' + (err && err.message ? err.message : err), 'err', 5000);
+      return false;
+    }
+  }
   async importSaveFile(preferred = 'any') {
     try {
       const file = await pickFile('.json,application/json');
       if (!file) return;
       const obj = await readJSONFile(file);
+      if (obj && obj.format === WSOUP_FORMAT) {
+        const parsed = parseWsoupFile(obj);
+        if (!parsed.ok) { toast('Некорректный файл: ' + parsed.error, 'err', 5000); return; }
+        if (parsed.settings) {
+          for (const key of ['cards', 'traits', 'mechanics', 'audio', 'video', 'ui']) {
+            if (parsed.settings[key] && typeof parsed.settings[key] === 'object') this.settings[key] = { ...this.settings[key], ...parsed.settings[key] };
+          }
+          this.applySettings();
+        }
+        const nm = obj.name || file.name.replace(/\.wsoup\.json$/i, '');
+        const recW = { id: 'imp_' + Date.now().toString(36), name: nm, savedAt: Date.now(), turn: parsed.data.turnNumber || 1, mapTitle: parsed.data.map?.title || parsed.data.map?.id || '—', mapId: parsed.data.map?.id || '—', nations: Object.keys(parsed.data.nations || {}).length, deadNations: (parsed.data.deadNations || []).length, data: parsed.data };
+        await saveRecord(recW);
+        if (this.menuUi) this.menuUi.refreshAll();
+        await this.loadSaveRecord(recW, 'save');
+        return;
+      }
       const v = validateSaveData(obj);
       if (!v.ok) { toast('Некорректный файл: ' + v.error, 'err', 5000); return; }
       const name = (obj && obj.name) ? String(obj.name) : file.name.replace(/\.(save|scenario|map)?\.?json$/i, '');

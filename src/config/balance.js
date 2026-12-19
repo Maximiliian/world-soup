@@ -93,6 +93,17 @@ export const BALANCE = {
   council: { options: 3 },
   // «Праздник урожая»: порог новых клеток за прошлый ход и бонус к запасу кисти следующего хода.
   harvest: { threshold: 20, bonus: 0.15 },
+  // «Сжечь карту» (п. 65): пропуск карты даёт бонус к запасу кисти следующего хода.
+  burn: { pct: 0.20 },
+  // «Кривая темпа» (п. 73): после хода N веса «бурных» карт растут пропорционально «Стабильности мира» (0..100).
+  tempo: {
+    fromTurn: 10, rampTurns: 40, maxBoost: 0.8,
+    cards: ['disaster', 'split_regular', 'split_small', 'new_leader', 'diverge_origin'],
+  },
+  // «Колода эпохи» (п. 71): тематические карты эпохи получают доп. вес, уже сыгранные — чуть меньший.
+  epochDeck: { boost: 1.35, playedPenalty: 0.35, minMult: 0.25 },
+  // «Машина времени» (п. 4): сколько снимков мира хранится для отката.
+  timeTravel: { maxSnaps: 10 },
   // Пресеты весов («Рецепты супа», п. 67). Частичные надстройки над DEFAULT_SETTINGS():
   // cards/traits/mechanics накладываются поверх значений по умолчанию.
   presets: [
@@ -161,7 +172,16 @@ export const DEFAULT_SETTINGS = () => ({
     tutorialMode: false,
     tooltips: true,
     fortRadius: BALANCE.forts.radius,
+    // п. 70: одна и та же карта не выпадает два хода подряд (кроме карт эпох).
+    noRepeatCards: true,
+    // п. 71: колода эпохи (карты эпохи не повторяются, тематические получают вес).
+    epochDeck: true,
+    // п. 73: «Стабильность мира» 0..100 (0 — спокойно, 100 — бурлит ближе к финалу партии).
+    stability: 50,
+    // п. 141: ротация автосохранений (три слота).
+    autosaveSlots: 3,
   },
   audio: { volume: BALANCE.audio.defaultVolume, master: true, sfx: true, sfxVolume: 1, musicVolume: 0, quietHour: false, vibrate: true },
-  video: { uiScale: BALANCE.video.defaultUiScale, fpsLimit: BALANCE.video.defaultFpsLimit, motion: 'auto' },
+  video: { uiScale: BALANCE.video.defaultUiScale, fpsLimit: BALANCE.video.defaultFpsLimit, motion: 'auto', theme: 'auto', mapStyle: 'atlas' },
+  ui: { hiddenFirstRun: false, whatsNewSeen: '' },
 });

@@ -10,6 +10,7 @@ import { buildCustomMapPolygons, customMapToMapData } from '../src/core/mapdata.
 import {
   validateName, makeSaveRecord, makeScenarioRecord, saveRecord, listSaves, deleteSave,
   saveCustomMap, listCustomMaps, getCustomMap, validateSaveData, mergeSettings,
+  makeWsoupFile, parseWsoupFile, WSOUP_FORMAT,
 } from '../src/core/save.js';
 import { polylabelForComponent, largestComponent, extractBoundaryLoops } from '../src/core/contours.js';
 
@@ -1025,6 +1026,147 @@ section('wave1: council of sages / harvest festival / presets');
   const hj = wH.toJSON();
   ok('lastGrowth' in hj && 'harvestBonus' in hj && 'turnGrowth' in hj, 'harvest state serialized');
   ok('chronicle' in hj, 'chronicle field serialized');
+}
+// ============================================================ wave2: burn / no-repeat / epoch deck / tempo / time travel / wsoup
+section('wave2: burn card / no-repeat / epoch deck / tempo / time travel / wsoup');
+{
+  // настройки по умолчанию
+  const s0 = DEFAULT_SETTINGS();
+  eq(s0.mechanics.noRepeatCards, true, 'noRepeatCards default true');
+  eq(s0.mechanics.epochDeck, true, 'epochDeck default true');
+  eq(s0.mechanics.stability, 50, 'stability default 50');
+  eq(s0.video.theme, 'auto', 'video.theme default auto');
+  eq(s0.video.mapStyle, 'atlas', 'video.mapStyle default atlas');
+  ok(s0.ui && s0.ui.hiddenFirstRun === false, 'ui.hiddenFirstRun default false');
+  // mergeSettings сохраняет ui
+  const merged = mergeSettings(s0, { ui: { hiddenFirstRun: true, whatsNewSeen: 'v2' } });
+  eq(merged.ui.hiddenFirstRun, true, 'mergeSettings merges ui.hiddenFirstRun');
+  eq(merged.ui.whatsNewSeen, 'v2', 'mergeSettings merges ui.whatsNewSeen');
+  // --- «Сжечь карту» (п. 65)
+  const w = new World(earth, DEFAULT_SETTINGS(), 9001);
+  w.settings.mechanics.noRepeatCards = false;
+  w.initFirstNation({ name: 'Burnia', color: '#aa0000' });
+  { const c = w.cellCenter(landCells(w)[0]); w.startStroke(c.x, c.y, 6, {}); w.endStroke(); }
+  ok(w.finishTurn(), 'burn world ready');
+  const nid = w.selectedNationId;
+  const baseBudget = w.computeBudget(1000, w.nations[nid]);
+  eq(w.burnCard(), true, 'burnCard works in offer phase');
+  eq(w.turn.phase, 'done', 'burn ends the turn');
+  ok(!!w.burnBonus && w.burnBonus.turn === w.turnNumber + 1, 'burn bonus stored for next turn');
+  eq(w.burnCard(), false, 'cannot burn twice');
+  ok(w.finishTurn(), 'finishTurn after burn');
+  const burned = w.computeBudget(1000, w.nations[nid]);
+  near(burned, baseBudget * (1 + BALANCE.burn.pct), 1e-6, 'burn gives +20% budget next turn');
+  w.turn.phase = 'offer'; w.turn.cardId = 'expand_small';
+  ok(w.playCard(), 'play after burn');
+  near(w.turn.budgetMax, w.computeBudget(CARD_MAP.expand_small.budget, w.nations[nid]), 1e-6, 'next turn budgetMax includes burn bonus');
+  { const savedB = w.burnBonus; w.burnBonus = null; const noBurn = w.computeBudget(CARD_MAP.expand_small.budget, w.nations[nid]); w.burnBonus = savedB; near(w.turn.budgetMax, noBurn * 1.2, 1e-6, 'burn bonus is 20% on top of base budget'); }
+  w.finishTurn();
+  eq(w.burnBonus, null, 'burn bonus expires');
+  // старые сейвы без новых полей
+  const bj = w.toJSON();
+  delete bj.burnBonus; delete bj.lastOffer; delete bj.epochState; delete bj.epochTurnsLeft; delete bj.timeTravel;
+  const wOld = World.fromJSON(bj, DEFAULT_SETTINGS());
+  eq(wOld.burnBonus, null, 'old save: burnBonus null');
+  eq(wOld.lastOffer, null, 'old save: lastOffer null');
+  eq(wOld.epochTurnsLeft, 0, 'old save: epochTurnsLeft 0');
+  ok(Array.isArray(wOld.timeTravel.snaps), 'old save: timeTravel snaps array');
+  // --- «Без повторов подряд» (п. 70)
+  const wr = new World(earth, DEFAULT_SETTINGS(), 9002);
+  wr.initFirstNation({ name: 'Repetia', color: '#00aa00' });
+  { const c = wr.cellCenter(landCells(wr)[0]); wr.startStroke(c.x, c.y, 6, {}); wr.endStroke(); }
+  wr.finishTurn();
+  for (const k of Object.keys(wr.settings.cards)) wr.settings.cards[k] = 0;
+  wr.settings.cards.expand_small = 5; wr.settings.cards.expand_medium = 3;
+  let prev = wr.drawOffer(), repeats = 0;
+  for (let i = 0; i < 20; i++) {
+    const p = wr.drawOffer();
+    if (p === prev) repeats++;
+    prev = p;
+  }
+  eq(repeats, 0, 'no repeat of the same card twice in a row');
+  wr.settings.mechanics.noRepeatCards = false;
+  // --- «Колода эпохи» (п. 71)
+  const we = new World(earth, DEFAULT_SETTINGS(), 9003);
+  we.initFirstNation({ name: 'Epochia', color: '#0000aa' });
+  { const c = we.cellCenter(landCells(we)[0]); we.startStroke(c.x, c.y, 6, {}); we.endStroke(); }
+  we.finishTurn();
+  we.epoch = 'conquest';
+  ok(!BALANCE.ages.stone, 'no stone age (regression clamp)');
+  eq(we.epochDeckMult('age_conquest'), BALANCE.epochDeck.boost, 'epoch deck boosts its age card');
+  eq(we.epochDeckMult('expand_medium'), BALANCE.epochDeck.boost, 'epoch deck boosts thematic card');
+  eq(we.epochDeckMult('expand_small'), 1, 'epoch deck leaves non-thematic cards alone');
+  we.epochState = { key: 'conquest', played: { age_conquest: 1 } };
+  near(we.epochDeckMult('age_conquest'), BALANCE.epochDeck.boost * BALANCE.epochDeck.playedPenalty, 1e-6, 'epoch deck lowers repeat weight of its age card');
+  we.settings.mechanics.epochDeck = false;
+  eq(we.epochDeckMult('age_conquest'), 1, 'epoch deck off -> multiplier 1');
+  we.settings.mechanics.epochDeck = true;
+  we.settings.mechanics.stability = 0; we.settings.mechanics.epochDeck = false;
+  const wBase = new World(earth, DEFAULT_SETTINGS(), 9003);
+  near(wBase.cardWeight('expand_small'), (wBase.settings.cards.expand_small || 0) * ((wBase.epoch && BALANCE.ages[wBase.epoch].cardW.expand_small) || 1) * ((BALANCE.traits[(wBase.selectedNation()?.leader.traits || [])[0]]?.cardW?.expand_small) || 1), 1e-9, 'cardWeight stays pure');
+  // --- «Кривая темпа» (п. 73)
+  const wt = new World(earth, DEFAULT_SETTINGS(), 9004);
+  wt.settings.mechanics.stability = 100;
+  wt.turnNumber = BALANCE.tempo.fromTurn;
+  eq(wt.tempoMult(BALANCE.tempo.cards[0]), 1, 'tempo flat before/at start turn');
+  wt.turnNumber = BALANCE.tempo.fromTurn + BALANCE.tempo.rampTurns;
+  near(wt.tempoMult(BALANCE.tempo.cards[0]), 1 + BALANCE.tempo.maxBoost, 1e-6, 'tempo max at ramp end');
+  eq(wt.tempoMult('expand_small'), 1, 'tempo does not affect calm cards');
+  wt.settings.mechanics.stability = 0;
+  eq(wt.tempoMult(BALANCE.tempo.cards[0]), 1, 'tempo off at stability 0');
+  // --- «Машина времени» (п. 4)
+  const wtt = new World(earth, DEFAULT_SETTINGS(), 9005);
+  wtt.initFirstNation({ name: 'Timeia', color: '#aa00aa' });
+  { const c = wtt.cellCenter(landCells(wtt)[0]); wtt.startStroke(c.x, c.y, 6, {}); wtt.endStroke(); }
+  ok(wtt.finishTurn(), 'time travel: first turn finished');
+  eq(wtt.timeTravelSnapshots().length, 1, 'one snapshot after first finished turn');
+  const areaAtTurn2 = wtt.nations[wtt.selectedNationId].area;
+  wtt.turn.phase = 'offer'; wtt.turn.cardId = 'expand_large';
+  ok(wtt.playCard(), 'time travel: expand played');
+  { const free = landCells(wtt, i => wtt.owner[i] === 0 && wtt.biomes[i] > 0); const c = wtt.cellCenter(free[Math.floor(free.length / 2)]); wtt.startStroke(c.x, c.y, 9, {}); wtt.endStroke(); }
+  wtt.finishTurn();
+  eq(wtt.timeTravelSnapshots().length, 2, 'two snapshots');
+  const snapsList = wtt.timeTravelSnapshots();
+  ok(snapsList[0].turn <= snapsList[1].turn, 'snapshots sorted ascending');
+  const turnBack = snapsList[0].turn;
+  const back = wtt.timeTravelTo(turnBack);
+  ok(!!back, 'timeTravelTo returns a world');
+  eq(back.turnNumber, turnBack, 'rolled back to the snapshot turn');
+  eq(back.nations[back.selectedNationId].area, areaAtTurn2, 'territory restored to snapshot');
+  eq(wtt.timeTravelTo(999999), null, 'unknown turn returns null');
+  const tj = wtt.toJSON();
+  ok(!!tj.timeTravel && tj.timeTravel.snaps.length === 2, 'time travel snapshots serialized');
+  const wLoad = World.fromJSON(JSON.parse(JSON.stringify(tj)), DEFAULT_SETTINGS());
+  eq(wLoad.timeTravelSnapshots().length, 2, 'time travel snapshots survive save/load');
+  ok(!!wLoad.timeTravelTo(wLoad.timeTravelSnapshots()[0].turn), 'rollback works after load');
+  // ограничение 10 снимков
+  const wm = new World(earth, DEFAULT_SETTINGS(), 9006);
+  wm.initFirstNation({ name: 'Manyia', color: '#00aaaa' });
+  { const c = wm.cellCenter(landCells(wm)[0]); wm.startStroke(c.x, c.y, 6, {}); wm.endStroke(); }
+  for (let i = 0; i < 14; i++) { wm.turn.phase = 'done'; wm.finishTurn(); }
+  ok(wm.timeTravelSnapshots().length <= BALANCE.timeTravel.maxSnaps, 'time travel keeps at most 10 snapshots');
+  // эпоха по счётчику
+  wm.epoch = 'conquest'; wm.epochTurnsLeft = 1; wm.turn.phase = 'done';
+  wm.finishTurn();
+  eq(wm.epoch, null, 'epoch ends when counter reaches 0');
+  eq(wm.epochTurnsLeft, 0, 'epochTurnsLeft reset');
+  // --- .wsoup.json (п. 142)
+  const wf = new World(earth, DEFAULT_SETTINGS(), 9007);
+  wf.initFirstNation({ name: 'Fileia', color: '#aaaa00' });
+  { const c = wf.cellCenter(landCells(wf)[0]); wf.startStroke(c.x, c.y, 6, {}); wf.endStroke(); }
+  wf.finishTurn();
+  const settingsObj = DEFAULT_SETTINGS(); settingsObj.mechanics.stability = 77;
+  const file = makeWsoupFile(wf, settingsObj, { name: 'Моя партия' });
+  eq(file.format, WSOUP_FORMAT, 'wsoup format tag');
+  const parsed = parseWsoupFile(JSON.parse(JSON.stringify(file)));
+  ok(parsed.ok, 'parseWsoupFile accepts wsoup');
+  eq(parsed.settings.mechanics.stability, 77, 'wsoup keeps settings');
+  eq(parsed.data.turnNumber, wf.turnNumber, 'wsoup keeps world data');
+  const wFromFile = World.fromJSON(parsed.data, parsed.settings);
+  eq(wFromFile.nations[wf.selectedNationId].name, 'Fileia', 'world restored from wsoup file');
+  eq(parseWsoupFile({ nope: true }).ok, false, 'parseWsoupFile rejects garbage');
+  const parsedSave = parseWsoupFile(makeSaveRecord(wf, 'Save1'));
+  ok(parsedSave.ok, 'parseWsoupFile accepts a regular save record');
 }
 // ============================================================ summary
 console.log(`\n${passed} passed, ${failed} failed`);

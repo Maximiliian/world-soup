@@ -178,21 +178,56 @@ export function makeAutosaveRecord(world) {
   };
 }
 
-export async function loadAutosave() {
+// Ротация автосохранений (п. 141): последний слот + два предыдущих.
+const AUTOSAVE_SLOTS = ['autosave', 'autosave_p1', 'autosave_p2'];
+export function autosaveSlotCount() { return AUTOSAVE_SLOTS.length; }
+async function readAutoSlot(i) {
   try {
-    const rec = await dbGet('kv', AUTOSAVE_ID);
+    const rec = await dbGet('kv', AUTOSAVE_SLOTS[i]);
     if (!rec || !rec.value || !rec.value.data) return null;
     return rec.value;
   } catch { return null; }
 }
-
-export async function writeAutosave(rec) {
-  try { await dbPut('kv', { id: AUTOSAVE_ID, value: rec }); return true; }
-  catch (err) { console.warn('Автосохранение не удалось:', err); return false; }
+export async function loadAutosave() {
+  return readAutoSlot(0);
 }
-
+// Список слотов автосохранения: [{slot, savedAt, turn, mapTitle, mapId, nations}].
+export async function loadAutosaveSlots() {
+  const out = [];
+  for (let i = 0; i < AUTOSAVE_SLOTS.length; i++) {
+    const r = await readAutoSlot(i);
+    if (!r) continue;
+    out.push({ slot: i, savedAt: r.savedAt || 0, turn: r.turn || 1, mapTitle: r.mapTitle || r.mapId || '—', mapId: r.mapId || '—', nations: r.nations || 0 });
+  }
+  return out;
+}
+export async function loadAutosaveSlot(slot) {
+  const i = Number(slot);
+  if (i < 0 || i >= AUTOSAVE_SLOTS.length) return null;
+  return readAutoSlot(i);
+}
+export async function writeAutosave(rec) {
+  try {
+    const prev0 = await dbGet('kv', AUTOSAVE_SLOTS[0]);
+    const old = prev0 && prev0.value && prev0.value.data ? prev0.value : null;
+    // Сдвигаем слоты только когда это действительно другой ход/карта — иначе дублируем один и тот же ход.
+    const samePoint = old && old.turn === rec.turn && old.mapId === rec.mapId && old.savedAt === rec.savedAt;
+    if (!samePoint) {
+      for (let i = AUTOSAVE_SLOTS.length - 1; i >= 1; i--) {
+        const from = await dbGet('kv', AUTOSAVE_SLOTS[i - 1]);
+        if (from && from.value && from.value.data) await dbPut('kv', { id: AUTOSAVE_SLOTS[i], value: from.value });
+      }
+    }
+    await dbPut('kv', { id: AUTOSAVE_SLOTS[0], value: rec });
+    return true;
+  } catch (err) { console.warn('Автосохранение не удалось:', err); return false; }
+}
 export async function clearAutosave() {
-  try { await dbDelete('kv', AUTOSAVE_ID); return true; } catch { return false; }
+  let ok = true;
+  for (const id of AUTOSAVE_SLOTS) {
+    try { await dbDelete('kv', id); } catch { ok = false; }
+  }
+  return ok;
 }
 
 export function validateSaveData(obj) {
@@ -247,6 +282,32 @@ export function pickFile(accept = '.json,application/json') {
   });
 }
 
+// ------------------------------------------------------------ единый файл партии и настроек (п. 142, .wsoup.json)
+export const WSOUP_FORMAT = 'wsoup';
+export function makeWsoupFile(world, settings, extra = {}) {
+  return {
+    format: WSOUP_FORMAT,
+    version: 1,
+    savedAt: Date.now(),
+    mapTitle: world.mapTitle || world.mapId || '',
+    turn: world.turnNumber || 1,
+    ...extra,
+    data: world.toJSON(),
+    settings: settings ? JSON.parse(JSON.stringify(settings)) : null,
+  };
+}
+// Разбирает .wsoup.json (или обычный файл сохранения / сценария / сырые данные мира).
+export function parseWsoupFile(obj) {
+  if (!obj || typeof obj !== 'object') return { ok: false, error: 'Файл не содержит объект.' };
+  let data = null, settings = null;
+  if (obj.format === WSOUP_FORMAT && obj.data) { data = obj.data; settings = obj.settings || null; }
+  else if (obj.data && obj.data.map) { data = obj.data; settings = obj.settings || null; }
+  else if (obj.map) { data = obj; settings = obj.settings || null; }
+  if (!data) return { ok: false, error: 'В файле нет данных партии.' };
+  const v = validateSaveData({ data });
+  if (!v.ok) return { ok: false, error: v.error };
+  return { ok: true, data: v.data, settings, name: obj.name || null, kind: obj.format === WSOUP_FORMAT ? 'wsoup' : 'save' };
+}
 // ------------------------------------------------------------ settings
 export async function loadStoredSettings() {
   try {
@@ -263,7 +324,7 @@ export async function persistSettings(settings) {
 
 export function mergeSettings(base, saved) {
   if (!saved || typeof saved !== 'object') return base;
-  for (const key of ['cards', 'traits', 'mechanics', 'audio', 'video']) {
+  for (const key of ['cards', 'traits', 'mechanics', 'audio', 'video', 'ui']) {
     if (saved[key] && typeof saved[key] === 'object') {
       base[key] = { ...base[key], ...saved[key] };
     }

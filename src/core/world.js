@@ -34,6 +34,32 @@ function deepClone(o) {
   return JSON.parse(JSON.stringify(o));
 }
 
+// Сжатие владельца клеток (RLE: пары [id, повторений]) для лёгких снимков «Машины времени».
+function encodeOwnerRle(owner) {
+  const pairs = [];
+  let cur = owner[0] | 0, cnt = 0;
+  for (let i = 0; i < owner.length; i++) {
+    const v = owner[i] | 0;
+    if (v === cur) { cnt++; }
+    else { pairs.push(cur, cnt); cur = v; cnt = 1; }
+  }
+  if (cnt) pairs.push(cur, cnt);
+  const arr = new Uint32Array(pairs);
+  return bytesToB64(new Uint8Array(arr.buffer));
+}
+function decodeOwnerRle(b64, length) {
+  const out = new Uint16Array(length);
+  if (!b64) return out;
+  const bytes = b64ToBytes(b64);
+  const pairs = new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength >>> 2);
+  let pos = 0;
+  for (let i = 0; i + 1 < pairs.length && pos < length; i += 2) {
+    const v = pairs[i] & 0xFFFF, n = Math.min(pairs[i + 1], length - pos);
+    if (v) out.fill(v, pos, pos + n);
+    pos += n;
+  }
+  return out;
+}
 export class World {
   constructor(mapData, settings = null, seed = randomSeed()) {
     this.rng = new RNG(seed);
@@ -65,6 +91,17 @@ export class World {
     this.turnGrowth = {};   // nationId -> клеток освоено в текущем ходу
     this.lastGrowth = null; // { turn, cells: { nationId: клеток } } — итог прошлого завершённого хода
     this.harvestBonus = null; // { nationId, pct, turn } — бонус для нации, действует в ходу turn+1
+    // «Сжечь карту» (п. 65): бонус к запасу кисти следующего хода после пропуска карты.
+    this.burnBonus = null; // { pct, turn }
+    // Эпоха: сколько ходов осталось до автозавершения (0 — бессрочно).
+    this.epochTurnsLeft = 0;
+    // Колода эпохи (п. 71): какие карты уже выпадали в текущей эпохе.
+    this.epochState = null; // { key, played: { cardId: count } }
+    // «Без повторов подряд» (п. 70): последняя предложенная карта.
+    this.lastOffer = null;
+    // «Машина времени» (п. 4): снимки мира перед завершёнными ходами.
+    this.timeTravel = { snaps: [] };
+    this._timeTravelDirty = false;
   }
 
   loadMap(mapData) {
@@ -345,6 +382,8 @@ export class World {
       return false;
     }
     this.drawOffer();
+    // Снимок «Машины времени» на старте первого хода.
+    this.pushTimeTravelSnapshot();
     return true;
   }
 
@@ -433,6 +472,9 @@ export class World {
     let budget = baseBudget * (trait.dp || 1);
     if (this.harvestBonus && this.harvestBonus.nationId === nation.id) {
       budget *= 1 + (this.harvestBonus.pct || 0);
+    }
+    if (this.burnBonus && (this.burnBonus.turn || 0) === this.turnNumber) {
+      budget *= 1 + (this.burnBonus.pct || 0);
     }
     return budget;
   }
@@ -523,6 +565,53 @@ export class World {
     }
   }
 
+  // Множитель «Кривой темпа» (п. 73): после хода N «бурные» карты постепенно тяжелеют
+  // пропорционально настройке «Стабильность мира» (0 — спокойно, 100 — бурлит).
+  tempoMult(cardId) {
+    const cfg = BALANCE.tempo;
+    const stab = Number(this.settings?.mechanics?.stability) || 0;
+    if (stab <= 0 || !cfg.cards.includes(cardId)) return 1;
+    const n = this.turnNumber || 1;
+    if (n <= cfg.fromTurn) return 1;
+    const ramp = Math.min(1, (n - cfg.fromTurn) / Math.max(1, cfg.rampTurns));
+    return 1 + (stab / 100) * (cfg.maxBoost || 0) * ramp;
+  }
+  // Множитель «Колоды эпохи» (п. 71): пока эпоха активна, её тематические карты получают
+  // доп. вес, а уже выпадавшие карты самой эпохи — пониженный (не повторяются).
+  epochDeckMult(cardId) {
+    if (!this.settings?.mechanics?.epochDeck || !this.epoch) return 1;
+    const cfg = BALANCE.epochDeck;
+    const def = CARD_MAP[cardId];
+    const age = BALANCE.ages[this.epoch];
+    const st = this.epochState && this.epochState.key === this.epoch ? this.epochState : null;
+    let m = 1;
+    const thematic = (age && age.cardW && age.cardW[cardId] > 1) || (def && def.kind === 'age' && def.age === this.epoch);
+    if (thematic) m *= cfg.boost || 1.35;
+    if (def && def.kind === 'age' && def.age === this.epoch && st && st.played[cardId] > 0) m *= cfg.playedPenalty || 0.35;
+    return Math.max(cfg.minMult || 0.25, m);
+  }
+  // Множитель «давления на гегемона» (п. 40): если одна нация занимает больше доли суши,
+  // у всех растут «бурные» карты. Возвращает 1, пока настройка выключена (0).
+  hegemonFactor() {
+    const share = Number(this.settings?.mechanics?.hegemonyPressure) || 0;
+    if (share <= 0) return 0;
+    let total = 0, max = 0;
+    for (let i = 0; i < this.owner.length; i++) {
+      const o = this.owner[i];
+      if (o && this.nations[o]) { total++; if (this.nations[o].area > max) max = this.nations[o].area; }
+    }
+    if (!total || total < 200) return 0;
+    const frac = max / total;
+    const thr = Math.max(0.2, Math.min(0.95, share / 100));
+    if (frac <= thr) return 0;
+    return Math.min(1, (frac - thr) / Math.max(0.02, 1 - thr));
+  }
+  hegemonyMult(cardId) {
+    const factor = this.hegemonFactor();
+    if (factor <= 0) return 1;
+    if (!['union', 'split_regular', 'split_small', 'disaster', 'new_leader', 'unrest'].includes(cardId)) return 1;
+    return 1 + factor * 0.8;
+  }
   cardWeight(cardId) {
     let w = this.settings.cards[cardId] || 0;
     if (w <= 0) return 0;
@@ -544,10 +633,20 @@ export class World {
     const entries = [];
     for (const c of CARDS) {
       if (!this.cardAvailable(c.id)) continue;
-      const w = this.cardWeight(c.id);
+      // cardWeight — чистый вес (настройки × эпоха × черта), как и раньше; тематические множители
+      // (кривая темпа, колода эпохи, давление на гегемона) применяются только при выпадении карты.
+      const w = this.cardWeight(c.id) * this.tempoMult(c.id) * this.epochDeckMult(c.id) * this.hegemonyMult(c.id);
       if (w > 0) entries.push({ key: c.id, weight: w });
     }
-    let picked = entries.length ? this.rng.weighted(entries) : null;
+    // «Без повторов подряд» (п. 70): та же карта не выпадает два хода подряд (кроме карт эпох).
+    const noRepeat = !!this.settings?.mechanics?.noRepeatCards;
+    const prevOffer = this.lastOffer;
+    let pool = entries;
+    if (noRepeat && prevOffer && entries.length > 1) {
+      const filtered = entries.filter(e => e.key !== prevOffer || (CARD_MAP[e.key] && CARD_MAP[e.key].kind === 'age'));
+      if (filtered.length) pool = filtered;
+    }
+    let picked = pool.length ? this.rng.weighted(pool) : null;
     if (!picked) {
       picked = 'expand_small';
       if (!this.cardAvailable('expand_small')) picked = 'new_nation';
@@ -559,9 +658,24 @@ export class World {
       if (this.rng.next() < this.settings.mechanics.migrationChance) picked = 'migration';
     }
     this.turn.cardId = picked;
+    this.lastOffer = picked;
+    if (this.epoch && this.settings?.mechanics?.epochDeck) {
+      if (!this.epochState || this.epochState.key !== this.epoch) this.epochState = { key: this.epoch, played: {} };
+      this.epochState.played[picked] = (this.epochState.played[picked] || 0) + 1;
+    }
     return picked;
   }
-
+  // «Сжечь карту» (п. 65): официальный пропуск карты с пользой — +20% к запасу кисти следующего хода.
+  burnCard() {
+    if (this.turn.phase !== 'offer' || this.freeDraw) return false;
+    const def = this.cardDef();
+    const pct = BALANCE.burn.pct;
+    this.burnBonus = { pct, turn: this.turnNumber + 1 };
+    this.notify(`Карта${def ? ' «' + def.ru + '»' : ''} сожжена: запас кисти следующего хода +${Math.round(pct * 100)}%.`, 'info');
+    this.turn.phase = 'done';
+    this._prePlay = null;
+    return true;
+  }
   computeDrawBudget(base) {
     return this.computeBudget(base, this.selectedNation());
   }
@@ -586,6 +700,9 @@ export class World {
       turnGrowth: { ...this.turnGrowth },
       lastGrowth: this.lastGrowth ? deepClone(this.lastGrowth) : null,
       harvestBonus: this.harvestBonus ? { ...this.harvestBonus } : null,
+      burnBonus: this.burnBonus ? { ...this.burnBonus } : null,
+      epochTurnsLeft: this.epochTurnsLeft || 0,
+      epochState: this.epochState ? deepClone(this.epochState) : null,
     };
   }
 
@@ -607,6 +724,9 @@ export class World {
     this.turnGrowth = { ...(s.turnGrowth || {}) };
     this.lastGrowth = s.lastGrowth ? deepClone(s.lastGrowth) : null;
     this.harvestBonus = s.harvestBonus ? { ...s.harvestBonus } : null;
+    this.burnBonus = s.burnBonus ? { ...s.burnBonus } : null;
+    this.epochTurnsLeft = s.epochTurnsLeft || 0;
+    this.epochState = s.epochState ? deepClone(s.epochState) : null;
     this._markSet = new Set(this.turn.action && this.turn.action.marked ? this.turn.action.marked : []);
     this._stroke = null;
     this._lastPaint = null;
@@ -689,7 +809,10 @@ export class World {
       }
       case 'age': {
         this.epoch = def.age;
-        this.notify(`Началась ${BALANCE.ages[def.age].ru}.`, 'ok');
+        this.epochTurnsLeft = 0;
+        this.epochState = null;
+        const info = BALANCE.ages[def.age];
+        this.notify(info ? `Началась ${info.ru || info.name}.` : `Началась эпоха «${def.ru}».`, 'ok');
         this.turn.phase = 'done';
         return true;
       }
@@ -815,6 +938,7 @@ export class World {
 
   finishTurn() {
     if (this.turn.phase !== 'done' && this.turn.phase !== 'active') return false;
+    if (this.turn.phase === 'council') return false;
     if (this.turn.action && this.turn.action.firstNation) return this.finishFirstDraw();
     if (this.turn.action && this.turn.action.kind === 'split' && this.turn.action.marked.length && this.turn.phase === 'done') {
       // ничего не делаем: marked очистятся
@@ -830,11 +954,120 @@ export class World {
     this.lastGrowth = { turn: this.turnNumber, cells: { ...this.turnGrowth } };
     this.turnGrowth = {};
     if (this.harvestBonus && (this.harvestBonus.turn || 0) < this.turnNumber) this.harvestBonus = null;
+    if (this.burnBonus && (this.burnBonus.turn || 0) <= this.turnNumber) this.burnBonus = null;
     this.turnNumber++;
+    // Эпоха по счётчику (п. «Итоги эпохи»): если задана длительность и ходы вышли — завершаем.
+    if (this.epoch && this.epochTurnsLeft > 0) {
+      this.epochTurnsLeft--;
+      if (this.epochTurnsLeft <= 0) {
+        const info = BALANCE.ages[this.epoch];
+        const nm = info ? (info.ru || info.name) : this.epoch;
+        this.epoch = null;
+        this.epochTurnsLeft = 0;
+        this.epochState = null;
+        this.notify('Эпоха «' + nm + '» завершена.', 'info');
+      }
+    }
     this.freeDraw = false;
     this._markSet = new Set();
     this.drawOffer();
+    // «Машина времени»: снимок начала нового хода — к нему можно откатиться и переиграть развилку.
+    this.pushTimeTravelSnapshot();
     return true;
+  }
+  // ------------------------------------------------------------- машина времени (п. 4)
+  // Лёгкий снимок: владелец клеток в RLE + мелкие структуры (нации, происхождения, религии,
+  // форты, маркеры, ход, ГПСЧ). Хранятся последние BALANCE.timeTravel.maxSnaps снимков.
+  makeTimeTravelSnapshot() {
+    const json = this.toJSON();
+    const snap = {
+      turn: this.turnNumber,
+      label: `Ход ${this.turnNumber}${this.epoch && BALANCE.ages[this.epoch] ? ' · ' + BALANCE.ages[this.epoch].ru : ''}`,
+      savedAt: Date.now(),
+      data: {
+        version: json.version,
+        seed: json.seed,
+        ownerRle: encodeOwnerRle(this.owner),
+        nations: json.nations,
+        deadNations: json.deadNations,
+        origins: json.origins,
+        faiths: json.faiths,
+        forts: json.forts,
+        markers: json.markers,
+        nextIds: json.nextIds,
+        selectedNationId: json.selectedNationId,
+        epoch: json.epoch,
+        epochTurnsLeft: this.epochTurnsLeft || 0,
+        epochState: this.epochState ? deepClone(this.epochState) : null,
+        lastOffer: this.lastOffer || null,
+        turnNumber: json.turnNumber,
+        turn: json.turn,
+        freeDraw: json.freeDraw,
+        chronicle: json.chronicle,
+        lastGrowth: json.lastGrowth,
+        turnGrowth: json.turnGrowth,
+        harvestBonus: json.harvestBonus,
+        burnBonus: this.burnBonus ? { ...this.burnBonus } : null,
+        rngS: this.rng.s,
+      },
+    };
+    return snap;
+  }
+  pushTimeTravelSnapshot() {
+    try {
+      const snap = this.makeTimeTravelSnapshot();
+      if (!this.timeTravel || !Array.isArray(this.timeTravel.snaps)) this.timeTravel = { snaps: [] };
+      const max = BALANCE.timeTravel.maxSnaps || 10;
+      const snaps = this.timeTravel.snaps;
+      // Если снимок с тем же ходом уже есть (например, после отката и повторного хода) — заменяем.
+      const same = snaps.findIndex(x => x.turn === snap.turn);
+      if (same >= 0) snaps.splice(same, 1);
+      snaps.push(snap);
+      snaps.sort((a, b) => a.turn - b.turn);
+      while (snaps.length > max) snaps.shift();
+      this._timeTravelDirty = true;
+      return snap;
+    } catch (err) { console.warn('timeTravel snapshot', err); return null; }
+  }
+  timeTravelSnapshots() {
+    const snaps = this.timeTravel && Array.isArray(this.timeTravel.snaps) ? this.timeTravel.snaps : [];
+    return snaps.map(s => ({ turn: s.turn, label: s.label || ('Ход ' + s.turn), savedAt: s.savedAt || 0, epoch: s.data ? s.data.epoch || null : null })).sort((a, b) => a.turn - b.turn);
+  }
+  timeTravelTo(turn) {
+    const snaps = this.timeTravel && Array.isArray(this.timeTravel.snaps) ? this.timeTravel.snaps : [];
+    const snap = snaps.find(s => s.turn === Number(turn));
+    if (!snap || !snap.data) return null;
+    const d = snap.data;
+    const json = {
+      version: d.version || 1, seed: d.seed,
+      map: {
+        id: this.mapId, title: this.mapTitle, width: this.width, height: this.height,
+        gridW: this.gridW, gridH: this.gridH, biomes: this.map.biomes,
+        polygons: this.polygons, labels: this.labels, projection: this.projection, bbox: this.bbox,
+        terrain: this.terrain, rivers: this.rivers, lakes: this.lakes, assetBase: this.assetBase,
+      },
+      ownerB64: bytesToB64(new Uint8Array(d.ownerRle ? decodeOwnerRle(d.ownerRle, this.gridW * this.gridH).buffer : new Uint16Array(this.gridW * this.gridH).buffer)),
+      nations: deepClone(d.nations), deadNations: deepClone(d.deadNations), origins: deepClone(d.origins),
+      faiths: deepClone(d.faiths), forts: deepClone(d.forts), markers: deepClone(d.markers),
+      nextIds: { ...d.nextIds }, selectedNationId: d.selectedNationId, epoch: d.epoch,
+      turnNumber: d.turnNumber, turn: deepClone(d.turn), freeDraw: d.freeDraw,
+      chronicle: d.chronicle ? deepClone(d.chronicle) : null,
+      lastGrowth: d.lastGrowth ? deepClone(d.lastGrowth) : null,
+      turnGrowth: d.turnGrowth ? { ...d.turnGrowth } : {},
+      harvestBonus: d.harvestBonus ? { ...d.harvestBonus } : null,
+    };
+    const w = World.fromJSON(json, this.settings);
+    w.rng.s = d.rngS || 1;
+    w.burnBonus = d.burnBonus ? { ...d.burnBonus } : null;
+    w.epochTurnsLeft = d.epochTurnsLeft || 0;
+    w.epochState = d.epochState ? deepClone(d.epochState) : null;
+    w.lastOffer = d.lastOffer || null;
+    w.chronicle = d.chronicle ? deepClone(d.chronicle) : null;
+    // Снимки новее выбранного хода больше не актуальны (переигрываем развилку), но текущий и более ранние оставляем.
+    const keep = snaps.filter(s => s.turn < snap.turn).map(s => deepClone(s));
+    keep.push(deepClone(snap));
+    w.timeTravel = { snaps: keep };
+    return w;
   }
 
   refresh() {
@@ -1540,6 +1773,13 @@ export class World {
       lastGrowth: this.lastGrowth ? deepClone(this.lastGrowth) : null,
       turnGrowth: { ...this.turnGrowth },
       harvestBonus: this.harvestBonus ? { ...this.harvestBonus } : null,
+      burnBonus: this.burnBonus ? { ...this.burnBonus } : null,
+      epochTurnsLeft: this.epochTurnsLeft || 0,
+      epochState: this.epochState ? deepClone(this.epochState) : null,
+      lastOffer: this.lastOffer || null,
+      // Машина времени: последние снимки (лёгкие, RLE-территория).
+      timeTravel: this.timeTravel && Array.isArray(this.timeTravel.snaps) && this.timeTravel.snaps.length
+        ? { snaps: deepClone(this.timeTravel.snaps) } : null,
     };
   }
   static fromJSON(obj, settings = null) {
@@ -1617,6 +1857,12 @@ export class World {
     w.lastGrowth = obj.lastGrowth ? deepClone(obj.lastGrowth) : null;
     w.turnGrowth = obj.turnGrowth && typeof obj.turnGrowth === 'object' ? { ...obj.turnGrowth } : {};
     w.harvestBonus = obj.harvestBonus && typeof obj.harvestBonus === 'object' ? { ...obj.harvestBonus } : null;
+    w.burnBonus = obj.burnBonus && typeof obj.burnBonus === 'object' ? { ...obj.burnBonus } : null;
+    w.epochTurnsLeft = Number(obj.epochTurnsLeft) || 0;
+    w.epochState = obj.epochState && typeof obj.epochState === 'object' ? deepClone(obj.epochState) : null;
+    w.lastOffer = obj.lastOffer || null;
+    const tt = obj.timeTravel && Array.isArray(obj.timeTravel.snaps) ? obj.timeTravel.snaps : [];
+    w.timeTravel = { snaps: tt.filter(x => x && x.data).map(x => deepClone(x)).slice(-(BALANCE.timeTravel.maxSnaps || 10)) };
     // Пересчёт площадей (защита от рассинхрона)
     for (const n of Object.values(w.nations)) n.area = 0;
     for (let i = 0; i < w.owner.length; i++) {

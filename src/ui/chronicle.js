@@ -103,7 +103,28 @@ export function openChronicleModal(game, opts = {}) {
   const timelineEl = h('div', { class: 'chron-timeline' });
   const statsEl = h('div', { class: 'chron-stats' });
   const content = h('div', { class: 'chron-list' });
-  root.append(filters, timelineEl, statsEl, content);
+  // Машина времени (п. 4): ползунок «откатиться к ходу N», если игра предоставляет снимки ходов.
+  const ttRow = h('div', { class: 'chron-timetravel hidden' });
+  root.append(filters, timelineEl, ttRow, statsEl, content);
+
+  const renderTimeTravel = () => {
+    ttRow.innerHTML = '';
+    let snaps = [];
+    try { snaps = (typeof game.timeTravelSnapshots === 'function' ? game.timeTravelSnapshots() : []) || []; } catch { snaps = []; }
+    if (!snaps.length) { ttRow.classList.add('hidden'); return; }
+    ttRow.classList.remove('hidden');
+    const label = h('span', { class: 'chron-tt-label', text: 'Машина времени:' });
+    const sel = h('select', { class: 'input chron-tt-turn', title: 'Откатиться к снимку, сделанному перед завершением этого хода' },
+      ...snaps.map(sn => h('option', { value: String(sn.turn ?? sn.turnNumber ?? ''), text: `к ходу ${sn.turn ?? sn.turnNumber}${sn.label ? ' · ' + sn.label : ''}` })));
+    const btn = h('button', { class: 'btn btn-sm', text: 'Откатиться' });
+    btn.addEventListener('click', async () => {
+      const turn = Number(sel.value);
+      if (!Number.isFinite(turn) || typeof game.timeTravelTo !== 'function') return;
+      const ok = await game.timeTravelTo(turn);
+      if (ok) modal.close();
+    });
+    ttRow.append(label, sel, btn);
+  };
 
   const renderTimeline = () => {
     timelineEl.innerHTML = '';
@@ -214,6 +235,7 @@ export function openChronicleModal(game, opts = {}) {
     ],
   });
   renderTimeline();
+  renderTimeTravel();
   render();
   return modal;
 }

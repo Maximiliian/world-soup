@@ -1,7 +1,8 @@
 // Содержимое окна настроек: вкладки «Колода», «Черты», «Механика», «Интерфейс», рецепты супа и сброс по умолчанию.
 import { BALANCE, DEFAULT_SETTINGS } from '../config/balance.js';
 import { CARDS, TRAITS } from '../config/content.js';
-import { h, setTooltipsEnabled } from './dom.js';
+import { h, setTooltipsEnabled, toast } from './dom.js';
+import { downloadJSON, readJSONFile, pickFile } from '../core/save.js';
 
 function sliderRow(labelText, value, { min = 0, max = 100, step = 1, fmt = (v) => String(v), onInput, title = '' } = {}) {
   const range = h('input', { type: 'range', min, max, step, value: String(value), title });
@@ -31,6 +32,57 @@ const SETTINGS_TABS = [
   { id: 'mech', label: 'Механика' },
   { id: 'ui', label: 'Интерфейс' },
 ];
+
+// ------------------------------------------------------------ тема / карта / слои (п. 75, 76, 82, 106, 89)
+const THEME_OPTS = [
+  { id: 'auto', ru: 'Как в системе' }, { id: 'light', ru: 'Светлая' }, { id: 'dark', ru: 'Тёмная' },
+];
+const MAP_STYLE_OPTS = [
+  { id: 'atlas', ru: 'Атлас' }, { id: 'parchment', ru: 'Пергамент' }, { id: 'night', ru: 'Ночь' },
+  { id: 'political', ru: 'Политическая' }, { id: 'engraving', ru: 'Гравюра' },
+];
+const MAP_OVERLAY_OPTS = [
+  { id: 'biomes', ru: 'Биомы', title: 'Природные зоны: границы и названия' },
+  { id: 'spices', ru: 'Приправы', title: 'Тепловая карта ресурсов поверх карты' },
+  { id: 'trade', ru: 'Торговые пути', title: 'Пунктирные дуги торговых путей' },
+  { id: 'wonders', ru: 'Чудеса и столицы', title: 'Чудеса, столицы и форты' },
+  { id: 'disease', ru: 'Болезни', title: 'Очаги эпидемий' },
+];
+export const SETTINGS_EXPORT_KIND = 'ws-settings';
+function uiOf(s) { return s.ui || (s.ui = {}); }
+function applyThemeNow(s) {
+  if (typeof document === 'undefined') return;
+  const pref = (s.video && s.video.theme) || 'auto';
+  let dark = pref === 'dark';
+  if (pref === 'auto') { try { dark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches); } catch { dark = false; } }
+  document.documentElement.classList.toggle('theme-dark', dark);
+  document.documentElement.classList.toggle('theme-light', !dark);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+}
+export function exportSettings(settings) {
+  const d = DEFAULT_SETTINGS();
+  const copy = JSON.parse(JSON.stringify(settings || d));
+  downloadJSON(`world-soup-settings-${new Date().toISOString().slice(0, 10)}.json`, { kind: SETTINGS_EXPORT_KIND, version: 1, settings: copy });
+}
+// Импорт настроек: заменяет содержимое НА МЕСТЕ. Возвращает {ok, error?}.
+export function importSettingsObject(settings, obj) {
+  const raw = obj && obj.kind === SETTINGS_EXPORT_KIND ? obj.settings : (obj && obj.settings ? obj.settings : obj);
+  if (!raw || typeof raw !== 'object') return { ok: false, error: 'Это не файл настроек World Soup.' };
+  const d = DEFAULT_SETTINGS();
+  for (const k of ['cards', 'traits', 'mechanics', 'audio', 'video', 'ui']) {
+    const src = raw[k];
+    if (!src || typeof src !== 'object') continue;
+    const dst = settings[k] || (settings[k] = {});
+    for (const key of Object.keys(dst)) delete dst[key];
+    Object.assign(dst, d[k] || {}, src);
+  }
+  // Значения карт/черт — числа в диапазоне 0..100.
+  for (const c of CARDS) settings.cards[c.id] = Math.max(0, Math.min(100, Number(settings.cards[c.id]) || 0));
+  for (const t of TRAITS) settings.traits[t.id] = Math.max(0, Math.min(100, Number(settings.traits[t.id]) || 0));
+  applyThemeNow(settings);
+  applyMotionPreference(settings);
+  return { ok: true };
+}
 
 // ------------------------------------------------------------ reduced motion (п. 124)
 let _motionPref = 'auto';
@@ -179,10 +231,52 @@ export function renderSettings(game, onChange, { onReset } = {}) {
       b.addEventListener('click', () => setTab(t.id));
       tabs.appendChild(b);
     }
+    wrap.appendChild(buildSearchBar());
     wrap.appendChild(tabs);
     buildRecipeBar();
     buildPanes();
     setTab(active);
+    applySearch();
+  };
+
+  // ---- Поиск по настройкам (п. 99): фильтрует строки во всех вкладках сразу
+  let searchQ = '';
+  const buildSearchBar = () => {
+    const bar = h('div', { class: 'settings-search' });
+    const inp = h('input', { class: 'input grow', type: 'search', placeholder: 'Поиск по настройкам: катастрофа, тема, звук, карта…', autocomplete: 'off', 'aria-label': 'Поиск по настройкам', value: searchQ });
+    inp.addEventListener('input', () => { searchQ = inp.value; applySearch(); });
+    const clr = h('button', { class: 'btn btn-sm', type: 'button', text: '✕', title: 'Очистить поиск' });
+    clr.addEventListener('click', () => { searchQ = ''; inp.value = ''; applySearch(); inp.focus(); });
+    bar.append(inp, clr);
+    return bar;
+  };
+  const applySearch = () => {
+    const q = searchQ.trim().toLowerCase();
+    wrap.classList.toggle('searching', !!q);
+    let total = 0;
+    for (const k of Object.keys(panes)) {
+      const p = panes[k];
+      let hits = 0;
+      for (const child of Array.from(p.children)) {
+        const isTitle = child.classList.contains('section-title');
+        if (!child.matches('.slider-row, .form-row, .settings-links')) { child.classList.toggle('hidden', !!q); continue; }
+        const txt = (child.textContent || '').toLowerCase();
+        const ok = !q || txt.includes(q) || (child.dataset.slabel || '').toLowerCase().includes(q);
+        child.classList.toggle('hidden', !ok);
+        if (ok) hits++;
+      }
+      total += hits;
+      p.classList.toggle('hidden', q ? hits === 0 : k !== active);
+      for (const t of Array.from(p.querySelectorAll('.section-title'))) {
+        if (!q) { t.classList.remove('hidden'); continue; }
+        let sib = t.nextElementSibling, shown = false;
+        while (sib && !sib.classList.contains('section-title')) { if (sib.matches('.slider-row, .form-row, .settings-links') && !sib.classList.contains('hidden')) { shown = true; break; } sib = sib.nextElementSibling; }
+        t.classList.toggle('hidden', !shown);
+      }
+    }
+    if (q && total === 0) {
+      if (!wrap.querySelector('.settings-no-hits')) wrap.appendChild(h('div', { class: 'empty-list settings-no-hits', text: 'Ничего не найдено. Попробуйте «звук», «катастрофа», «тема», «карта», «слои».' }));
+    } else { const nh = wrap.querySelector('.settings-no-hits'); if (nh) nh.remove(); }
   };
 
   const pane = (id) => {
@@ -199,6 +293,7 @@ export function renderSettings(game, onChange, { onReset } = {}) {
       b.setAttribute('aria-selected', on ? 'true' : 'false');
     }
     for (const k of Object.keys(panes)) panes[k].classList.toggle('hidden', k !== id);
+    applySearch();
   };
 
   // ---- Рецепты супа: пресеты, «Случайный суп» и возврат к умолчанию рядом с ползунками
@@ -307,21 +402,32 @@ export function renderSettings(game, onChange, { onReset } = {}) {
       wrap.appendChild(p);
     }
 
-    // ---- Интерфейс: звук и изображение
+    // ---- Интерфейс: звук, изображение, тема, карта, слои, подсказки
     {
       const p = pane('ui');
+      const aud = s.audio || (s.audio = {});
+      const vid = s.video || (s.video = {});
+      const u = uiOf(s);
       p.appendChild(section('Звук'));
-      const aud = s.audio;
-      p.appendChild(sliderRow('Громкость', aud.volume, {
+      p.appendChild(sliderRow('Громкость', aud.volume ?? 1, {
         min: 0, max: 1, step: 0.05, fmt: (v) => `${Math.round(v * 100)}%`,
         onInput: (v) => { aud.volume = v; onChange && onChange(); },
       }));
-      p.appendChild(checkRow('Общий звук', aud.master, (v) => { aud.master = v; onChange && onChange(); }));
-      p.appendChild(checkRow('Эффекты', aud.sfx, (v) => { aud.sfx = v; onChange && onChange(); }));
+      p.appendChild(checkRow('Общий звук', aud.master !== false, (v) => { aud.master = v; onChange && onChange(); }));
+      p.appendChild(checkRow('Эффекты', aud.sfx !== false, (v) => { aud.sfx = v; onChange && onChange(); }));
+      p.appendChild(sliderRow('Громкость эффектов', aud.sfxVolume ?? 1, {
+        min: 0, max: 1, step: 0.05, fmt: (v) => `${Math.round(v * 100)}%`,
+        onInput: (v) => { aud.sfxVolume = v; onChange && onChange(); },
+      }));
+      p.appendChild(sliderRow('Громкость музыки', aud.musicVolume ?? 0, {
+        min: 0, max: 1, step: 0.05, fmt: (v) => `${Math.round(v * 100)}%`,
+        onInput: (v) => { aud.musicVolume = v; onChange && onChange(); },
+      }));
+      p.appendChild(checkRow('Тихий час (не шуметь ночью)', !!aud.quietHour, (v) => { aud.quietHour = v; onChange && onChange(); }));
+      p.appendChild(checkRow('Вибрация на телефоне', aud.vibrate !== false, (v) => { aud.vibrate = v; onChange && onChange(); }));
 
-      p.appendChild(section('Изображение'));
-      const vid = s.video;
-      p.appendChild(sliderRow('Масштаб интерфейса', vid.uiScale, {
+      p.appendChild(section('Изображение и тема'));
+      p.appendChild(sliderRow('Масштаб интерфейса', vid.uiScale ?? 1, {
         min: BALANCE.video.minUiScale, max: BALANCE.video.maxUiScale, step: 0.05,
         fmt: (v) => `${Number(v).toFixed(2)}×`,
         onInput: (v) => { vid.uiScale = v; onChange && onChange(); },
@@ -330,6 +436,10 @@ export function renderSettings(game, onChange, { onReset } = {}) {
       for (const v of [30, 60, 120, 0]) fpsSel.appendChild(h('option', { value: String(v), text: v === 0 ? 'Без ограничения' : `${v} FPS`, selected: Number(vid.fpsLimit) === v }));
       fpsSel.addEventListener('change', () => { vid.fpsLimit = Number(fpsSel.value); onChange && onChange(); });
       p.appendChild(h('div', { class: 'form-row' }, h('label', { text: 'Ограничение кадров' }), fpsSel));
+      // Тема интерфейса (п. 76): авто / светлая / тёмная.
+      const themeSel = h('select', {}, THEME_OPTS.map(o => h('option', { value: o.id, text: o.ru, selected: (vid.theme || 'auto') === o.id })));
+      themeSel.addEventListener('change', () => { vid.theme = themeSel.value; applyThemeNow(s); onChange && onChange(); });
+      p.appendChild(h('div', { class: 'form-row' }, h('label', { text: 'Тема оформления', title: 'Светлая или тёмная панель; «Как в системе» следует настройке ОС' }), themeSel));
       // Уважение prefers-reduced-motion: системная настройка + ручной переключатель.
       p.appendChild(checkRow('Уменьшить движение (без анимаций и плавных переходов)', motionReduced(s), (v) => {
         vid.motion = v ? 'on' : 'off';
@@ -337,6 +447,40 @@ export function renderSettings(game, onChange, { onReset } = {}) {
         onChange && onChange();
       }, 'Отключает анимации карточек, тосты, вспышки и плавные переходы. Системная настройка «уменьшить движение» тоже учитывается.'));
       p.appendChild(h('div', { class: 'small muted', text: 'Системная настройка «уменьшить движение» учитывается автоматически; переключатель позволяет включить или отключить её вручную.' }));
+
+      p.appendChild(section('Карта и слои'));
+      const styleSel = h('select', {}, MAP_STYLE_OPTS.map(o => h('option', { value: o.id, text: o.ru, selected: (vid.mapStyle || 'atlas') === o.id })));
+      styleSel.addEventListener('change', () => {
+        vid.mapStyle = styleSel.value;
+        try { if (game.renderer && typeof game.renderer.setStyle === 'function') game.renderer.setStyle(styleSel.value); } catch { /* ignore */ }
+        onChange && onChange();
+      });
+      p.appendChild(h('div', { class: 'form-row' }, h('label', { text: 'Стиль карты', title: 'Оформление подложки карты (п. 75)' }), styleSel));
+      const ov = u.overlays || (u.overlays = {});
+      for (const o of MAP_OVERLAY_OPTS) {
+        p.appendChild(checkRow(`Слой: ${o.ru}`, !!ov[o.id], (v) => {
+          ov[o.id] = v;
+          try { if (game.renderer && typeof game.renderer.setOverlay === 'function') game.renderer.setOverlay(o.id, v); } catch { /* ignore */ }
+          onChange && onChange();
+        }, o.title));
+      }
+      p.appendChild(checkRow('Мини-карта в углу', u.minimap !== false, (v) => { u.minimap = v; onChange && onChange(); }, 'Маленькая карта всего мира; клик по ней переносит камеру в нужное место'));
+      p.appendChild(checkRow('Смена дня и ночи на карте', s.mechanics.dayNight === true, (v) => { s.mechanics.dayNight = v; onChange && onChange(); }, 'Лёгкое затемнение карты по игровому времени суток'));
+      p.appendChild(checkRow('Камера-режиссёр', !!u.director, (v) => { u.director = v; try { if (game.renderer) game.renderer.directorEnabled = v; } catch { /* ignore */ } onChange && onChange(); }, 'Камера сама наводится на важные события: эпохи, унии, катастрофы, основания (п. 89)'));
+      p.appendChild(checkRow('Режим стрима (скрыть лишние панели, крупные подписи)', !!u.streamMode, (v) => { u.streamMode = v; document.documentElement.classList.toggle('stream-mode', v); onChange && onChange(); }, 'Для показа партии зрителям или урока: прячет второстепенный хром и увеличивает карточку хода (п. 106)'));
+
+      p.appendChild(section('Подсказки и обучение'));
+      p.appendChild(checkRow('Квест новичка', u.questHidden !== true, (v) => { u.questHidden = !v; onChange && onChange(); }, 'Список первых шагов в углу экрана (п. 102)'));
+      p.appendChild(checkRow('Подсказки первого раза', u.hintsOff !== true, (v) => { u.hintsOff = !v; onChange && onChange(); }, 'Одноразовые советы при первом появлении ситуации (п. 104)'));
+      const links = h('div', { class: 'row gap wrap settings-links' });
+      const hk = h('button', { class: 'btn btn-sm', type: 'button', text: '⌨️ Горячие клавиши', title: 'Список всех горячих клавиш (п. 92)' });
+      hk.addEventListener('click', () => import('./rules.js').then(m => m.openHotkeysModal()));
+      const rb = h('button', { class: 'btn btn-sm', type: 'button', text: '📖 Книга правил', title: 'Глоссарий игры (п. 103)' });
+      rb.addEventListener('click', () => import('./rules.js').then(m => m.openRulesModal()));
+      const wn = h('button', { class: 'btn btn-sm', type: 'button', text: '✨ Что нового', title: 'Что изменилось в этой версии (п. 150)' });
+      wn.addEventListener('click', () => import('./rules.js').then(m => m.openWhatsNewModal(game)));
+      links.append(hk, rb, wn);
+      p.appendChild(links);
       wrap.appendChild(p);
     }
 
@@ -357,6 +501,23 @@ export function renderSettings(game, onChange, { onReset } = {}) {
       onChange && onChange();
       if (onReset) onReset(); else build();
     });
+    const expBtn = h('button', { class: 'btn', type: 'button', text: 'Экспорт настроек', title: 'Скачать все настройки (веса, правила, звук, изображение, интерфейс) в JSON' });
+    expBtn.addEventListener('click', () => { exportSettings(s); toast('Настройки выгружены в файл.', 'ok'); });
+    const impBtn = h('button', { class: 'btn', type: 'button', text: 'Импорт настроек', title: 'Загрузить настройки из JSON-файла' });
+    impBtn.addEventListener('click', async () => {
+      try {
+        const file = await pickFile('.json,application/json');
+        if (!file) return;
+        const obj = await readJSONFile(file);
+        const res = importSettingsObject(s, obj);
+        if (!res.ok) { toast(res.error, 'err'); return; }
+        recipeNote = 'Настройки загружены из файла.';
+        onChange && onChange();
+        build();
+        toast('Настройки импортированы.', 'ok');
+      } catch (err) { toast('Не удалось импортировать настройки: ' + (err && err.message ? err.message : err), 'err'); }
+    });
+    foot.append(expBtn, impBtn, resetBtn);
     foot.appendChild(resetBtn);
     wrap.appendChild(foot);
   };

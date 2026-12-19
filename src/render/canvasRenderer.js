@@ -1,7 +1,7 @@
 // Сглаженный Canvas-рендерер: биомы, территории, векторные берега, границы, подписи, форты, маркеры.
 // Все тяжёлые данные держим в offscreen-канвасах и перерисовываем только при изменениях (dirty-флаги).
 import { BALANCE } from '../config/balance.js';
-import { BIOME_COLORS } from '../config/content.js';
+import { BIOME_COLORS, BIOME_NAMES } from '../config/content.js';
 import { hexToRgb, withAlpha, lighten } from '../core/colors.js';
 import { chaikinClosed } from '../core/contours.js';
 import { clamp } from '../core/rng.js';
@@ -33,6 +33,36 @@ const RIVER_CLASSES = [
 ];
 const RIVER_CSS = 'rgba(48, 108, 168, 0.52)';
 const LAKE_CSS = 'rgba(40, 92, 140, 0.94)';
+
+// Стили (темы) карты (п. 75): «Атлас» (текущий светлый), «Пергамент», «Ночь», «Политическая», «Гравюра».
+// Меняют только палитру отрисовки (биомы, океан, заливки владений, чернила подписей) — логика не затрагивается.
+export const MAP_STYLES = [
+  { id: 'atlas', ru: 'Атлас', title: 'Классический светлый атлас' },
+  { id: 'parchment', ru: 'Пергамент', title: 'Старая карта, сепия' },
+  { id: 'night', ru: 'Ночь', title: 'Тёмная карта' },
+  { id: 'political', ru: 'Политическая', title: 'Плоские яркие цвета, как в учебнике' },
+  { id: 'engraving', ru: 'Гравюра', title: 'Ч/б штриховка с цветными границами' },
+];
+const MAP_STYLE_IDS = new Set(MAP_STYLES.map((s) => s.id));
+
+// Оверлеи-«кальки» (п. 82): включаются независимо от режима карты (политика/религии/происхождения/форты).
+export const MAP_OVERLAYS = [
+  { id: 'biomes', ru: 'Биомы', title: 'Природные зоны: границы и названия' },
+  { id: 'spices', ru: 'Приправы', title: 'Тепловая карта ресурсов (данные overlayData.spices)' },
+  { id: 'trade', ru: 'Торговые пути', title: 'Пунктирные дуги торговых путей (overlayData.trade)' },
+  { id: 'wonders', ru: 'Чудеса и столицы', title: 'Чудеса, столицы и форты (overlayData.wonders, nation.capital)' },
+  { id: 'disease', ru: 'Болезни', title: 'Очаги эпидемий (overlayData.disease)' },
+];
+const OVERLAY_IDS = new Set(MAP_OVERLAYS.map((o) => o.id));
+
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
+const lumOf = ([r, g, b]) => 0.3 * r + 0.59 * g + 0.11 * b;
+function mixRgb(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+function saturateRgb([r, g, b], k) {
+  const l = lumOf([r, g, b]);
+  return [clampByte(l + (r - l) * k), clampByte(l + (g - l) * k), clampByte(l + (b - l) * k)];
+}
+function clampByte(v) { return Math.max(0, Math.min(255, Math.round(v))); }
 
 function hash2(x, y) {
   let h = (x * 374761393 + y * 668265263) ^ 0x5f356495;
@@ -234,6 +264,19 @@ export class CanvasRenderer {
     this._terrVersion = 0;     // счётчик пересборок территорий (ключ кэша мини-карты, п. 81)
     this._miniCanvas = null; this._miniKey = ''; this._miniRect = null;
     this._modeFade = null;     // кроссфейд смены режима (п. 85)
+    // Стиль карты (п. 75) и оверлеи-кальки (п. 82)
+    this._style = 'atlas';
+    this._styleBiomeCache = new Map();
+    this._oceanCss = 'rgb(30,62,104)';
+    this._landBaseCss = 'rgb(148,178,106)';
+    this.overlays = { biomes: false, spices: false, trade: false, wonders: false, disease: false };
+    this.overlayData = { spices: null, trade: null, wonders: null, disease: null };
+    this._biomePath = null; this._biomePathKey = ''; this._biomeLabels = [];
+    this._overlayCanvas = null; this._overlayKey = '';
+    // Анимации событий (п. 78) и камера-режиссёр (п. 89)
+    this._fx = [];
+    this.directorEnabled = false;
+    this._director = null;
     this._buildStatic();
     this._recomputeBorders();
     this.resize();
@@ -311,6 +354,95 @@ export class CanvasRenderer {
     return now < this._fastDeadline;
   }
 
+  // ============================================================ стили карты (п. 75)
+  // Ключ настройки: settings.video.mapStyle (если задан), иначе this._style. См. MAP_STYLES.
+  _styleOf() {
+    const st = this.settings;
+    const s = st && st.video && st.video.mapStyle;
+    if (s && MAP_STYLE_IDS.has(s)) return s;
+    return MAP_STYLE_IDS.has(this._style) ? this._style : 'atlas';
+  }
+
+  // Палитра стиля: ocean/land + функция biome(b) → [r,g,b] (без учёта outdoor-карты рельефа).
+  _stylePaint(style) {
+    const bc = (b) => (BIOME_COLORS[b] ? BIOME_COLORS[b].slice() : [148, 178, 106]);
+    const SEPIA = [222, 198, 150], PAPER = [234, 226, 206], NIGHT_SEA = [12, 26, 48], NIGHT_LAND = [30, 44, 62];
+    const paint = { ocean: [30, 62, 104], land: [148, 178, 106], biome: null, sepia: false, ink: null };
+    if (style === 'parchment') {
+      paint.ocean = [168, 146, 106];
+      paint.land = [214, 192, 150];
+      paint.biome = (b) => {
+        const c = bc(b);
+        const m = mixRgb(c, SEPIA, 0.55);
+        return saturateRgb(m, 0.55).map((v) => 255 - (255 - v) * 0.86);
+      };
+      paint.sepia = true;
+      paint.ink = { fill: '#3a2a16', stroke: 'rgba(250, 240, 214, 0.86)' };
+    } else if (style === 'night') {
+      paint.ocean = [11, 24, 46];
+      paint.land = NIGHT_LAND;
+      paint.biome = (b) => {
+        const c = bc(b);
+        return mixRgb(c, NIGHT_SEA, 0.60).map((v) => v * 0.82);
+      };
+      paint.ink = { fill: '#eaf1ff', stroke: 'rgba(4, 8, 20, 0.9)' };
+    } else if (style === 'political') {
+      paint.ocean = [158, 202, 232];
+      paint.land = [232, 236, 216];
+      paint.biome = (b) => saturateRgb(bc(b), 1.45).map((v) => v * 0.5 + 128);
+      paint.ink = { fill: '#ffffff', stroke: 'rgba(10, 14, 28, 0.86)' };
+    } else if (style === 'engraving') {
+      paint.ocean = [228, 222, 204];
+      paint.land = PAPER;
+      paint.biome = (b) => {
+        const c = bc(b);
+        const l = lumOf(c);
+        const v = 196 + (l - 138) * 0.42;
+        return [v, v * 0.985, v * 0.952];
+      };
+      paint.ink = { fill: '#15130f', stroke: 'rgba(252, 250, 242, 0.9)' };
+    } else {
+      // atlas — текущий светлый вид
+      paint.biome = (b) => bc(b);
+    }
+    return paint;
+  }
+
+  // Смена стиля карты. Пересобирает подложку, палитру владений и подписи.
+  setStyle(id) {
+    if (!MAP_STYLE_IDS.has(id)) return false;
+    if (this.settings && this.settings.video) this.settings.video.mapStyle = id;
+    if (this._styleOf() === id && this._style === id) { this.requestRender(); return true; }
+    this._style = id;
+    this._styleBiomeCache.clear();
+    this._baseCanvas = null;
+    this._buildStatic();
+    this._fillCache.clear();
+    this._fillPaths = new Map(); this._borderPaths = new Map();
+    this._terrDirty = true; this._bordersDirty = true; this._labelsDirty = true;
+    this._labelDebounce = false;
+    this._overlayCanvas = null; this._overlayKey = '';
+    this._depthCanvas = null;
+    this._recomputeLabels();
+    this.requestRender();
+    return true;
+  }
+
+  // Оверлеи-кальки (п. 82): включить/выключить слой; opts — данные слоя (spices/trade/wonders/disease).
+  setOverlay(id, on, data = undefined) {
+    if (!OVERLAY_IDS.has(id)) return false;
+    this.overlays[id] = !!on;
+    if (data !== undefined) { this.overlayData[id] = data; this._overlayKey = ''; }
+    // «Политическая» тема при включённых кальках поверх политики всё равно рисует владения — ок.
+    this.requestRender();
+    return true;
+  }
+
+  setOverlays(map = {}) {
+    for (const [id, on] of Object.entries(map)) this.setOverlay(id, on);
+    return { ...this.overlays };
+  }
+
   // ------------------------------------------------------------ build static layers
   _buildStatic() {
     const w = this.world;
@@ -326,7 +458,10 @@ export class CanvasRenderer {
     // 1) Канвас биомов (логическая сетка) — потом растягивается с билинейным сглаживанием.
     //    Вода в этой канве заменяется базовым цветом суши, чтобы у берега не было синего ореола:
     //    океан рисуется отдельной заливкой, а этот слой накладывается только внутри векторного контура суши.
-    const LAND_BASE = [148, 178, 106];
+    const style = this._styleOf();
+    this._style = style;
+    const paint = this._stylePaint(style);
+    const LAND_BASE = paint.land;
     const bc = document.createElement('canvas');
     bc.width = gw; bc.height = gh;
     const bg = bc.getContext('2d');
@@ -334,9 +469,11 @@ export class CanvasRenderer {
     const data = img.data;
     const N = gw * gh;
     const R = new Float32Array(N), G = new Float32Array(N), B = new Float32Array(N);
+    const biomeRgb = [];
+    for (let b = 0; b <= 8; b++) biomeRgb[b] = paint.biome(b);
     for (let i = 0; i < N; i++) {
       const b = w.biomes[i];
-      const base = b && BIOME_COLORS[b] ? BIOME_COLORS[b] : LAND_BASE;
+      const base = b && biomeRgb[b] ? biomeRgb[b] : LAND_BASE;
       R[i] = base[0]; G[i] = base[1]; B[i] = base[2];
     }
     // Лёгкое сглаживание цветового поля биомов (2 прохода [1,2,1]/4 по горизонтали и вертикали):
@@ -371,9 +508,11 @@ export class CanvasRenderer {
     }
     bg.putImageData(img, 0, 0);
     this._biomeCanvas = bc;
-    this._landBaseCss = `rgb(${LAND_BASE.join(',')})`;
-    const ocean = BIOME_COLORS[0] || [30, 62, 104];
-    this._oceanCss = `rgb(${ocean.join(',')})`;
+    this._landBaseCss = `rgb(${LAND_BASE.map(Math.round).join(',')})`;
+    const ocean = paint.ocean;
+    this._oceanCss = `rgb(${ocean.map(Math.round).join(',')})`;
+    this._depthCanvas = null; this._depthKey = '';
+    this._biomePathKey = ''; this._miniKey = '';
 
     // 2) Векторные берега из polygons (мировые координаты).
     //    Один и тот же Path2D используется для заливки суши (evenodd: кольца-озёра остаются водой) и для обводки.
@@ -503,7 +642,17 @@ export class CanvasRenderer {
     const ter = this._terrainImg;
     if (ter && ter.naturalWidth > 0) {
       // без canvas-фильтра blur (на софтверном растре это дорого): мягкость даёт билинейное растяжение 2×
-      b.drawImage(ter, 0, 0, w.width, w.height);
+      // Стиль карты (п. 75) тонирует рельефную подложку: сепия/ночь/учебник/гравюра. Если filter не поддержан — рисуется как есть.
+      const filt = { parchment: 'sepia(0.9) saturate(0.72) brightness(1.04)', night: 'brightness(0.5) saturate(0.65) hue-rotate(180deg) invert(0.04)', political: 'saturate(1.7) brightness(1.12)', engraving: 'grayscale(1) contrast(1.18) brightness(1.22)', atlas: 'none' }[this._style] || 'none';
+      if (filt !== 'none') {
+        try {
+          b.filter = filt;
+          b.drawImage(ter, 0, 0, w.width, w.height);
+          b.filter = 'none';
+        } catch { b.drawImage(ter, 0, 0, w.width, w.height); }
+      } else {
+        b.drawImage(ter, 0, 0, w.width, w.height);
+      }
     } else {
       b.drawImage(this._biomeCanvas, 0, 0, w.width, w.height);
     }
@@ -564,6 +713,7 @@ export class CanvasRenderer {
   _rebuildPalette() {
     const w = this.world;
     const mode = this.mode;
+    const style = this._styleOf();
     const need = Math.max(w.nextIds.nation + 2, (this._palette?.length || 0) / 4);
     if (this._palette.length < need * 4) this._palette = new Uint8Array(need * 4 + 16);
     const pal = this._palette;
@@ -583,6 +733,17 @@ export class CanvasRenderer {
         else { rgb = [126, 134, 152]; a = 172; }
       } else if (mode === 'fort') {
         rgb = [206, 220, 246]; a = 28;
+      }
+      // Стиль карты (п. 75) тонирует заливки владений, не меняя логику и цвета данных.
+      if (mode !== 'fort') {
+        if (style === 'political') { rgb = saturateRgb(rgb, 1.35).map((v) => v * 0.5 + 128); a = 236; }
+        else if (style === 'parchment') { rgb = saturateRgb(mixRgb(rgb, [210, 180, 128], 0.42), 0.72); a = 196; }
+        else if (style === 'night') { rgb = mixRgb(rgb, [16, 28, 52], 0.38); a = 224; }
+        else if (style === 'engraving') {
+          // гравюра: территории почти прозрачной серой тушью, цвет остаётся за границами (см. render, шаг 4)
+          const l = lumOf(rgb);
+          rgb = [l, l, l]; a = 46;
+        }
       }
       pal[base] = rgb[0]; pal[base + 1] = rgb[1]; pal[base + 2] = rgb[2]; pal[base + 3] = a;
     }
@@ -1061,6 +1222,12 @@ export class CanvasRenderer {
         if (this._stepCamAnim(ts)) this._camAnim = null;
         this._dirty = true;
       }
+      // Камера-режиссёр (п. 89): возврат камеры после паузы у события
+      if (this._director) { this._stepDirector(ts); if (this._camAnim) this._dirty = true; }
+      // Анимации событий (п. 78): пока есть активные эффекты — кадр перерисовывается
+      if (this._fx && this._fx.length) this._dirty = true;
+      // Пульс оверлея болезней (п. 82) — лёгкая перерисовка, пока включён
+      if (this.overlays && this.overlays.disease && this.overlayData && this.overlayData.disease && this.overlayData.disease.length) this._dirty = true;
       // Жест/штрих закончился: один точный кадр (досчёт отложенной территории крупной нации + полное качество).
       if (ts >= this._fastDeadline) {
         if (this._terrPending) {
@@ -1114,6 +1281,11 @@ export class CanvasRenderer {
     const w = this.world;
     const st = this.settings;
     const vw = this.viewW, vh = this.viewH;
+    // Стиль карты (п. 75) мог смениться через settings.video.mapStyle — подхватываем и пересобираем подложку.
+    if (!this._exporting) {
+      const wantStyle = this._styleOf();
+      if (wantStyle !== this._style) this.setStyle(wantStyle);
+    }
     // Облегчённый кадр: во время жеста/штриха и на медленных устройствах (_lowDetail)
     // убираем дорогой растр — тень shadowBlur на весь мир, high-сглаживание и векторные берега.
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -1184,6 +1356,16 @@ export class CanvasRenderer {
       ctx.drawImage(this._biomeCanvas, 0, 0, w.width, w.height);
     }
 
+    // 1b. Глубины и берега (п. 87): оттенок океана по terrain.png (мелководье светлее, глубины темнее)
+    //     и тонкая линия прибоя у берегов. Только если есть рельефная подложка; в облегчённом кадре пропускаем.
+    const styleNow = this._style;
+    if (!fast && this._terrainImg && this._terrainImg.naturalWidth > 0 && this._hasPolygons) {
+      this._drawDepths(ctx, zoom, styleNow);
+    }
+    // 1c. Гравюра (п. 75): лёгкая косая штриховка по океану, чтобы тема читалась как гравюра.
+    if (styleNow === 'engraving' && !fast) this._drawEngravingSea(ctx, zoom);
+    // 1d. День/ночь стиля не трогают; пергамент/ночь — лёгкая рамка-виньетка у краёв подложки (в самом листе она уже есть)
+
     // 2. Территории: сглаженная векторная заливка (петли marching squares), обрезанная по векторному контуру берега
     if (this._fillPaths && this._fillPaths.size) {
       ctx.save();
@@ -1194,6 +1376,8 @@ export class CanvasRenderer {
       }
       ctx.restore();
     }
+    // 2b. Оверлеи-кальки (п. 82): биомы, приправы, торговые пути, чудеса/столицы, болезни
+    this._drawOverlays(ctx, zoom, fast, ts);
 
     // 3. Векторные берега (тонкая обводка «хрустящим» путём поверх подложки) — только при сильном приближении,
     //    когда увеличенная подложка начала бы размывать контур; в обычном масштабе контур уже в подложке.
@@ -1234,7 +1418,21 @@ export class CanvasRenderer {
         ctx.strokeStyle = 'rgba(10, 16, 28, 0.28)';
         ctx.lineWidth = 1.1 / zoom;
       }
-      for (const p of this._borderPaths.values()) ctx.stroke(p);
+      if (styleNow === 'engraving' && this.mode !== 'fort') {
+        // гравюра: границы владений цветные (цвет данных нации/религии/происхождения) — «цветные границы» темы
+        for (const [id, p] of this._borderPaths) {
+          const n = w.nations[id];
+          let col = n ? n.color : '#444444';
+          if (this.mode === 'origin') { const o = w.origins && w.origins[n && n.originId]; col = o ? o.color : '#666666'; }
+          else if (this.mode === 'faith') { const f = n && n.faithId && w.faiths ? w.faiths[n.faithId] : null; col = f ? f.color : '#666666'; }
+          const rgb = hexToRgb(col);
+          ctx.strokeStyle = `rgba(${Math.round(rgb[0] * 0.72)},${Math.round(rgb[1] * 0.72)},${Math.round(rgb[2] * 0.72)},0.92)`;
+          ctx.lineWidth = 2.1 / zoom;
+          ctx.stroke(p);
+        }
+      } else {
+        for (const p of this._borderPaths.values()) ctx.stroke(p);
+      }
     }
 
     // 5. Выделение: выбранная нация и нация под курсором
@@ -1317,6 +1515,8 @@ export class CanvasRenderer {
     // 8b. День и ночь (п. 88): очень мягкий оттенок карты по фазе партии («утро мира» → «сумерки»),
     //     отключаемый (settings.mechanics.dayNight / video.dayNight), в экспорт не попадает.
     if (!this._exporting) this._drawDayNight(ctx, vw, vh);
+    // 8c. Анимации событий (п. 78): кляксы, волны, трещины, вспышки — поверх карты, в экранных координатах.
+    if (!this._exporting) this._drawFx(ctx, vw, vh, ts);
 
     // 9. Иконки фортов, маркеров, призрак и подписи — в экранных координатах
     this._drawIconsAndLabels(ctx, ts);
@@ -1471,6 +1671,539 @@ export class CanvasRenderer {
     return true;
   }
 
+  // ============================================================ Глубины и берега (п. 87)
+  // Цветовой разбор terrain.png (яркость = высота/глубина): мелководье светлее, глубины темнее,
+  // у самой кромки суши — тонкая светлая линия прибоя. Результат кэшируется по (URL/style).
+  _drawDepths(ctx, zoom, style) {
+    const w = this.world;
+    const key = `${this._terrainUrl}|${style}`;
+    if (!this._depthCanvas || this._depthKey !== key) {
+      const img = this._terrainImg;
+      if (!img || !img.naturalWidth) return;
+      try {
+        const gw = w.gridW, gh = w.gridH, n = gw * gh;
+        const cv = document.createElement('canvas'); cv.width = gw; cv.height = gh;
+        const c = cv.getContext('2d');
+        const out = c.createImageData(gw, gh);
+        const data = out.data;
+        const biomes = w.biomes;
+        const isLand = (i) => biomes[i] !== 0;
+        // глубина океана: чем тёмнее пиксель рельефа под водой, тем глубже
+        // (terrain.png — 2× мира, каждая логическая клетка = 2×2 px; берём усреднённые значения 2×2)
+        const tw = img.naturalWidth, th = img.naturalHeight;
+        let tmp = null;
+        try {
+          const tc = document.createElement('canvas'); tc.width = gw; tc.height = gh;
+          const tx = tc.getContext('2d', { willReadFrequently: true });
+          tx.drawImage(img, 0, 0, gw, gh);
+          tmp = tx.getImageData(0, 0, gw, gh).data;
+        } catch { tmp = null; }
+        if (!tmp) return;
+        const sea = style === 'night' ? [6, 16, 36] : style === 'parchment' ? [124, 104, 72] : style === 'engraving' ? [176, 170, 152] : style === 'political' ? [130, 184, 222] : [22, 70, 104];
+        const shallow = style === 'night' ? [54, 110, 140] : style === 'parchment' ? [178, 158, 118] : style === 'engraving' ? [226, 220, 200] : style === 'political' ? [200, 230, 246] : [104, 186, 190];
+        for (let i = 0; i < n; i++) {
+          const p = i * 4;
+          if (isLand(i)) { data[p + 3] = 0; continue; }
+          const tx = (i % gw), ty = ((i / gw) | 0);
+          const r = tmp[p], g = tmp[p + 1], b = tmp[p + 2];
+          const l = (0.3 * r + 0.59 * g + 0.11 * b) / 255;
+          // на terrain.png океан синий и тёмный; суша (светлая) под водой не встречается
+          // нормализуемсиневу: чем меньше яркость, тем глубже
+          const depth = Math.max(0, Math.min(1, (l - 0.16) / 0.42));
+          const t = Math.pow(depth, 1.2);
+          data[p] = sea[0] + (shallow[0] - sea[0]) * t;
+          data[p + 1] = sea[1] + (shallow[1] - sea[1]) * t;
+          data[p + 2] = sea[2] + (shallow[2] - sea[2]) * t;
+          data[p + 3] = 255;
+        }
+        c.putImageData(out, 0, 0);
+        this._depthCanvas = cv; this._depthKey = key;
+      } catch { this._depthCanvas = null; this._depthKey = ''; return; }
+    }
+    // depth-канвас натягиваем на весь мир под «маской океана» (clip evenodd: прямоугольник минус суша).
+    ctx.save();
+    const mask = new Path2D();
+    mask.rect(0, 0, w.width, w.height);
+    if (this._hasPolygons) {
+      // добавляем кольца суши как отверстия: evenodd вырезает их из прямоугольника
+      for (const poly of (w.polygons || [])) {
+        for (const ring of poly) {
+          if (!ring || ring.length < 3) continue;
+          mask.moveTo(ring[0][0], ring[0][1]);
+          for (let k = 1; k < ring.length; k++) mask.lineTo(ring[k][0], ring[k][1]);
+          mask.closePath();
+        }
+      }
+    }
+    ctx.clip(mask, 'evenodd');
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(this._depthCanvas, 0, 0, w.width, w.height);
+    ctx.restore();
+    // Линия прибоя: светлая тонкая кромка у берегов (только на среднем/крупном плане, чтобы не рябило)
+    if (zoom >= 0.55 && this._hasPolygons) {
+      ctx.save();
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = style === 'night' ? 'rgba(150, 220, 235, 0.34)' : style === 'engraving' ? 'rgba(90, 84, 70, 0.35)' : 'rgba(236, 250, 255, 0.42)';
+      ctx.lineWidth = 2.2 / zoom;
+      ctx.stroke(this._coastPath);
+      ctx.restore();
+    }
+  }
+
+  // Гравюра: косая штриховка океана (только при среднем/крупном масштабе для скорости)
+  _drawEngravingSea(ctx, zoom) {
+    const w = this.world;
+    const step = 9 / Math.max(0.6, Math.min(2.2, zoom));
+    ctx.save();
+    if (this._hasPolygons) {
+      const mask = new Path2D();
+      mask.rect(0, 0, w.width, w.height);
+      for (const poly of (w.polygons || [])) {
+        for (const ring of poly) {
+          if (!ring || ring.length < 3) continue;
+          mask.moveTo(ring[0][0], ring[0][1]);
+          for (let k = 1; k < ring.length; k++) mask.lineTo(ring[k][0], ring[k][1]);
+          mask.closePath();
+        }
+      }
+      ctx.clip(mask, 'evenodd');
+    }
+    ctx.strokeStyle = 'rgba(90, 80, 60, 0.16)';
+    ctx.lineWidth = 0.8 / zoom;
+    ctx.beginPath();
+    for (let d = -w.height; d < w.width; d += step) {
+      ctx.moveTo(d, 0);
+      ctx.lineTo(d + w.height, w.height);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // ============================================================ Оверлеи-кальки (п. 82)
+  // Слои: biomes (границы и названия природных зон), spices (теплокарта ресурсов), trade (дуги путей),
+  // wonders (чудеса/столицы), disease (очаги болезней). Всё — в мировых координатах, поверх заливок, под подписями.
+  _allOverlaysOff() {
+    const o = this.overlays;
+    return !o || !(o.biomes || o.spices || o.trade || o.wonders || o.disease);
+  }
+
+  _drawOverlays(ctx, zoom, fast, ts) {
+    if (this._allOverlaysOff()) return;
+    const o = this.overlays;
+    if (o.biomes) this._drawBiomeOverlay(ctx, zoom, fast);
+    if (o.spices) this._drawSpiceOverlay(ctx, zoom);
+    if (o.trade) this._drawTradeOverlay(ctx, zoom);
+    if (o.wonders) this._drawWondersOverlay(ctx, zoom);
+    if (o.disease) this._drawDiseaseOverlay(ctx, zoom, ts);
+  }
+
+  // Границы природных зон (по сетке биомов): рёбра между клетками разных биомов + подписи зон.
+  _drawBiomeOverlay(ctx, zoom, fast) {
+    const w = this.world;
+    const gw = w.gridW, gh = w.gridH, cw = w.cellW, ch = w.cellH, biomes = w.biomes;
+    const key = `${w.mapId || ''}|${gw}x${gh}|b${this._terrVersion}`;
+    // Границы зон меняются только вместе с миром → кэшируем Path2D и подписи.
+    if (this._biomePathKey !== key || !this._biomePath) {
+      const path = new Path2D();
+      const add = (x1, y1, x2, y2) => { path.moveTo(x1, y1); path.lineTo(x2, y2); };
+      for (let y = 0; y < gh; y++) {
+        const row = y * gw;
+        for (let x = 0; x < gw; x++) {
+          const b = biomes[row + x];
+          if (b === 0) continue;
+          const x0 = x * cw, x1 = (x + 1) * cw, y0 = y * ch, y1 = (y + 1) * ch;
+          if (y > 0) { const nb = biomes[row - gw + x]; if (nb !== 0 && nb !== b) add(x0, y0, x1, y0); }
+          if (y < gh - 1) { const nb = biomes[row + gw + x]; if (nb !== 0 && nb !== b) add(x0, y1, x1, y1); }
+          if (x > 0) { const nb = biomes[row + x - 1]; if (nb !== 0 && nb !== b) add(x0, y0, x0, y1); }
+          if (x < gw - 1) { const nb = biomes[row + x + 1]; if (nb !== 0 && nb !== b) add(x1, y0, x1, y1); }
+        }
+      }
+      this._biomePath = path;
+      // Подписи: крупнейшие связные области каждого биома → метка в центре (упрощённо — центр масс).
+      const acc = new Map(); // biome → { sx, sy, n, minX, maxX, minY, maxY }
+      const seen = new Uint8Array(gw * gh);
+      const q = new Int32Array(gw * gh);
+      const comps = [];
+      for (let s = 0; s < gw * gh; s++) {
+        if (seen[s]) continue;
+        const b = biomes[s];
+        seen[s] = 1;
+        if (b === 0) continue;
+        let head = 0, tail = 0; q[tail++] = s;
+        let minX = gw, maxX = 0, minY = gh, maxY = 0;
+        while (head < tail) {
+          const cur = q[head++];
+          const cy = (cur / gw) | 0, cx = cur - cy * gw;
+          if (cx < minX) minX = cx; if (cx > maxX) maxX = cx;
+          if (cy < minY) minY = cy; if (cy > maxY) maxY = cy;
+          if (cx > 0) { const ni = cur - 1; if (!seen[ni] && biomes[ni] === b) { seen[ni] = 1; q[tail++] = ni; } }
+          if (cx < gw - 1) { const ni = cur + 1; if (!seen[ni] && biomes[ni] === b) { seen[ni] = 1; q[tail++] = ni; } }
+          if (cy > 0) { const ni = cur - gw; if (!seen[ni] && biomes[ni] === b) { seen[ni] = 1; q[tail++] = ni; } }
+          if (cy < gh - 1) { const ni = cur + gw; if (!seen[ni] && biomes[ni] === b) { seen[ni] = 1; q[tail++] = ni; } }
+        }
+        const e = acc.get(b) || { n: 0, minX: gw, maxX: -1, minY: gh, maxY: -1 };
+        e.n += tail;
+        if (minX < e.minX) e.minX = minX; if (maxX > e.maxX) e.maxX = maxX;
+        if (minY < e.minY) e.minY = minY; if (maxY > e.maxY) e.maxY = maxY;
+        acc.set(b, e);
+        comps.push({ b, count: tail, minX, maxX, minY, maxY });
+      }
+      comps.sort((a, c) => c.count - a.count);
+      const bestPer = new Map();
+      for (const c of comps) {
+        const cur = bestPer.get(c.b);
+        if (!cur || c.count > cur.count) bestPer.set(c.b, c);
+      }
+      const labels = [];
+      for (const [b, c] of bestPer) {
+        if (c.count < Math.max(4, gw * gh * 0.004)) continue;
+        // центр — середина ограничивающего прямоугольника, смещённая к «полюсу недоступности» упрощённо: центр bbox
+        const wx = (c.minX + c.maxX + 1) / 2 * cw;
+        const wy = (c.minY + c.maxY + 1) / 2 * ch;
+        labels.push({ name: BIOME_NAMES[b] || 'Зона', wx, wy, count: c.count });
+      }
+      labels.sort((a, c) => c.count - a.count);
+      this._biomeLabels = labels;
+      this._biomePathKey = key;
+    }
+    if (!fast && this._biomePath) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 250, 230, 0.62)';
+      ctx.lineWidth = 1.1 / zoom;
+      ctx.setLineDash([4 / zoom, 3 / zoom]);
+      ctx.stroke(this._biomePath);
+      ctx.restore();
+    }
+    // Подписи зон — в экранных координатах (рисуем в _drawIconsAndLabels через _drawOverlayLabels)
+  }
+
+  // Подписи биомных зон (вызывается из _drawIconsAndLabels после подписей наций)
+  _drawBiomeLabels(ctx) {
+    if (!this.overlays.biomes || !this._biomeLabels || !this._biomeLabels.length) return;
+    if (this.mode === 'fort') return;
+    const fs = 11;
+    ctx.save();
+    ctx.font = `italic 600 ${fs}px Georgia, "Times New Roman", serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const lb of this._biomeLabels) {
+      const p = this.worldToScreen(lb.wx, lb.wy);
+      if (p.x < -60 || p.y < -20 || p.x > this.viewW + 60 || p.y > this.viewH + 20) continue;
+      ctx.strokeStyle = 'rgba(10, 18, 26, 0.75)';
+      ctx.lineWidth = 2.6;
+      ctx.strokeText(lb.name, p.x, p.y);
+      ctx.fillStyle = 'rgba(255, 246, 214, 0.92)';
+      ctx.fillText(lb.name, p.x, p.y);
+    }
+    ctx.restore();
+  }
+
+  // Тепловая карта «приправ» (ресурсов): overlayData.spices = Float32Array|number[] по клеткам сетки (0..1)
+  // или { grid: Float32Array, min?, max? }. Ячейки с высоким значением подсвечиваются тёплым цветом.
+  _drawSpiceOverlay(ctx, zoom) {
+    const w = this.world;
+    const data = this.overlayData && this.overlayData.spices;
+    const grid = data && (data.grid || data);
+    if (!grid || !grid.length) return;
+    const gw = w.gridW, gh = w.gridH, cw = w.cellW, ch = w.cellH;
+    if (grid.length !== gw * gh) return;
+    const n = gw * gh;
+    let maxV = 0;
+    for (let i = 0; i < n; i++) { const v = +grid[i] || 0; if (v > maxV) maxV = v; }
+    if (maxV <= 0) return;
+    // рисуем в offscreen-сетке (дешевле, чем тысячи Rect) с кэшем по ссылке данных
+    const key = `sp|${this.mode}`;
+    if (!this._spiceCanvas || this._spiceSrc !== grid || this._spiceKey !== key) {
+      try {
+        const cv = document.createElement('canvas'); cv.width = gw; cv.height = gh;
+        const c = cv.getContext('2d');
+        const img = c.createImageData(gw, gh);
+        const d = img.data;
+        for (let i = 0; i < n; i++) {
+          const v = Math.max(0, Math.min(1, (+grid[i] || 0) / maxV));
+          const p = i * 4;
+          if (v <= 0.04) { d[p + 3] = 0; continue; }
+          // градиент: жёлтый → оранжевый → красно-коричневый (пряности)
+          const a = Math.min(1, 0.18 + v * 0.72);
+          d[p] = 255; d[p + 1] = Math.round(214 - 120 * v); d[p + 2] = Math.round(90 - 70 * v); d[p + 3] = Math.round(a * 255);
+        }
+        c.putImageData(img, 0, 0);
+        this._spiceCanvas = cv; this._spiceSrc = grid; this._spiceKey = key;
+      } catch { this._spiceCanvas = null; return; }
+    }
+    ctx.save();
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'low';
+    ctx.globalAlpha = 0.85;
+    ctx.drawImage(this._spiceCanvas, 0, 0, w.width, w.height);
+    ctx.restore();
+  }
+
+  // Торговые пути: overlayData.trade = [{ from:{x,y}|[x,y], to:{x,y}|[x,y], via?:[{x,y}], label? }]
+  // (или уже готовая палитра в виде дуг) — рисуем пунктирные дуги поверх заливки, под подписями.
+  _drawTradeOverlay(ctx, zoom) {
+    const list = this.overlayData && this.overlayData.trade;
+    if (!Array.isArray(list) || !list.length) return;
+    const pt = (q) => (Array.isArray(q) ? { x: q[0], y: q[1] } : q);
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.setLineDash([7 / zoom, 5 / zoom]);
+    ctx.lineWidth = 1.7 / zoom;
+    let idx = 0;
+    for (const r of list) {
+      if (!r) continue;
+      const a = pt(r.from || r.a || r.start), b = pt(r.to || r.b || r.end);
+      if (!a || !b || !Number.isFinite(a.x) || !Number.isFinite(b.x)) continue;
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 1) continue;
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      const bend = r.bend != null ? r.bend : Math.min(0.22, 60 / Math.max(60, dist)) * (idx % 2 ? -1 : 1);
+      const cx = mx - dy * bend, cy = my + dx * bend;
+      ctx.strokeStyle = r.color || 'rgba(255, 214, 130, 0.85)';
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.quadraticCurveTo(cx, cy, b.x, b.y);
+      ctx.stroke();
+      // стрелка на конце дуги
+      const t = 0.92;
+      const ex = (1 - t) * (1 - t) * a.x + 2 * (1 - t) * t * cx + t * t * b.x;
+      const ey = (1 - t) * (1 - t) * a.y + 2 * (1 - t) * t * cy + t * t * b.y;
+      const ang = Math.atan2(b.y - ey, b.x - ex);
+      const ah = Math.max(5, 7 / zoom * 0.9);
+      ctx.setLineDash([]);
+      ctx.fillStyle = r.color || 'rgba(255, 214, 130, 0.9)';
+      ctx.beginPath();
+      ctx.moveTo(b.x, b.y);
+      ctx.lineTo(b.x - ah * Math.cos(ang - 0.42), b.y - ah * Math.sin(ang - 0.42));
+      ctx.lineTo(b.x - ah * Math.cos(ang + 0.42), b.y - ah * Math.sin(ang + 0.42));
+      ctx.closePath();
+      ctx.fill();
+      ctx.setLineDash([7 / zoom, 5 / zoom]);
+      idx++;
+    }
+    ctx.restore();
+  }
+
+  // Чудеса и столицы: overlayData.wonders = [{ x, y, name, icon? }] + nation.capital = { x, y } (если заданы).
+  _drawWondersOverlay(ctx, zoom) {
+    const w = this.world;
+    const list = [];
+    const d = this.overlayData && this.overlayData.wonders;
+    if (Array.isArray(d)) for (const q of d) if (q && Number.isFinite(q.x) && Number.isFinite(q.y)) list.push({ x: q.x, y: q.y, name: q.name || 'Чудо', kind: 'wonder' });
+    // столицы наций (если мир их хранит: nation.capital = {x, y} или [x, y])
+    for (const n of Object.values(w.nations || {})) {
+      const cap = n && n.capital;
+      if (!cap) continue;
+      const x = Array.isArray(cap) ? cap[0] : cap.x, y = Array.isArray(cap) ? cap[1] : cap.y;
+      if (Number.isFinite(x) && Number.isFinite(y)) list.push({ x, y, name: n.name || 'Столица', kind: 'capital', color: n.color });
+    }
+    if (!list.length) return;
+    const rBase = clamp(7 + zoom * 1.6, 7, 13);
+    for (const q of list) {
+      if (q.kind === 'wonder') {
+        // чудеса: ромб с золотым ореолом
+        const r = rBase;
+        ctx.save();
+        ctx.translate(q.x, q.y);
+        const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 2.4);
+        g.addColorStop(0, 'rgba(255, 232, 150, 0.55)'); g.addColorStop(1, 'rgba(255, 232, 150, 0)');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r * 2.4, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#f7d777'; ctx.strokeStyle = '#3a2a10'; ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(0, -r); ctx.lineTo(r, 0); ctx.lineTo(0, r); ctx.lineTo(-r, 0); ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        ctx.restore();
+      } else {
+        // столица: звезда в цвете нации
+        const r = rBase * 0.9;
+        ctx.save();
+        ctx.translate(q.x, q.y);
+        ctx.fillStyle = q.color || '#ffe08a';
+        ctx.strokeStyle = 'rgba(10, 14, 24, 0.85)';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        for (let k = 0; k < 10; k++) {
+          const rad = k % 2 === 0 ? r : r * 0.45;
+          const a = -Math.PI / 2 + k * Math.PI / 5;
+          const px = Math.cos(a) * rad, py = Math.sin(a) * rad;
+          if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        ctx.restore();
+      }
+    }
+    this._wonderList = list;
+  }
+
+  // Очаги болезней: overlayData.disease = [{ x, y, radius, intensity? }] — пульсирующие фиолетовые ореолы.
+  _drawDiseaseOverlay(ctx, zoom, ts) {
+    const list = this.overlayData && this.overlayData.disease;
+    if (!Array.isArray(list) || !list.length) return;
+    const t = (ts || 0) / 1000;
+    for (const q of list) {
+      if (!q || !Number.isFinite(q.x) || !Number.isFinite(q.y)) continue;
+      const rad = Math.max(8, +q.radius || 28);
+      const pulse = 0.82 + 0.18 * Math.sin(t * 2.2 + q.x * 0.01);
+      const inten = Math.max(0.15, Math.min(1, q.intensity != null ? q.intensity : 0.7));
+      const g = ctx.createRadialGradient(q.x, q.y, rad * 0.1, q.x, q.y, rad * pulse);
+      g.addColorStop(0, `rgba(150, 70, 190, ${(0.42 * inten).toFixed(3)})`);
+      g.addColorStop(0.6, `rgba(120, 50, 160, ${(0.26 * inten).toFixed(3)})`);
+      g.addColorStop(1, 'rgba(120, 50, 160, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(q.x, q.y, rad * pulse, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = `rgba(214, 160, 240, ${(0.6 * inten).toFixed(3)})`;
+      ctx.lineWidth = 1.4 / zoom;
+      ctx.setLineDash([3 / zoom, 3 / zoom]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+
+  // ============================================================ Анимации событий (п. 78)
+  // addEventFx(type, x, y, opts): type = 'found' (чернильная клякса), 'crack' (трещина/раскол),
+  // 'union' (слияние цветов), 'religion' (волна), 'disaster' (тряска + вспышка), 'age' (свечение).
+  // Уважает prefers-reduced-motion и settings.video.eventFx === false. В экспорт не попадает.
+  addEventFx(type, x, y, opts = {}) {
+    if (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
+    const st = this.settings;
+    if (st && st.video && st.video.eventFx === false) return null;
+    const w = this.world;
+    if (!w) return null;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    // длительность по типу события
+    const dur = { found: 900, crack: 850, union: 1100, religion: 1200, disaster: 1100, age: 1400 }[type] || 800;
+    const fx = { type, x: Number.isFinite(x) ? x : w.width / 2, y: Number.isFinite(y) ? y : w.height / 2, t0: now, dur, color: opts.color || null, color2: opts.color2 || null, r: opts.radius || null };
+    this._fx.push(fx);
+    if (this._fx.length > 12) this._fx.splice(0, this._fx.length - 12);
+    // камера-режиссёр (п. 89): при важном событии плавно навести камеру и вернуться
+    if (this.directorEnabled && (type === 'age' || type === 'union' || type === 'disaster' || type === 'found')) {
+      this._directorFocus(fx);
+    }
+    const animate = () => this.requestRender();
+    if (typeof raf !== 'undefined') raf(animate); else animate();
+    return fx;
+  }
+
+  // Камера-режиссёр (п. 89): навестись на точку события (если она вне экрана или событие важное) и через ~2.2 с вернуться.
+  _directorFocus(fx) {
+    if (this._exporting || this._director) return;
+    const w = this.world;
+    const save = { x: this.cam.x, y: this.cam.y, zoom: this.cam.zoom };
+    const p = this.worldToScreen(fx.x, fx.y);
+    const margin = 120;
+    const visible = p.x > margin && p.y > margin && p.x < this.viewW - margin && p.y < this.viewH - margin;
+    if (visible) return; // событие и так на экране — не дёргаем камеру
+    const zTarget = Math.max(this.cam.zoom, Math.min(this.maxZoom, Math.max(this.minZoom * 1.1, 1.1)));
+    this._director = { save, until: (typeof performance !== 'undefined' ? performance.now() : Date.now()) + 2400, active: false };
+    this.flyToPoint(fx.x, fx.y, { zoom: zTarget, duration: 650 });
+  }
+
+  _stepDirector(now) {
+    const d = this._director;
+    if (!d) return;
+    if (!d.active) {
+      if (!this._camAnim) d.active = true; // долетели — ждём паузу
+      return;
+    }
+    if (now >= d.until && !this._camAnim) {
+      const s = d.save;
+      this._director = null;
+      this._startCameraAnim(this._clampedPos(s.x, s.y, s.zoom), 650);
+    }
+  }
+
+  _drawFx(ctx, vw, vh, ts) {
+    if (!this._fx || !this._fx.length) return;
+    const w = this.world;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const zoom = this.cam.zoom;
+    // world→screen
+    const toS = (x, y) => ({ x: (x - this.cam.x) * zoom + vw / 2, y: (y - this.cam.y) * zoom + vh / 2 });
+    ctx.save();
+    for (let i = this._fx.length - 1; i >= 0; i--) {
+      const f = this._fx[i];
+      const t = (now - f.t0) / f.dur;
+      if (t >= 1) { this._fx.splice(i, 1); continue; }
+      if (t < 0) continue;
+      const e = 1 - Math.pow(1 - t, 2); // ease-out
+      const p = toS(f.x, f.y);
+      if (f.type === 'found') {
+        // чернильная клякса при основании нации: расползающееся пятно цвета нации с мягким краем
+        const rad = (18 + 46 * e) * Math.max(0.7, Math.min(2.2, zoom * 0.9));
+        const a = (1 - t) * 0.55;
+        const col = f.color || '#5ad18a';
+        const g = ctx.createRadialGradient(p.x, p.y, rad * 0.15, p.x, p.y, rad);
+        g.addColorStop(0, withAlpha(col, a)); g.addColorStop(0.7, withAlpha(col, a * 0.6)); g.addColorStop(1, withAlpha(col, 0));
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, p.y, rad, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = withAlpha(col, a * 1.1); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(p.x, p.y, rad * 0.72, 0, Math.PI * 2); ctx.stroke();
+      } else if (f.type === 'religion') {
+        // расходящаяся волна при основании религии
+        const col = f.color || '#e6d18a';
+        for (let k = 0; k < 2; k++) {
+          const tt = e - k * 0.18;
+          if (tt <= 0) continue;
+          const rad = (12 + 80 * tt) * Math.max(0.7, Math.min(2.2, zoom * 0.9));
+          ctx.strokeStyle = withAlpha(col, (1 - t) * 0.7 * (1 - k * 0.35));
+          ctx.lineWidth = 3 * (1 - t * 0.5);
+          ctx.beginPath(); ctx.arc(p.x, p.y, rad, 0, Math.PI * 2); ctx.stroke();
+        }
+      } else if (f.type === 'union') {
+        // слияние цветов: два круга сходятся и сливаются
+        const c1 = f.color || '#e05a5a', c2 = f.color2 || '#5a9fe0';
+        const d = (34 * (1 - e)) * Math.max(0.7, Math.min(2, zoom * 0.9));
+        const rad = 20 * Math.max(0.8, Math.min(2, zoom * 0.9));
+        const a = (1 - t) * 0.6;
+        for (const [dx, col] of [[-d, c1], [d, c2]]) {
+          const g = ctx.createRadialGradient(p.x + dx, p.y, rad * 0.2, p.x + dx, p.y, rad);
+          g.addColorStop(0, withAlpha(col, a)); g.addColorStop(1, withAlpha(col, 0));
+          ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x + dx, p.y, rad, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.strokeStyle = withAlpha('#ffe6a0', a * 0.9); ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(p.x, p.y, rad * (0.7 + e * 0.7), 0, Math.PI * 2); ctx.stroke();
+      } else if (f.type === 'crack') {
+        // трещина по границе при расколе: ломаная с расхождением
+        const len = (30 + 46 * e) * Math.max(0.7, Math.min(2, zoom * 0.9));
+        ctx.strokeStyle = withAlpha('#ffb070', (1 - t) * 0.9);
+        ctx.lineWidth = 2.4 * (1 - t * 0.4);
+        ctx.lineJoin = 'miter';
+        ctx.beginPath();
+        const segs = 6;
+        for (let k = 0; k <= segs; k++) {
+          const yy = p.y - len / 2 + (len * k) / segs;
+          const xx = p.x + Math.sin(k * 2.3 + f.x * 0.01) * 7 * (0.4 + e);
+          if (k === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy);
+        }
+        ctx.stroke();
+        ctx.strokeStyle = withAlpha('#20140c', (1 - t) * 0.5); ctx.lineWidth = 1;
+        ctx.stroke();
+      } else if (f.type === 'disaster') {
+        // катастрофа: тёмно-красная вспышка-удар и короткая тряска карты
+        const shake = (1 - e) * 7 * Math.sin(t * 40);
+        ctx.translate(shake, shake * 0.6);
+        const rad = (20 + 64 * e) * Math.max(0.7, Math.min(2, zoom * 0.9));
+        const a = (1 - t) * 0.5;
+        const g = ctx.createRadialGradient(p.x, p.y, rad * 0.1, p.x, p.y, rad);
+        g.addColorStop(0, `rgba(255, 90, 60, ${a})`); g.addColorStop(0.6, `rgba(200, 40, 30, ${a * 0.5})`); g.addColorStop(1, 'rgba(120, 20, 20, 0)');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, p.y, rad, 0, Math.PI * 2); ctx.fill();
+      } else if (f.type === 'age') {
+        // свечение эпохи: тёплый золотой ореол и расходящееся кольцо
+        const a = (1 - t) * 0.45;
+        const rad = (50 + 150 * e);
+        const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, rad);
+        g.addColorStop(0, `rgba(255, 226, 150, ${a})`); g.addColorStop(1, 'rgba(255, 226, 150, 0)');
+        ctx.fillStyle = g; ctx.fillRect(0, 0, vw, vh);
+        ctx.strokeStyle = withAlpha(f.color || '#ffe29a', (1 - t) * 0.6); ctx.lineWidth = 3 * (1 - t * 0.5);
+        ctx.beginPath(); ctx.arc(p.x, p.y, rad, 0, Math.PI * 2); ctx.stroke();
+      }
+    }
+    ctx.restore();
+    if (this._fx.length) this._dirty = true;
+  }
+
   // Мягкий оттенок «времени суток» по ходу партии (п. 88). Период — 24 хода: утро → день → вечер → ночь.
   // Включение: settings.mechanics.dayNight === true (или settings.video.dayNight === true). По умолчанию выключено.
   _drawDayNight(ctx, vw, vh) {
@@ -1551,6 +2284,9 @@ export class CanvasRenderer {
       drawMarkerIcon(ctx, p.x, p.y, markerBaseR, this.ghost.icon || '★', this.ghost.color || '#f3c969');
       ctx.globalAlpha = 1;
     }
+
+    // --- Подписи зон биомов (оверлей «Биомы», п. 82) — под подписями наций
+    if (!this._exporting) this._drawBiomeLabels(ctx);
 
     // --- Подписи (Name Overlay). В экспорте PNG имена наций показываются по opts.labels (переключатель имён не мешает атласу)
     const showNames = this._exporting ? this._exportLabels !== false : !!st.mechanics.nameOverlay;
