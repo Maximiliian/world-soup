@@ -6,8 +6,10 @@ import { hexToRgb, withAlpha, lighten } from '../core/colors.js';
 import { chaikinClosed } from '../core/contours.js';
 import { clamp } from '../core/rng.js';
 import { MAP_INDEX } from '../core/mapdata.js';
+import { chronicleMarkdown, worldTotals } from '../core/chronicle.js';
 
 const INF = 1 << 30;
+const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // Кэш PNG-подложек рельефа (terrain.png) по URL: одна загрузка на карту за сессию.
 const TERRAIN_IMAGES = new Map();
@@ -3069,5 +3071,265 @@ export class CanvasRenderer {
       return null;
     }
     return res;
+  }
+
+  // ============================================================ Печатный «Атлас мира» (п. 84)
+  // Вёрстка для печати/PDF по итогам партии: страница-карта (тот же лист, что exportPng), страница-летопись,
+  // страница-рейтинг, список религий и происхождений. Возвращает HTML-документ с @media print (A4 альбомная,
+  // каждая страница — .page с разрывом). Печать/PDF — printAtlas(); скачать HTML — downloadAtlas().
+  _atlasStats() {
+    const w = this.world;
+    const owner = w.owner, biomes = w.biomes, n = w.nations || {};
+    const counts = new Map();
+    let total = 0;
+    for (let i = 0; i < owner.length; i++) {
+      const o = owner[i];
+      if (!o || !biomes[i]) continue;
+      counts.set(o, (counts.get(o) || 0) + 1);
+      total++;
+    }
+    const nations = [];
+    const faithAcc = new Map(), originAcc = new Map();
+    for (const nt of Object.values(n)) {
+      const area = counts.get(nt.id) || nt.area || 0;
+      const faith = nt.faithId && w.faiths ? w.faiths[nt.faithId] : null;
+      const origin = nt.originId && w.origins ? w.origins[nt.originId] : null;
+      nations.push({
+        name: nt.name, color: nt.color, area, share: total ? area / total : 0,
+        isTribe: !!nt.isTribe, leader: nt.leader ? nt.leader.name : '',
+        foundedTurn: nt.foundedTurn || null,
+        faith: faith ? faith.name : 'Без веры', origin: origin ? origin.name : '—',
+      });
+      const add = (map, key, color, name) => {
+        let e = map.get(key);
+        if (!e) { e = { name, color, area: 0, nations: [] }; map.set(key, e); }
+        e.area += area; e.nations.push(name);
+      };
+      add(faithAcc, faith ? faith.id : 'none', faith ? faith.color : '#7e8698', faith ? faith.name : 'Без веры');
+      add(originAcc, origin ? origin.id : 'none', origin ? origin.color : '#8c92a0', origin ? origin.name : 'Без происхождения');
+    }
+    nations.sort((a, b) => b.area - a.area || a.name.localeCompare(b.name));
+    const list = (m) => [...m.values()].sort((a, b) => b.area - a.area).map((e) => ({ ...e, share: total ? e.area / total : 0 }));
+    let summary = null;
+    try { summary = worldTotals(w); } catch { summary = null; }
+    return {
+      nations, total, faiths: list(faithAcc), origins: list(originAcc),
+      dead: (w.deadNations || []).map((d) => ({ name: d.name, color: d.color, endTurn: d.endTurn || d.deadTurn || null })),
+      forts: (w.forts || []).length, markers: (w.markers || []).length, summary,
+    };
+  }
+
+  // Мини-конвертер markdown летописи (chronicleMarkdown) в HTML для печатной страницы.
+  _atlasMdToHtml(md) {
+    const out = [];
+    let inList = false;
+    const closeList = () => { if (inList) { out.push('</ul>'); inList = false; } };
+    const inline = (s) => escHtml(s)
+      .replace(/&lt;strong&gt;/g, '<strong>') // на случай уже размеченного
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      .replace(/_(.+?)_/g, '<em>$1</em>');
+    const lines = String(md || '').split(/\r?\n/);
+    let tableRows = null;
+    const flushTable = () => {
+      if (!tableRows) return;
+      out.push('<table class="tbl"><thead><tr>' + tableRows[0].map((c) => `<th>${inline(c)}</th>`).join('') + '</tr></thead><tbody>');
+      for (let i = 2; i < tableRows.length; i++) out.push('<tr>' + tableRows[i].map((c) => `<td>${inline(c)}</td>`).join('') + '</tr>');
+      out.push('</tbody></table>');
+      tableRows = null;
+    };
+    for (const raw of lines) {
+      const line = raw.replace(/\s+$/, '');
+      if (/^\s*\|.*\|\s*$/.test(line)) {
+        closeList();
+        const cells = line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+        if (!tableRows) tableRows = []; tableRows.push(cells);
+        continue;
+      }
+      flushTable();
+      if (!line.trim()) { closeList(); continue; }
+      let m;
+      if ((m = /^#\s+(.+)/.exec(line))) { closeList(); out.push(`<h2>${inline(m[1])}</h2>`); continue; }
+      if ((m = /^##\s+(.+)/.exec(line))) { closeList(); out.push(`<h3>${inline(m[1])}</h3>`); continue; }
+      if ((m = /^###\s+(.+)/.exec(line))) { closeList(); out.push(`<h4>${inline(m[1])}</h4>`); continue; }
+      if ((m = /^\s{2,}-\s+(.+)/.exec(line))) { if (!inList) { out.push('<ul>'); inList = true; } out.push(`<li class="sub">${inline(m[1])}</li>`); continue; }
+      if ((m = /^-\s+(.+)/.exec(line))) { if (!inList) { out.push('<ul>'); inList = true; } out.push(`<li>${inline(m[1])}</li>`); continue; }
+      if (/^\s*[/_*]{1}/.test(line) && !/^[а-яa-z0-9]/i.test(line.trim())) { closeList(); out.push(`<p class="meta">${inline(line.trim())}</p>`); continue; }
+      closeList();
+      out.push(`<p>${inline(line)}</p>`);
+    }
+    flushTable(); closeList();
+    return out.join('\n');
+  }
+
+  // Собирает атлас: { html, filename, title, pages, mapPng, stats }.
+  // opts: { scale (1..3, по умолчанию 2), labels (true), style ('chronicle'|'dry'|...), title, include: {map, chronicle, rating, religions} }
+  buildAtlas(opts = {}) {
+    const w = this.world;
+    if (!w || typeof document === 'undefined') return null;
+    const stats = this._atlasStats();
+    const mapSheet = this.exportPng({
+      scope: 'world', scale: clamp(Number(opts.scale) || 2, 1, 3), legend: true, labels: opts.labels !== false,
+      title: opts.title, turnLabel: opts.turnLabel, epochLabel: opts.epochLabel,
+    });
+    const mapPng = mapSheet ? mapSheet.canvas.toDataURL('image/png') : '';
+    let ruTitle = '';
+    try { const rec = (MAP_INDEX || []).find((m) => m && m.id === w.mapId); if (rec && rec.titleRu) ruTitle = rec.titleRu; } catch { /* ignore */ }
+    const mapTitle = opts.title || ruTitle || w.mapTitle || w.mapId || 'Мир';
+    const epochInfo = w.epoch && BALANCE.ages ? BALANCE.ages[w.epoch] : null;
+    const epochLabel = opts.epochLabel != null ? opts.epochLabel : (epochInfo ? epochInfo.name : '');
+    const turnLabel = opts.turnLabel || `Ход ${w.turnNumber || 1}`;
+    const seedText = w.seed != null ? ` · сид ${w.seed}` : '';
+    const dateText = new Date().toLocaleDateString('ru-RU');
+    const safeId = String(w.mapId || 'map').replace(/[^a-z0-9_-]+/gi, '-');
+    const filename = `world-soup-atlas-${safeId}-turn${w.turnNumber || 1}.html`;
+    const inc = { map: true, chronicle: true, rating: true, religions: true, ...(opts.include || {}) };
+    const pages = [];
+
+    // --- Страница 1: карта (атласный лист)
+    if (inc.map && mapPng) {
+      pages.push({
+        kind: 'map', title: 'Карта мира',
+        html: `<div class="page cover">
+  <div class="fig"><img src="${mapPng}" alt="${escHtml(mapTitle)}"></div>
+  <div class="credit">World Soup · ${escHtml(mapTitle)}${escHtml(seedText)} · ${escHtml(dateText)}</div>
+</div>`,
+      });
+    }
+
+    // --- Страница 2: летопись
+    if (inc.chronicle) {
+      let md = '';
+      try { md = chronicleMarkdown(w, { style: opts.style || 'chronicle' }); } catch { md = ''; }
+      pages.push({
+        kind: 'chronicle', title: 'Летопись мира',
+        html: `<div class="page text">
+  <h1>Летопись мира</h1>
+  <div class="sub">${escHtml(mapTitle)} · ${escHtml(turnLabel)}${epochLabel ? ' · ' + escHtml(epochLabel) : ''}</div>
+  <div class="md">${md ? this._atlasMdToHtml(md) : '<p class="meta">Событий пока нет.</p>'}</div>
+</div>`,
+      });
+    }
+
+    // --- Страница 3: рейтинг наций
+    if (inc.rating) {
+      const rows = stats.nations.map((r, i) => `<tr>
+  <td class="num">${i + 1}</td>
+  <td><span class="sw" style="background:${escHtml(r.color || '#888')}"></span>${escHtml(r.name)}${r.isTribe ? ' <span class="tag">племя</span>' : ''}</td>
+  <td class="num">${r.area}</td><td class="num">${(r.share * 100).toFixed(1)}%</td>
+  <td>${escHtml(r.faith || '—')}</td><td>${escHtml(r.origin || '—')}</td><td>${escHtml(r.leader || '—')}</td>
+  <td class="num">${r.foundedTurn != null ? r.foundedTurn : '—'}</td></tr>`).join('\n');
+      const deadRows = stats.dead.length
+        ? `<h3>Угасшие нации</h3><p class="dead">${stats.dead.map((d) => `<span class="sw" style="background:${escHtml(d.color || '#888')}"></span>${escHtml(d.name)}${d.endTurn != null ? ' <span class="meta">(ход ' + escHtml(d.endTurn) + ')</span>' : ''}`).join(' · ')}</p>`
+        : '';
+      pages.push({
+        kind: 'rating', title: 'Рейтинг наций',
+        html: `<div class="page text">
+  <h1>Рейтинг наций</h1>
+  <div class="sub">${escHtml(mapTitle)} · ${escHtml(turnLabel)} · наций на карте: ${stats.nations.length} · занято клеток: ${stats.total}</div>
+  <table class="tbl wide"><thead><tr><th>#</th><th>Нация</th><th class="num">Клеток</th><th class="num">Доля</th><th>Вера</th><th>Происхождение</th><th>Лидер</th><th class="num">Основана</th></tr></thead>
+  <tbody>${rows || '<tr><td colspan="8" class="meta">На карте пока никто не живёт.</td></tr>'}</tbody></table>
+  ${deadRows}
+  <p class="foot">Фортов: ${stats.forts} · маркеров: ${stats.markers}${stats.summary && stats.summary.events != null ? ' · событий летописи: ' + stats.summary.events : ''}</p>
+</div>`,
+      });
+    }
+
+    // --- Страница 4: религии и происхождения
+    if (inc.religions) {
+      const listHtml = (arr, title, empty) => `<h2>${title}</h2>` + (arr.length
+        ? `<table class="tbl"><thead><tr><th>Название</th><th class="num">Клеток</th><th class="num">Доля</th><th>Нации</th></tr></thead><tbody>${arr.map((e) => `<tr>
+  <td><span class="sw" style="background:${escHtml(e.color || '#888')}"></span>${escHtml(e.name)}</td>
+  <td class="num">${e.area}</td><td class="num">${(e.share * 100).toFixed(1)}%</td>
+  <td class="small">${escHtml(e.nations.slice(0, 8).join(', '))}${e.nations.length > 8 ? ' …' : ''}</td></tr>`).join('')}</tbody></table>`
+        : `<p class="meta">${empty}</p>`);
+      pages.push({
+        kind: 'religions', title: 'Религии и происхождения',
+        html: `<div class="page text">
+  <h1>Религии и происхождения</h1>
+  <div class="sub">${escHtml(mapTitle)} · ${escHtml(turnLabel)}</div>
+  <div class="cols">
+    <div>${listHtml(stats.faiths, 'Религии', 'Религий пока нет.')}</div>
+    <div>${listHtml(stats.origins, 'Происхождения', 'Происхождений пока нет.')}</div>
+  </div>
+</div>`,
+      });
+    }
+
+    const css = `
+@page { size: A4 landscape; margin: 8mm; }
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: #e9e4d6; color: #2a2118; font-family: Georgia, "Times New Roman", serif; }
+.page { width: 297mm; min-height: 210mm; padding: 12mm 14mm; margin: 10mm auto; background: #f7f1e3; box-shadow: 0 6px 24px rgba(30,24,12,0.25); page-break-after: always; break-after: page; position: relative; display: flex; flex-direction: column; overflow: hidden; }
+.page:last-child { page-break-after: auto; break-after: auto; }
+h1 { font-size: 22pt; margin: 0 0 2mm; color: #2c2114; letter-spacing: 0.01em; border-bottom: 0.6mm solid #b89a5e; padding-bottom: 2mm; }
+h2 { font-size: 14pt; margin: 5mm 0 2mm; color: #3a2a16; }
+h3 { font-size: 12pt; margin: 4mm 0 1.5mm; color: #4a3620; border-bottom: 0.2mm solid #c9b48a; padding-bottom: 0.8mm; }
+h4 { font-size: 10.5pt; margin: 3mm 0 1mm; }
+.sub { font-size: 10.5pt; color: #6b5a42; margin-bottom: 4mm; }
+.meta { color: #7a6a52; font-style: italic; font-size: 9.5pt; }
+.cover { align-items: center; justify-content: center; }
+.cover .fig { flex: 1; display: flex; align-items: center; justify-content: center; width: 100%; min-height: 0; }
+.cover .fig img { max-width: 100%; max-height: 170mm; object-fit: contain; box-shadow: 0 2mm 6mm rgba(20,14,4,0.3); }
+.credit { margin-top: 3mm; font-size: 9pt; color: #7a6a52; letter-spacing: 0.04em; }
+.md { flex: 1; font-size: 9.5pt; line-height: 1.42; column-count: 2; column-gap: 9mm; column-rule: 0.2mm solid #d8c8a4; }
+.md h2, .md h3 { break-after: avoid; }
+.md ul { margin: 0 0 2.2mm; padding-left: 5mm; }
+.md li { margin-bottom: 0.9mm; break-inside: avoid; }
+.md li.sub { list-style: circle; color: #5a4a34; font-size: 8.8pt; }
+.md p { margin: 0 0 1.6mm; }
+.tbl { width: 100%; border-collapse: collapse; font-size: 9.5pt; margin: 2mm 0 3mm; }
+.tbl th { text-align: left; font-weight: 700; color: #3a2a16; border-bottom: 0.4mm solid #b89a5e; padding: 1.2mm 1.6mm; }
+.tbl td { border-bottom: 0.15mm solid #d8c8a4; padding: 1.1mm 1.6mm; vertical-align: top; }
+.tbl tr { break-inside: avoid; }
+.tbl .num { text-align: right; white-space: nowrap; }
+.tbl.wide { font-size: 9.5pt; }
+.small { font-size: 8.4pt; color: #5a4a34; }
+.sw { display: inline-block; width: 3.2mm; height: 3.2mm; border: 0.2mm solid rgba(20,14,6,0.55); margin-right: 1.6mm; vertical-align: -0.4mm; }
+.tag { font-size: 8pt; color: #7a5a2a; border: 0.2mm solid #c9a86a; border-radius: 1mm; padding: 0 1mm; margin-left: 1mm; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 8mm; flex: 1; }
+.foot { margin-top: auto; font-size: 9pt; color: #6b5a42; border-top: 0.3mm solid #c9b48a; padding-top: 2mm; }
+.dead { font-size: 9.5pt; line-height: 1.5; }
+@media print { body { background: #fff; } .page { margin: 0; box-shadow: none; width: auto; min-height: 0; height: 194mm; padding: 4mm 6mm; background: #f7f1e3; -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+`;
+    const html = `<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><title>Атлас мира · ${escHtml(mapTitle)}</title><style>${css}</style></head>
+<body>
+${pages.map((p) => p.html).join('\n')}
+</body></html>`;
+    return { html, filename, title: `Атлас мира · ${mapTitle}`, pages: pages.map((p) => ({ kind: p.kind, title: p.title })), mapPng, stats };
+  }
+
+  // Печать атласа / сохранение в PDF: открывает окно с вёрсткой и вызывает печать (в диалоге — «Сохранить как PDF»).
+  // Возвращает true, если окно открылось (иначе — false; тогда используйте downloadAtlas).
+  printAtlas(opts = {}) {
+    const atlas = this.buildAtlas(opts);
+    if (!atlas || typeof window === 'undefined') return false;
+    let win = null;
+    try { win = window.open('', '_blank'); } catch { win = null; }
+    if (!win) return false;
+    try {
+      win.document.open();
+      win.document.write(atlas.html);
+      win.document.close();
+      win.focus();
+      const doPrint = () => { try { win.print(); } catch { /* пользователь закроет вручную */ } };
+      setTimeout(doPrint, 350);
+      return true;
+    } catch { return false; }
+  }
+
+  // Скачать печатный атлас как автономный HTML-файл (открывается в браузере, печатается в PDF через Ctrl+P).
+  downloadAtlas(opts = {}) {
+    const atlas = this.buildAtlas(opts);
+    if (!atlas) return null;
+    try {
+      const blob = new Blob([atlas.html], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = atlas.filename; a.style.display = 'none';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (err) { console.warn('Не удалось сохранить атлас:', err); return null; }
+    return atlas;
   }
 }
