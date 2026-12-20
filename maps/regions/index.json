@@ -1,0 +1,209 @@
+{
+  "version": 1,
+  "maps": [
+    {
+      "id": "earth",
+      "titleRu": "Земля",
+      "regionCount": 29,
+      "version": 1
+    },
+    {
+      "id": "europe",
+      "titleRu": "Европа",
+      "regionCount": 21,
+      "version": 1
+    },
+    {
+      "id": "flooded_earth",
+      "titleRu": "Земля после потопа",
+      "regionCount": 28,
+      "version": 1
+    },
+    {
+      "id": "afro_eurasia",
+      "titleRu": "Афро-Евразия",
+      "regionCount": 21,
+      "version": 1
+    },
+    {
+      "id": "north_sea",
+      "titleRu": "Северное море",
+      "regionCount": 34,
+      "version": 1
+    },
+    {
+      "id": "pangea",
+      "titleRu": "Пангея",
+      "regionCount": 18,
+      "version": 1
+    },
+    {
+      "id": "west_africa",
+      "titleRu": "Западная Африка",
+      "regionCount": 23,
+      "version": 1
+    },
+    {
+      "id": "north_america",
+      "titleRu": "Северная Америка",
+      "regionCount": 26,
+      "version": 1
+    },
+    {
+      "id": "mediterranean",
+      "titleRu": "Средиземноморье",
+      "regionCount": 35,
+      "version": 1
+    },
+    {
+      "id": "british_isles",
+      "titleRu": "Британские острова",
+      "regionCount": 21,
+      "version": 1
+    },
+    {
+      "id": "scandinavia",
+      "titleRu": "Скандинавия и Балтика",
+      "regionCount": 26,
+      "version": 1
+    },
+    {
+      "id": "iberia",
+      "titleRu": "Иберия и Магриб",
+      "regionCount": 23,
+      "version": 1
+    },
+    {
+      "id": "italy",
+      "titleRu": "Италия и Центральное Средиземноморье",
+      "regionCount": 28,
+      "version": 1
+    },
+    {
+      "id": "balkans",
+      "titleRu": "Балканы и Эгеида",
+      "regionCount": 33,
+      "version": 1
+    },
+    {
+      "id": "anatolia",
+      "titleRu": "Анатолия и Восточное Средиземноморье",
+      "regionCount": 34,
+      "version": 1
+    },
+    {
+      "id": "middle_east",
+      "titleRu": "Ближний Восток",
+      "regionCount": 31,
+      "version": 1
+    },
+    {
+      "id": "africa",
+      "titleRu": "Африка",
+      "regionCount": 26,
+      "version": 1
+    },
+    {
+      "id": "japan_korea",
+      "titleRu": "Япония и Корея",
+      "regionCount": 19,
+      "version": 1
+    },
+    {
+      "id": "south_america",
+      "titleRu": "Южная Америка",
+      "regionCount": 21,
+      "version": 1
+    },
+    {
+      "id": "central_america",
+      "titleRu": "Центральная Америка",
+      "regionCount": 21,
+      "version": 1
+    },
+    {
+      "id": "doggerland",
+      "titleRu": "Доггерленд (−70 м)",
+      "regionCount": 18,
+      "version": 1
+    },
+    {
+      "id": "sundaland",
+      "titleRu": "Сундаланд (−70 м)",
+      "regionCount": 21,
+      "version": 1
+    },
+    {
+      "id": "nile",
+      "titleRu": "Нил и дельта",
+      "regionCount": 18,
+      "version": 1
+    },
+    {
+      "id": "mesopotamia",
+      "titleRu": "Междуречье",
+      "regionCount": 18,
+      "version": 1
+    },
+    {
+      "id": "indus",
+      "titleRu": "Инд",
+      "regionCount": 18,
+      "version": 1
+    },
+    {
+      "id": "huanghe",
+      "titleRu": "Хуанхэ и Янцзы",
+      "regionCount": 18,
+      "version": 1
+    },
+    {
+      "id": "danube_rhine",
+      "titleRu": "Дунай и Рейн",
+      "regionCount": 27,
+      "version": 1
+    },
+    {
+      "id": "aegean",
+      "titleRu": "Эгейское море",
+      "regionCount": 19,
+      "version": 1
+    },
+    {
+      "id": "iceland_atlantic",
+      "titleRu": "Исландия и Северная Атлантика",
+      "regionCount": 16,
+      "version": 1
+    },
+    {
+      "id": "japan_archipelago",
+      "titleRu": "Японский архипелаг",
+      "regionCount": 15,
+      "version": 1
+    },
+    {
+      "id": "silk_road",
+      "titleRu": "Шёлковый путь",
+      "regionCount": 29,
+      "version": 1
+    },
+    {
+      "id": "europe_70m",
+      "titleRu": "Европа +70 м",
+      "regionCount": 22,
+      "version": 1
+    },
+    {
+      "id": "europe_iceage",
+      "titleRu": "Европа ледникового периода",
+      "regionCount": 29,
+      "version": 1
+    },
+    {
+      "id": "mediterranean_70m",
+      "titleRu": "Средиземноморье +70 м",
+      "regionCount": 24,
+      "version": 1
+    }
+  ]
+}

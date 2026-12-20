@@ -17,6 +17,7 @@ const COPY_DIRS = [
   ['src', 'src'],
   ['icons', 'icons'],
   ['maps/processed', 'maps/processed'],
+  ['maps/regions', 'maps/regions'],
 ];
 
 function rmrf(p) { fs.rmSync(p, { recursive: true, force: true }); }
@@ -94,6 +95,8 @@ const precache = ['./'];
 for (const rel of allFiles) {
   if (rel === 'sw.js') continue;
   if (rel.startsWith('maps/processed/') && rel !== 'maps/processed/index.json') continue;
+  // Реестры регионов (маски) — как и карты: в precache только index.json, остальное кэшируется по мере скачивания.
+  if (rel.startsWith('maps/regions/') && rel !== 'maps/regions/index.json' && rel !== 'maps/regions/cultures.json') continue;
   precache.push(rel);
 }
 

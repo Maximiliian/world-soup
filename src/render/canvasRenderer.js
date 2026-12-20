@@ -220,6 +220,200 @@ export function drawMarkerIcon(ctx, cx, cy, r, glyph = '★', color = '#f3c969',
   ctx.restore();
 }
 
+// ---------------------------------------------------------------- чудеса света (задача 17): компактные векторные иллюстрации
+// Рисуются в экранных координатах: size — сторона маркера в CSS-px (экранно-постоянная), art — ключ иллюстрации из BALANCE.wonders.list[].art.
+export function drawWonderIcon(ctx, cx, cy, size, art = 'palace', opts = {}) {
+  const hover = !!opts.hover;
+  const half = size / 2;
+  const rr = (x, y, w, h, r) => {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  };
+  ctx.save();
+  ctx.translate(cx, cy);
+  // Ореол: не больше ~1.5 радиуса маркера (в hover — 1.75), без пятен на полкарты.
+  const haloMult = BALANCE.wonders.marker && BALANCE.wonders.marker.haloMult ? BALANCE.wonders.marker.haloMult : 1.5;
+  const haloR = half * (hover ? Math.min(1.8, haloMult + 0.25) : haloMult);
+  const hg = ctx.createRadialGradient(0, 0, half * 0.55, 0, 0, haloR);
+  hg.addColorStop(0, hover ? 'rgba(255,238,176,0.5)' : 'rgba(255,224,148,0.3)');
+  hg.addColorStop(0.65, hover ? 'rgba(255,226,150,0.2)' : 'rgba(255,224,148,0.1)');
+  hg.addColorStop(1, 'rgba(255,224,148,0)');
+  ctx.fillStyle = hg;
+  ctx.beginPath(); ctx.arc(0, 0, haloR, 0, Math.PI * 2); ctx.fill();
+  // Лёгкая рамка-подложка в палитре World Soup (тёмный морской + золото).
+  if (hover) {
+    rr(-half - 1.5, -half - 1.5, size + 3, size + 3, half * 0.4);
+    ctx.strokeStyle = 'rgba(255,236,170,0.55)'; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+  const bg = ctx.createLinearGradient(0, -half, 0, half);
+  if (hover) { bg.addColorStop(0, '#2b5866'); bg.addColorStop(1, '#143540'); }
+  else { bg.addColorStop(0, '#1a3d48'); bg.addColorStop(1, '#0b1e26'); }
+  rr(-half, -half, size, size, half * 0.32);
+  ctx.fillStyle = bg; ctx.fill();
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = hover ? '#fff0b8' : '#eccb78';
+  ctx.lineWidth = hover ? 2.1 : 1.7;
+  ctx.stroke();
+  rr(-half + 2.8, -half + 2.8, size - 5.6, size - 5.6, half * 0.24);
+  ctx.strokeStyle = hover ? 'rgba(255,246,200,0.42)' : 'rgba(255,240,190,0.24)';
+  ctx.lineWidth = 0.8; ctx.stroke();
+  // Иллюстрация (нормированные координаты [-1, 1]).
+  ctx.save();
+  rr(-half * 0.78, -half * 0.78, size * 0.78, size * 0.78, half * 0.2);
+  ctx.clip();
+  const sc = half * 0.72;
+  ctx.scale(sc, sc);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  const IVORY = '#f6ecd2', GOLD = '#f2c96b', GOLD_D = '#d99a3e', TEAL = '#7fd0dc', LEAF = '#8fd07a', LEAF_D = '#5fae62', INK = '#12303a', ROSE = '#e78a72', BRONZE = '#e8b06a';
+  const poly = (pts, fill, stroke = INK, lw = 0.08) => {
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.closePath();
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); }
+  };
+  const rect = (x, y, w, h, fill, stroke = null, lw = 0.06) => {
+    ctx.beginPath(); ctx.rect(x, y, w, h);
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); }
+  };
+  const circle = (x, y, r, fill, stroke = null, lw = 0.06) => {
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); }
+  };
+  const line = (x1, y1, x2, y2, stroke, lw = 0.08) => {
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+    ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke();
+  };
+  switch (art) {
+    case 'wall': {
+      // Великая стена: зубчатая стена с воротами
+      for (let i = 0; i < 5; i++) rect(-0.95 + i * 0.42, -0.34, 0.24, 0.32, GOLD, INK, 0.07);
+      rect(-0.95, -0.02, 1.9, 0.74, '#ecc58a', INK, 0.08);
+      line(-0.95, 0.3, 0.95, 0.3, 'rgba(18,48,58,0.5)', 0.06);
+      line(-0.48, 0.3, -0.48, 0.72, 'rgba(18,48,58,0.5)', 0.06);
+      line(0.48, 0.3, 0.48, 0.72, 'rgba(18,48,58,0.5)', 0.06);
+      ctx.beginPath(); ctx.moveTo(-0.26, 0.72); ctx.lineTo(-0.26, 0.42); ctx.arc(0, 0.42, 0.26, Math.PI, 0); ctx.lineTo(0.26, 0.72); ctx.closePath();
+      ctx.fillStyle = INK; ctx.fill();
+      break;
+    }
+    case 'lighthouse': {
+      // Александрийский маяк: башня с фонарём и лучами
+      poly([[-0.8, 0.88], [0.8, 0.88], [0.46, 0.6], [-0.46, 0.6]], '#5f8a8f', INK, 0.07);
+      poly([[-0.26, -0.34], [0.26, -0.34], [0.46, 0.62], [-0.46, 0.62]], IVORY, INK, 0.08);
+      poly([[-0.33, 0.04], [0.33, 0.04], [0.39, 0.24], [-0.39, 0.24]], ROSE, null);
+      poly([[-0.41, 0.4], [0.41, 0.4], [0.45, 0.56], [-0.45, 0.56]], ROSE, null);
+      rect(-0.42, -0.46, 0.84, 0.14, GOLD_D, INK, 0.07);
+      rect(-0.22, -0.78, 0.44, 0.34, GOLD, INK, 0.07);
+      circle(0, -0.61, 0.11, '#fff6c0');
+      poly([[-0.3, -0.78], [0.3, -0.78], [0, -1.0]], GOLD_D, INK, 0.07);
+      line(-0.34, -0.62, -0.85, -0.78, '#ffe9a6', 0.1);
+      line(-0.34, -0.56, -0.85, -0.46, 'rgba(255,233,166,0.85)', 0.08);
+      line(0.34, -0.62, 0.85, -0.78, '#ffe9a6', 0.1);
+      line(0.34, -0.56, 0.85, -0.46, 'rgba(255,233,166,0.85)', 0.08);
+      break;
+    }
+    case 'library': {
+      // Великая библиотека: раскрытая книга с закладкой
+      ctx.beginPath(); ctx.moveTo(0, -0.22); ctx.quadraticCurveTo(-0.45, -0.54, -0.94, -0.34);
+      ctx.lineTo(-0.94, 0.48); ctx.quadraticCurveTo(-0.45, 0.3, 0, 0.64); ctx.closePath();
+      ctx.fillStyle = IVORY; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 0.08; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, -0.22); ctx.quadraticCurveTo(0.45, -0.54, 0.94, -0.34);
+      ctx.lineTo(0.94, 0.48); ctx.quadraticCurveTo(0.45, 0.3, 0, 0.64); ctx.closePath();
+      ctx.fillStyle = IVORY; ctx.fill(); ctx.stroke();
+      line(0, -0.22, 0, 0.64, GOLD_D, 0.1);
+      for (let i = 0; i < 3; i++) {
+        const y = -0.12 + i * 0.2;
+        line(-0.78, y, -0.2, y + 0.09, '#5aa7b5', 0.07);
+        line(0.2, y + 0.09, 0.78, y, '#5aa7b5', 0.07);
+      }
+      rect(0.28, -0.46, 0.13, 0.44, ROSE, INK, 0.06);
+      break;
+    }
+    case 'great_temple':
+    case 'temple': {
+      // Великий храм: фронтон, колонны, ступени
+      rect(-0.95, 0.64, 1.9, 0.2, GOLD_D, INK, 0.07);
+      rect(-0.82, 0.48, 1.64, 0.16, GOLD, INK, 0.06);
+      for (const x of [-0.63, -0.27, 0.09, 0.45]) rect(x, -0.06, 0.18, 0.54, IVORY, INK, 0.06);
+      rect(-0.84, -0.22, 1.68, 0.16, GOLD, INK, 0.07);
+      poly([[-0.94, -0.22], [0.94, -0.22], [0, -0.86]], GOLD, INK, 0.08);
+      poly([[-0.56, -0.29], [0.56, -0.29], [0, -0.68]], TEAL, null);
+      break;
+    }
+    case 'colossus': {
+      // Колосс: статуя с факелом
+      rect(-0.5, 0.86, 1.0, 0.08, GOLD_D, null);
+      rect(-0.24, 0.22, 0.2, 0.66, BRONZE, INK, 0.07);
+      rect(0.04, 0.22, 0.2, 0.66, BRONZE, INK, 0.07);
+      poly([[-0.34, -0.34], [0.34, -0.34], [0.27, 0.26], [-0.27, 0.26]], BRONZE, INK, 0.07);
+      rect(-0.48, -0.32, 0.15, 0.52, BRONZE, INK, 0.07);
+      rect(0.32, -0.84, 0.15, 0.54, BRONZE, INK, 0.07);
+      circle(0.395, -0.9, 0.13, '#fff0a8', GOLD_D, 0.06);
+      circle(0, -0.55, 0.2, IVORY, INK, 0.07);
+      poly([[-0.22, -0.64], [0, -0.84], [0.22, -0.64], [0.16, -0.6], [0, -0.72], [-0.16, -0.6]], GOLD, null);
+      break;
+    }
+    case 'gardens': {
+      // Висячие сады: ярусные террасы с арками и зеленью
+      rect(-0.9, 0.32, 1.8, 0.56, '#e8c98a', INK, 0.07);
+      for (const x of [-0.69, -0.13, 0.43]) {
+        ctx.beginPath(); ctx.moveTo(x, 0.88); ctx.lineTo(x, 0.56); ctx.arc(x + 0.13, 0.56, 0.13, Math.PI, 0); ctx.lineTo(x + 0.26, 0.88); ctx.closePath();
+        ctx.fillStyle = INK; ctx.fill();
+      }
+      rect(-0.72, -0.14, 1.44, 0.48, '#e3bf7f', INK, 0.07);
+      for (const x of [-0.42, 0.16]) {
+        ctx.beginPath(); ctx.moveTo(x, 0.34); ctx.lineTo(x, 0.08); ctx.arc(x + 0.13, 0.08, 0.13, Math.PI, 0); ctx.lineTo(x + 0.26, 0.34); ctx.closePath();
+        ctx.fillStyle = INK; ctx.fill();
+      }
+      rect(-0.5, -0.58, 1.0, 0.46, '#dbae6c', INK, 0.07);
+      ctx.beginPath(); ctx.moveTo(-0.13, -0.12); ctx.lineTo(-0.13, -0.35); ctx.arc(0, -0.35, 0.13, Math.PI, 0); ctx.lineTo(0.13, -0.12); ctx.closePath();
+      ctx.fillStyle = INK; ctx.fill();
+      for (const [x, y, r] of [[-0.82, 0.3, 0.12], [-0.5, 0.28, 0.13], [-0.16, 0.3, 0.12], [0.2, 0.29, 0.13], [0.55, 0.28, 0.12], [0.84, 0.3, 0.11],
+        [-0.66, -0.16, 0.11], [-0.34, -0.15, 0.12], [0.05, -0.16, 0.11], [0.4, -0.15, 0.12], [0.68, -0.16, 0.1],
+        [-0.42, -0.6, 0.11], [-0.12, -0.62, 0.12], [0.2, -0.6, 0.11], [0.46, -0.6, 0.1], [0, -0.74, 0.16]]) {
+        circle(x, y, r, r > 0.14 ? LEAF : LEAF_D);
+      }
+      line(-0.7, 0.32, -0.7, 0.5, LEAF_D, 0.06);
+      line(0.36, 0.32, 0.36, 0.48, LEAF_D, 0.06);
+      break;
+    }
+    case 'palace':
+    default: {
+      // Дворец: купол, башенки, арки
+      rect(-0.95, -0.12, 0.32, 0.98, '#e8c98a', INK, 0.07);
+      rect(0.63, -0.12, 0.32, 0.98, '#e8c98a', INK, 0.07);
+      poly([[-1.0, -0.12], [-0.58, -0.12], [-0.79, -0.64]], GOLD_D, INK, 0.07);
+      poly([[0.58, -0.12], [1.0, -0.12], [0.79, -0.64]], GOLD_D, INK, 0.07);
+      rect(-0.85, 0.18, 1.7, 0.68, IVORY, INK, 0.07);
+      for (const x of [-0.63, 0.14]) {
+        ctx.beginPath(); ctx.moveTo(x, 0.86); ctx.lineTo(x, 0.56); ctx.arc(x + 0.13, 0.56, 0.13, Math.PI, 0); ctx.lineTo(x + 0.26, 0.86); ctx.closePath();
+        ctx.fillStyle = INK; ctx.fill();
+      }
+      ctx.beginPath(); ctx.moveTo(-0.15, 0.86); ctx.lineTo(-0.15, 0.6); ctx.arc(0, 0.6, 0.15, Math.PI, 0); ctx.lineTo(0.15, 0.86); ctx.closePath();
+      ctx.fillStyle = INK; ctx.fill();
+      ctx.beginPath(); ctx.moveTo(-0.44, 0.18);
+      ctx.bezierCurveTo(-0.52, -0.34, -0.2, -0.5, 0, -0.82);
+      ctx.bezierCurveTo(0.2, -0.5, 0.52, -0.34, 0.44, 0.18);
+      ctx.closePath(); ctx.fillStyle = GOLD; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 0.07; ctx.stroke();
+      line(0, -0.78, 0, 0.16, 'rgba(18,48,58,0.45)', 0.06);
+      line(0, -0.82, 0, -0.96, GOLD_D, 0.08);
+      circle(0, -0.97, 0.07, '#fff0a8');
+      break;
+    }
+  }
+  ctx.restore();
+  ctx.restore();
+}
+
 // ================================================================ CanvasRenderer
 export class CanvasRenderer {
   constructor(canvas, world, settings = null) {
@@ -257,6 +451,12 @@ export class CanvasRenderer {
     this.brush = { r: 0, visible: false, color: '#ffffff' };
     this.ghost = null; // { type:'fort'|'marker'|'brush', wx, wy, radius }
     this.hoverNationId = null;
+    this._hoverFortId = null;
+    this._hoverMarkerId = null;
+    this._hoverWonderId = null;   // ключ чуда под курсором (задача 17)
+    this._wonderList = [];        // [{ key, kind:'wonder'|'capital', x, y, name, art, ... }]
+    this._wonderTip = null;       // компактная карточка чуда: { key, title, owner, desc, until }
+    this._wonderSize = 26;        // экранный размер маркера чуда в CSS-px (обновляется при отрисовке)
     this._dirty = true;
     this._raf = null;
     this._lastFrame = 0;
@@ -308,7 +508,12 @@ export class CanvasRenderer {
     this._labelsDirty = true;
     this._labelDebounce = false;
     this.hoverNationId = null;
+    this._hoverFortId = null;
+    this._hoverMarkerId = null;
+    this._hoverWonderId = null;
+    this._wonderTip = null;
     this.ghost = null;
+    this._recommend = null;
     this.fitMap();
     this._recomputeBorders();
     this._recomputeLabels();
@@ -457,6 +662,77 @@ export class CanvasRenderer {
   setOverlays(map = {}) {
     for (const [id, on] of Object.entries(map)) this.setOverlay(id, on);
     return { ...this.overlays };
+  }
+  // Подсветка рекомендуемой области для новой нации (задачи 10–11):
+  // rec = null | { cells: Uint32Array|number[], regionId?, color? }. Клетки — индексы gy*gridW+gx.
+  setRecommend(rec) {
+    if (!rec || !rec.cells || !rec.cells.length) {
+      if (this._recommend) { this._recommend = null; this.requestRender(); }
+      return false;
+    }
+    const n = (this.world?.gridW | 0) * (this.world?.gridH | 0);
+    const cells = rec.cells instanceof Uint32Array ? rec.cells : Uint32Array.from(rec.cells);
+    const inSet = new Uint8Array(n);
+    for (let k = 0; k < cells.length; k++) { const i = cells[k]; if (i >= 0 && i < n) inSet[i] = 1; }
+    this._recommend = { cells, inSet, regionId: rec.regionId || '', color: rec.color || null, _built: null };
+    this.requestRender();
+    return true;
+  }
+  // Отрисовка подсветки в мировых координатах (вызывается из render() после оверлеев).
+  _drawRecommend(ctx, zoom) {
+    const rec = this._recommend, w = this.world;
+    if (!rec || !w || !rec.cells.length) return;
+    const gw = w.gridW | 0, gh = w.gridH | 0, cw = w.cellW, ch = w.cellH;
+    if (!(gw > 0 && gh > 0)) return;
+    if (!rec._built || rec._built.gw !== gw || rec._built.gh !== gh) {
+      const set = rec.inSet;
+      const fill = new Path2D();
+      const edge = new Path2D();
+      const cells = rec.cells;
+      // заливка: горизонтальные пробеги клеток в каждой строке (одна фигура на пробег)
+      const rows = new Map();
+      for (let k = 0; k < cells.length; k++) {
+        const i = cells[k];
+        const gy = (i / gw) | 0, gx = i - gy * gw;
+        let arr = rows.get(gy);
+        if (!arr) { arr = []; rows.set(gy, arr); }
+        arr.push(gx);
+      }
+      for (const [gy, xs] of rows) {
+        xs.sort((a, b) => a - b);
+        let s = xs[0], p = xs[0];
+        const flush = () => { fill.rect(s * cw, gy * ch, (p - s + 1) * cw, ch); };
+        for (let j = 1; j < xs.length; j++) {
+          if (xs[j] === p + 1) { p = xs[j]; continue; }
+          flush(); s = p = xs[j];
+        }
+        flush();
+      }
+      // контур: только рёбра, выходящие за пределы множества
+      const eps = 0.02;
+      for (let k = 0; k < cells.length; k++) {
+        const i = cells[k];
+        const gy = (i / gw) | 0, gx = i - gy * gw;
+        const x = gx * cw, y = gy * ch, x2 = x + cw, y2 = y + ch;
+        if (gy === 0 || !set[i - gw]) { edge.moveTo(x, y - eps); edge.lineTo(x2, y - eps); }
+        if (gy === gh - 1 || !set[i + gw]) { edge.moveTo(x, y2 + eps); edge.lineTo(x2, y2 + eps); }
+        if (gx === 0 || !set[i - 1]) { edge.moveTo(x - eps, y); edge.lineTo(x - eps, y2); }
+        if (gx === gw - 1 || !set[i + 1]) { edge.moveTo(x2 + eps, y); edge.lineTo(x2 + eps, y2); }
+      }
+      rec._built = { gw, gh, cw, ch, fill, edge };
+    }
+    const b = rec._built;
+    if (b.cw !== cw || b.ch !== ch) return;
+    ctx.save();
+    ctx.globalAlpha = 0.26;
+    ctx.fillStyle = rec.color || '#ffd166';
+    ctx.fill(b.fill);
+    ctx.globalAlpha = 0.85;
+    ctx.strokeStyle = rec.color || '#ffe2a0';
+    ctx.lineWidth = Math.max(1.2, 1.8 / Math.max(0.2, zoom || 1));
+    ctx.lineJoin = 'round';
+    ctx.stroke(b.edge);
+    ctx.restore();
   }
 
   // ============================================================ Кисти-перья (п. 79)
@@ -1661,6 +1937,8 @@ export class CanvasRenderer {
     }
     // 2b. Оверлеи-кальки (п. 82): биомы, приправы, торговые пути, чудеса/столицы, болезни
     this._drawOverlays(ctx, zoom, fast, ts);
+    // 2c. Подсветка рекомендуемой области (задачи 10–11): только в интерактиве, не в экспорте
+    if (this._recommend && !this._exporting) this._drawRecommend(ctx, zoom);
 
     // 3. Векторные берега (тонкая обводка «хрустящим» путём поверх подложки) — только при сильном приближении,
     //    когда увеличенная подложка начала бы размывать контур; в обычном масштабе контур уже в подложке.
@@ -2077,7 +2355,7 @@ export class CanvasRenderer {
     if (o.biomes) this._drawBiomeOverlay(ctx, zoom, fast);
     if (o.spices) this._drawSpiceOverlay(ctx, zoom);
     if (o.trade) this._drawTradeOverlay(ctx, zoom);
-    if (o.wonders) this._drawWondersOverlay(ctx, zoom);
+    // Чудеса и столицы (задача 17) рисуются в экранных координатах в _drawIconsAndLabels — компактными маркерами.
     if (o.disease) this._drawDiseaseOverlay(ctx, zoom, ts);
   }
 
@@ -2302,56 +2580,198 @@ export class CanvasRenderer {
     ctx.restore();
   }
 
-  // Чудеса и столицы: overlayData.wonders = [{ x, y, name, icon? }] + nation.capital = { x, y } (если заданы).
-  _drawWondersOverlay(ctx, zoom) {
+  // Чудеса и столицы (задача 17): компактные экранные маркеры.
+  // Список строится из мира (world.wonders + nation.capital); overlayData.wonders — запасной вариант для внешних данных.
+  _collectWonderList() {
     const w = this.world;
     const list = [];
-    const d = this.overlayData && this.overlayData.wonders;
-    if (Array.isArray(d)) for (const q of d) if (q && Number.isFinite(q.x) && Number.isFinite(q.y)) list.push({ x: q.x, y: q.y, name: q.name || 'Чудо', kind: 'wonder' });
-    // столицы наций (если мир их хранит: nation.capital = {x, y} или [x, y])
-    for (const n of Object.values(w.nations || {})) {
+    const defs = (BALANCE.wonders && BALANCE.wonders.list) || [];
+    const byId = new Map(defs.map(d => [d.id, d]));
+    const worldWonders = Array.isArray(w && w.wonders) ? w.wonders : null;
+    if (worldWonders) {
+      // мир хранит чудеса (в т.ч. пустой список) — он источник истины; overlayData.wonders нужен лишь без world.wonders
+      for (const q of worldWonders) {
+        if (!q || !Number.isFinite(q.x) || !Number.isFinite(q.y)) continue;
+        const def = byId.get(q.wonderId) || null;
+        const n = w.nations ? w.nations[q.nationId] : null;
+        list.push({
+          x: q.x, y: q.y, kind: 'wonder',
+          key: 'w:' + (q.wonderId || q.id),
+          wonderId: q.wonderId || null,
+          name: (def && def.ru) || q.ru || 'Чудо',
+          art: (def && def.art) || 'palace',
+          desc: (def && def.desc) || '',
+          nationId: q.nationId ?? null,
+          owner: n ? (n.name || '') : '',
+          icon: q.icon || (def && def.icon) || '',
+          color: '#f2c96b',
+        });
+      }
+    } else {
+      const d = this.overlayData && this.overlayData.wonders;
+      if (Array.isArray(d)) for (const q of d) {
+        if (!q || !Number.isFinite(q.x) || !Number.isFinite(q.y)) continue;
+        const def = (q.wonderId && byId.get(q.wonderId)) || defs.find(x => x.ru === q.name) || null;
+        list.push({
+          x: q.x, y: q.y, kind: 'wonder',
+          key: 'w:' + (q.wonderId || q.id || q.name || 'wonder'),
+          wonderId: q.wonderId || (def && def.id) || null,
+          name: q.name || (def && def.ru) || 'Чудо',
+          art: q.art || (def && def.art) || 'palace',
+          desc: q.desc || (def && def.desc) || '',
+          nationId: q.nationId ?? null, owner: q.owner || '', icon: q.icon || '', color: '#f2c96b',
+        });
+      }
+    }
+    // столицы наций
+    for (const n of Object.values((w && w.nations) || {})) {
       const cap = n && n.capital;
       if (!cap) continue;
       const x = Array.isArray(cap) ? cap[0] : cap.x, y = Array.isArray(cap) ? cap[1] : cap.y;
-      if (Number.isFinite(x) && Number.isFinite(y)) list.push({ x, y, name: n.name || 'Столица', kind: 'capital', color: n.color });
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      list.push({ x, y, kind: 'capital', key: 'c:' + n.id, name: n.name || 'Столица', nationId: n.id ?? null, owner: n.name || '', color: n.color });
     }
-    if (!list.length) return;
-    const rBase = clamp(7 + zoom * 1.6, 7, 13);
+    return list;
+  }
+
+  // Чудо под экранной точкой (sx, sy): hit-зона = видимому маркеру (BALANCE.wonders.marker.hitRadius).
+  // Работает только при включённом оверлее «Чудеса и столицы».
+  wonderAtScreen(sx, sy) {
+    if (!this.overlays || !this.overlays.wonders) return null;
+    const list = this._wonderList;
+    if (!Array.isArray(list) || !list.length) return null;
+    const hit = (BALANCE.wonders.marker && BALANCE.wonders.marker.hitRadius) || 15;
+    const r2 = hit * hit;
+    let best = null, bestD = Infinity;
     for (const q of list) {
-      if (q.kind === 'wonder') {
-        // чудеса: ромб с золотым ореолом
-        const r = rBase;
-        ctx.save();
-        ctx.translate(q.x, q.y);
-        const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 2.4);
-        g.addColorStop(0, 'rgba(255, 232, 150, 0.55)'); g.addColorStop(1, 'rgba(255, 232, 150, 0)');
-        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r * 2.4, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#f7d777'; ctx.strokeStyle = '#3a2a10'; ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.moveTo(0, -r); ctx.lineTo(r, 0); ctx.lineTo(0, r); ctx.lineTo(-r, 0); ctx.closePath();
-        ctx.fill(); ctx.stroke();
-        ctx.restore();
-      } else {
-        // столица: звезда в цвете нации
-        const r = rBase * 0.9;
-        ctx.save();
-        ctx.translate(q.x, q.y);
-        ctx.fillStyle = q.color || '#ffe08a';
-        ctx.strokeStyle = 'rgba(10, 14, 24, 0.85)';
-        ctx.lineWidth = 1.8;
-        ctx.beginPath();
-        for (let k = 0; k < 10; k++) {
-          const rad = k % 2 === 0 ? r : r * 0.45;
-          const a = -Math.PI / 2 + k * Math.PI / 5;
-          const px = Math.cos(a) * rad, py = Math.sin(a) * rad;
-          if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-        }
-        ctx.closePath();
-        ctx.fill(); ctx.stroke();
-        ctx.restore();
-      }
+      if (!q || q.kind !== 'wonder') continue;
+      const p = this.worldToScreen(q.x, q.y);
+      if (p.x < -hit || p.y < -hit || p.x > this.viewW + hit || p.y > this.viewH + hit) continue;
+      const dx = sx - p.x, dy = sy - p.y, d = dx * dx + dy * dy;
+      if (d <= r2 && d < bestD) { bestD = d; best = q; }
     }
+    return best;
+  }
+
+  // Экранно-постоянный размер маркера чуда (CSS-px): слегка растёт с зумом в пределах sizeMin..sizeMax.
+  _wonderMarkerSize(zoom) {
+    const m = BALANCE.wonders.marker || {};
+    const min = m.sizeMin || 26, max = m.sizeMax || 28;
+    return clamp(25 + zoom * 0.8, min, max);
+  }
+
+  // Отрисовка оверлея «Чудеса и столицы» в экранных координатах (вызывается из _drawIconsAndLabels).
+  _drawWondersScreen(ctx) {
+    const list = this._collectWonderList();
     this._wonderList = list;
+    if (!list.length) return;
+    const zoom = this.cam.zoom;
+    const size = this._wonderMarkerSize(zoom);
+    this._wonderSize = size;
+    const capR = clamp(7 + zoom * 0.6, 8.5, 10);
+    const pad = 24;
+    // сначала столицы (под чудесами), затем чудеса
+    for (const q of list) {
+      if (q.kind !== 'capital') continue;
+      const p = this.worldToScreen(q.x, q.y);
+      if (p.x < -pad || p.y < -pad || p.x > this.viewW + pad || p.y > this.viewH + pad) continue;
+      const hovered = this._hoverWonderId === q.key;
+      const r = hovered ? capR + 1.5 : capR;
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.fillStyle = 'rgba(8,16,24,0.55)';
+      ctx.beginPath(); ctx.arc(0, 0, r * 1.35, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = q.color || '#ffe08a';
+      ctx.strokeStyle = 'rgba(10, 14, 24, 0.88)';
+      ctx.lineWidth = 1.6;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      for (let k = 0; k < 10; k++) {
+        const rad = k % 2 === 0 ? r : r * 0.45;
+        const a = -Math.PI / 2 + k * Math.PI / 5;
+        const px = Math.cos(a) * rad, py = Math.sin(a) * rad;
+        if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      ctx.restore();
+    }
+    for (const q of list) {
+      if (q.kind !== 'wonder') continue;
+      const p = this.worldToScreen(q.x, q.y);
+      if (p.x < -pad - size || p.y < -pad - size || p.x > this.viewW + pad + size || p.y > this.viewH + pad + size) continue;
+      drawWonderIcon(ctx, p.x, p.y, size, q.art, { hover: this._hoverWonderId === q.key });
+    }
+  }
+
+  // Компактная карточка-подсказка о чуде (клик по маркеру): рисуется в экранных координатах рядом с маркером.
+  _drawWonderTip(ctx) {
+    const tip = this._wonderTip;
+    if (!tip) return;
+    if (tip.until && Date.now() > tip.until) { this._wonderTip = null; return; }
+    const q = (this._wonderList || []).find(x => x && x.key === tip.key && x.kind === 'wonder');
+    if (!q) { this._wonderTip = null; return; }
+    const p = this.worldToScreen(q.x, q.y);
+    if (p.x < -60 || p.y < -60 || p.x > this.viewW + 60 || p.y > this.viewH + 60) return;
+    const pad = 10;
+    const titleFont = '700 13px Inter, "Segoe UI", Roboto, Arial, sans-serif';
+    const ownerFont = '600 11px Inter, "Segoe UI", Roboto, Arial, sans-serif';
+    const descFont = '12px Inter, "Segoe UI", Roboto, Arial, sans-serif';
+    const maxTextW = 236;
+    ctx.save();
+    ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.font = titleFont;
+    const tw = ctx.measureText(tip.title || '').width;
+    ctx.font = ownerFont;
+    const ow = ctx.measureText(tip.owner || '').width;
+    ctx.font = descFont;
+    const lines = [];
+    for (const para of String(tip.desc || '').split('\n')) {
+      let cur = '';
+      for (const word of para.split(/\s+/)) {
+        if (!word) continue;
+        const test = cur ? cur + ' ' + word : word;
+        if (cur && ctx.measureText(test).width > maxTextW) { lines.push(cur); cur = word; } else cur = test;
+      }
+      if (cur) lines.push(cur);
+    }
+    let dw = 0;
+    for (const l of lines) dw = Math.max(dw, ctx.measureText(l).width);
+    const w = Math.min(maxTextW + pad * 2, Math.ceil(Math.max(tw, ow, dw, 120)) + pad * 2);
+    const lineH = 16, titleH = 18, ownerH = tip.owner ? 15 : 0;
+    const h = pad + titleH + ownerH + 4 + Math.max(1, lines.length) * lineH + pad - 3;
+    const half = (this._wonderSize || 26) / 2;
+    let x = p.x + half + 12;
+    if (x + w > this.viewW - 8) x = p.x - half - 12 - w;
+    x = clamp(x, 8, Math.max(8, this.viewW - w - 8));
+    const y = clamp(p.y - h / 2, 8, Math.max(8, this.viewH - h - 8));
+    const rr = (rx, ry, rw, rh, r) => {
+      ctx.beginPath();
+      ctx.moveTo(rx + r, ry);
+      ctx.arcTo(rx + rw, ry, rx + rw, ry + rh, r);
+      ctx.arcTo(rx + rw, ry + rh, rx, ry + rh, r);
+      ctx.arcTo(rx, ry + rh, rx, ry, r);
+      ctx.arcTo(rx, ry, rx + rw, ry, r);
+      ctx.closePath();
+    };
+    // соединительная линия от маркера к карточке
+    const right = x > p.x;
+    ctx.strokeStyle = 'rgba(240,204,116,0.85)'; ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(p.x + (right ? half * 0.6 : -half * 0.6), p.y);
+    ctx.lineTo(right ? x : x + w, clamp(p.y, y + 12, y + h - 12));
+    ctx.stroke();
+    ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 3;
+    rr(x, y, w, h, 8); ctx.fillStyle = 'rgba(9,24,31,0.95)'; ctx.fill();
+    ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+    rr(x, y, w, h, 8); ctx.strokeStyle = '#e3bd68'; ctx.lineWidth = 1.4; ctx.stroke();
+    let ty = y + pad;
+    ctx.fillStyle = '#ffe4a3'; ctx.font = titleFont; ctx.fillText(tip.title || '', x + pad, ty); ty += titleH;
+    if (tip.owner) { ctx.fillStyle = '#a9cdd4'; ctx.font = ownerFont; ctx.fillText(tip.owner, x + pad, ty); ty += ownerH; }
+    ty += 4;
+    ctx.fillStyle = '#eef4ee'; ctx.font = descFont;
+    for (const l of lines) { ctx.fillText(l, x + pad, ty); ty += lineH; }
+    ctx.restore();
   }
 
   // Очаги болезней: overlayData.disease = [{ x, y, radius, intensity? }] — пульсирующие фиолетовые ореолы.
@@ -2602,6 +3022,9 @@ export class CanvasRenderer {
       ctx.globalAlpha = 1;
     }
 
+    // --- Чудеса и столицы (задача 17): компактные экранные маркеры поверх карты
+    if (this.overlays && this.overlays.wonders) this._drawWondersScreen(ctx);
+
     // --- Подписи зон биомов (оверлей «Биомы», п. 82) — под подписями наций
     if (!this._exporting) this._drawBiomeLabels(ctx);
 
@@ -2627,6 +3050,9 @@ export class CanvasRenderer {
         ...(showMarkerTags ? w.markers.map(m => ({ name: m.name, wx: m.x, wy: m.y, color: '#d7e6ff' })) : []),
       ], 11.5, 12);
     }
+
+    // --- Компактная карточка чуда (клик по маркеру; не в экспорте)
+    if (!this._exporting && this._wonderTip) this._drawWonderTip(ctx);
 
     // --- Название нации под курсором / подсказка в углу не нужны: этим занимается контроллер
   }
@@ -2810,6 +3236,7 @@ export class CanvasRenderer {
       camX: this.cam.x, camY: this.cam.y, camZoom: this.cam.zoom,
       bgGrad: this._bgGrad, fastDeadline: this._fastDeadline, lowDetail: this._lowDetail,
       hoverNationId: this.hoverNationId, hoverFortId: this._hoverFortId, hoverMarkerId: this._hoverMarkerId,
+      hoverWonderId: this._hoverWonderId, wonderTip: this._wonderTip,
       exporting: this._exporting, exportLabels: this._exportLabels,
     };
     try {
@@ -2835,6 +3262,8 @@ export class CanvasRenderer {
       this.hoverNationId = null;
       this._hoverFortId = null;
       this._hoverMarkerId = null;
+      this._hoverWonderId = null;
+      this._wonderTip = null;
       this._exporting = true;
       this._exportLabels = withLabels;
       // Актуальные слои: подложка, территории, границы, подписи (как в обычном кадре, но синхронно).
@@ -2860,6 +3289,8 @@ export class CanvasRenderer {
       this.hoverNationId = saved.hoverNationId;
       this._hoverFortId = saved.hoverFortId;
       this._hoverMarkerId = saved.hoverMarkerId;
+      this._hoverWonderId = saved.hoverWonderId;
+      this._wonderTip = saved.wonderTip;
       this._exporting = saved.exporting;
       this._exportLabels = saved.exportLabels;
     }

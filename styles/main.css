@@ -1323,3 +1323,20 @@ html.theme-dark .cauldron-status { background: #22363e; }
   #inspector, #mobile-sheet, #mobile-dock, #side-buttons .btn-icon, .mode-btn { transition: none !important; }
   .modal-backdrop, .modal { animation: none !important; }
 }
+/* ================================================================ Рекомендации региона (задачи 10–11): окно «Новая нация»/«Новое племя» */
+.rec-box { display: flex; flex-direction: column; gap: 0.4em; padding: 0.55em 0.65em; border: 1px solid var(--line); border-radius: 10px; background: rgba(255, 244, 216, 0.35); }
+.rec-list { display: flex; flex-direction: column; gap: 0.3em; }
+.rec-list:empty { display: none; }
+.rec-item { display: flex; align-items: center; gap: 0.6em; width: 100%; text-align: left; padding: 0.35em 0.5em; border: 1px solid var(--line); border-radius: 9px; background: var(--panel, #fff); color: inherit; cursor: pointer; font: inherit; }
+.rec-item:hover { background: #fff4d8; }
+.rec-item.active { border-color: var(--accent, #c9952b); box-shadow: 0 0 0 1px var(--accent, #c9952b) inset; background: #fff8e6; }
+.rec-score { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 2.4em; height: 2.1em; border-radius: 999px; background: linear-gradient(160deg, #ffe2a0, #d9a441); color: #4a2f0a; font-weight: 700; font-size: 0.9em; }
+.rec-main { display: flex; flex-direction: column; min-width: 0; gap: 0.1em; }
+.rec-why { font-size: 0.8em; opacity: 0.8; line-height: 1.25; }
+.rec-names { display: flex; flex-wrap: wrap; gap: 0.3em; align-items: center; }
+.rec-names:empty { display: none; }
+.rec-name { padding: 0.18em 0.55em; font-size: 0.85em; border-radius: 999px; }
+@media (max-width: 720px) {
+  .rec-item { padding: 0.45em 0.5em; }
+  .rec-name { min-height: 34px; }
+}

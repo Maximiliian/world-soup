@@ -224,14 +224,17 @@ export const BALANCE = {
   // 37. Чудеса света (по одному каждого типа на партию).
   wonders: {
     radiusPx: 70, wallCostMult: 1.6, palaceMult: 1.5,
+    // Задача 17: компактный экранно-постоянный маркер чуда (размер в CSS-px, не в мировых).
+    // sizeMin/sizeMax — рамка размера маркера на экране; hitRadius — радиус попадания курсором/тапом; haloMult — ореол в радиусах маркера.
+    marker: { sizeMin: 26, sizeMax: 28, hitRadius: 15, haloMult: 1.5 },
     list: [
-      { id: 'great_wall', ru: 'Великая стена', icon: '🧱', desc: 'Защищает область вокруг от захвата.' },
-      { id: 'lighthouse', ru: 'Александрийский маяк', icon: '🗼', desc: 'Открывает морские переходы рядом.' },
-      { id: 'library', ru: 'Великая библиотека', icon: '📚', desc: '+2 культуры за ход.' },
-      { id: 'great_temple', ru: 'Великий храм', icon: '🏛', desc: 'Усиливает распространение религии.' },
-      { id: 'colossus', ru: 'Колосс', icon: '🗿', desc: 'Бонус к приправам портов.' },
-      { id: 'gardens', ru: 'Висячие сады', icon: '🌿', desc: 'Население растёт быстрее.' },
-      { id: 'palace', ru: 'Дворец', icon: '👑', desc: 'Защита столицы.' },
+      { id: 'great_wall', ru: 'Великая стена', icon: '🧱', art: 'wall', desc: 'Защищает область вокруг от захвата.' },
+      { id: 'lighthouse', ru: 'Александрийский маяк', icon: '🗼', art: 'lighthouse', desc: 'Открывает морские переходы рядом.' },
+      { id: 'library', ru: 'Великая библиотека', icon: '📚', art: 'library', desc: '+2 культуры за ход.' },
+      { id: 'great_temple', ru: 'Великий храм', icon: '🏛', art: 'temple', desc: 'Усиливает распространение религии.' },
+      { id: 'colossus', ru: 'Колосс', icon: '🗿', art: 'colossus', desc: 'Бонус к приправам портов.' },
+      { id: 'gardens', ru: 'Висячие сады', icon: '🌿', art: 'gardens', desc: 'Население растёт быстрее.' },
+      { id: 'palace', ru: 'Дворец', icon: '👑', art: 'palace', desc: 'Защита столицы.' },
     ],
   },
   // 47. Провозглашение империи.

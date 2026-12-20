@@ -16,6 +16,8 @@ import {
   makeAutosaveRecord, loadAutosave, writeAutosave,
   loadAutosaveSlots, loadAutosaveSlot, makeWsoupFile, parseWsoupFile, WSOUP_FORMAT,
 } from './core/save.js';
+import { loadRegionRegistry } from './core/regions.js';
+import { recommendRegions, suggestRegionNames } from './core/recommend.js';
 import { CanvasRenderer } from './render/canvasRenderer.js';
 import { AudioSystem } from './audio/audio.js';
 import {
@@ -1252,7 +1254,15 @@ class Game {
     let text = '';
     const idx = w.cellOfWorld(r.pointer.wx, r.pointer.wy);
     const drawish = !!sel && !!action && (phase === 'active' || phase === 'freedraw') && ['expand', 'mark', 'erase'].includes(action.mode);
-    if (action && action.mode === 'place' && phase === 'active') {
+    // Чудеса света (задача 17): курсор-указатель и подсказка над маркером чуда (только вне режимов-действий и при оверлее)
+    const actMode = action && (phase === 'active' || phase === 'freedraw') ? action.mode : null;
+    const actionClick = actMode === 'place' || actMode === 'pick' || actMode === 'expand' || actMode === 'mark' || actMode === 'erase';
+    const hoverW = (!actionClick && r.overlays && r.overlays.wonders && r._hoverWonderId && Array.isArray(r._wonderList))
+      ? r._wonderList.find(q => q && q.key === r._hoverWonderId && q.kind === 'wonder') : null;
+    if (this.el.canvas) this.el.canvas.style.cursor = hoverW ? 'pointer' : ((action && action.mode === 'pick') ? 'pointer' : 'crosshair');
+    if (hoverW) {
+      text = `Чудо «${hoverW.name}»${hoverW.owner ? ' · ' + hoverW.owner : ''} — клик, чтобы узнать эффект`;
+    } else if (action && action.mode === 'place' && phase === 'active') {
       text = action.kind === 'place_fort' ? 'Клик — построить форт' : 'Клик — поставить маркер';
     } else if (action && action.mode === 'pick' && phase === 'active') {
       const nid = idx >= 0 ? w.owner[idx] : 0;
@@ -1835,7 +1845,8 @@ class Game {
 
   _updateHoverIcons(sx, sy) {
     const w = this.world, r = this.renderer;
-    let hf = null, hm = null;
+    if (!w || !r) return;
+    let hf = null, hm = null, hw = null;
     for (const f of w.forts) {
       const p = r.worldToScreen(f.x, f.y);
       const dx = sx - p.x, dy = sy - (p.y - 2);
@@ -1848,14 +1859,29 @@ class Game {
         if (dx * dx + dy * dy <= 121) { hm = m.id; break; }
       }
     }
-    if (r._hoverFortId !== hf || r._hoverMarkerId !== hm) {
-      r._hoverFortId = hf; r._hoverMarkerId = hm;
+    // Чудеса света (задача 17): ховер по видимому маркеру — только при включённом оверлее
+    // и не в режимах, где клик по карте выполняет игровое действие (рисование/выбор/размещение).
+    const action = w.turn.action, phase = w.turn.phase;
+    const actMode = action && (phase === 'active' || phase === 'freedraw') ? action.mode : null;
+    const actionClick = actMode === 'place' || actMode === 'pick' || actMode === 'expand' || actMode === 'mark' || actMode === 'erase';
+    if (!hf && !hm && !actionClick && r.overlays && r.overlays.wonders && typeof r.wonderAtScreen === 'function') {
+      const q = r.wonderAtScreen(sx, sy);
+      hw = q ? q.key : null;
+    }
+    if (r._hoverFortId !== hf || r._hoverMarkerId !== hm || r._hoverWonderId !== hw) {
+      r._hoverFortId = hf; r._hoverMarkerId = hm; r._hoverWonderId = hw;
       r.requestRender();
     }
   }
 
   _handleMapClick(wx, wy, sx, sy) {
     const w = this.world, r = this.renderer;
+    // клик мимо чуда скрывает его карточку-подсказку
+    const clearWonderTip = () => {
+      if (this._wonderTipTimer) { clearTimeout(this._wonderTipTimer); this._wonderTipTimer = null; }
+      this._wonderInfo = null;
+      if (r._wonderTip) { r._wonderTip = null; r.requestRender(); }
+    };
     // форты / маркеры
     let hitFort = null, hitMarker = null;
     for (const f of w.forts) {
@@ -1870,8 +1896,32 @@ class Game {
         if (dx * dx + dy * dy <= 121) { hitMarker = m; break; }
       }
     }
-    if (hitFort) { this.inspector = { kind: 'fort', id: hitFort.id }; this.audio.play('click'); this.refreshUI(); return; }
-    if (hitMarker) { this.inspector = { kind: 'marker', id: hitMarker.id }; this.audio.play('click'); this.refreshUI(); return; }
+    if (hitFort) { clearWonderTip(); this.inspector = { kind: 'fort', id: hitFort.id }; this.audio.play('click'); this.refreshUI(); return; }
+    if (hitMarker) { clearWonderTip(); this.inspector = { kind: 'marker', id: hitMarker.id }; this.audio.play('click'); this.refreshUI(); return; }
+    // чудо света (задача 17): компактная карточка с названием, нацией-владельцем и эффектом; без игровых действий
+    if (r.overlays && r.overlays.wonders && typeof r.wonderAtScreen === 'function') {
+      const q = r.wonderAtScreen(sx, sy);
+      if (q) {
+        clearWonderTip();
+        const def = (BALANCE.wonders.list || []).find(x => x.id === q.wonderId);
+        const title = q.name || (def && def.ru) || 'Чудо';
+        const desc = q.desc || (def && def.desc) || '';
+        const owner = q.owner ? `Нация: ${q.owner}` : '';
+        const until = Date.now() + 5000;
+        r._hoverWonderId = q.key;
+        r._wonderTip = { key: q.key, title, owner, desc, until };
+        this._wonderInfo = { key: q.key, name: title, owner, desc, wonderId: q.wonderId || null };
+        this._wonderTipTimer = setTimeout(() => {
+          this._wonderTipTimer = null;
+          this._wonderInfo = null;
+          if (r._wonderTip && r._wonderTip.key === q.key) { r._wonderTip = null; r.requestRender(); }
+        }, 5000);
+        this.audio.play('click');
+        r.requestRender();
+        return;
+      }
+    }
+    clearWonderTip();
     // нация
     const idx = w.cellOfWorld(wx, wy);
     const nid = idx >= 0 ? w.owner[idx] : 0;
@@ -2280,6 +2330,69 @@ class Game {
   }
 
   // ================================================================ dialogs: create nation/tribe
+  // Задачи 10–11: рекомендации регионов и названий внутри окна «Новая нация»/«Новое племя».
+  // Возвращает функцию очистки (снять подсветку), вызывается при закрытии модалки.
+  _attachRegionAdvisor(body, { nameInp }) {
+    const w = this.world;
+    const box = h('div', { class: 'rec-box' });
+    const status = h('div', { class: 'small muted', text: 'Подбираю подходящие регионы…' });
+    const list = h('div', { class: 'rec-list' });
+    const namesRow = h('div', { class: 'rec-names' });
+    box.append(status, list, namesRow);
+    body.appendChild(box);
+    let rec = null, reg = null, active = 0, closed = false;
+    const clearHighlight = () => { if (this.renderer && this.renderer.setRecommend) this.renderer.setRecommend(null); };
+    const applyHighlight = (c) => {
+      if (closed) return;
+      if (!c) { clearHighlight(); return; }
+      if (this.renderer && this.renderer.setRecommend) this.renderer.setRecommend({ cells: c.highlightCells, regionId: c.regionId });
+      if (c.center && this.renderer && this.renderer.flyToPoint) this.renderer.flyToPoint(c.center.x, c.center.y);
+      namesRow.innerHTML = '';
+      const names = suggestRegionNames(reg, c.regionId, { world: w });
+      if (!names.length) return;
+      namesRow.appendChild(h('span', { class: 'small muted', text: 'Названия: ' }));
+      for (const nm of names) {
+        const btn = h('button', { class: 'btn btn-sm rec-name', type: 'button', text: nm, title: 'Подставить имя «' + nm + '»' });
+        btn.addEventListener('click', () => { nameInp.value = nm; nameInp.focus(); });
+        namesRow.appendChild(btn);
+      }
+    };
+    const renderList = () => {
+      list.innerHTML = '';
+      if (!rec || !rec.ok || !rec.candidates.length) {
+        status.textContent = rec && rec.reason === 'no-free-land'
+          ? 'Свободной суши не осталось — рекомендаций нет, выберите место вручную.'
+          : 'Для этой карты нет реестра регионов — выберите место на карте вручную.';
+        return;
+      }
+      status.textContent = 'Рекомендуемые регионы — нажмите, чтобы увидеть область на карте и выбрать название:';
+      rec.candidates.forEach((c, idx) => {
+        const btn = h('button', { class: 'rec-item' + (idx === active ? ' active' : ''), type: 'button', title: c.reasons.join('; ') });
+        btn.append(
+          h('span', { class: 'rec-score', text: String(c.score) }),
+          h('span', { class: 'rec-main' },
+            h('b', { text: c.ru }),
+            h('span', { class: 'rec-why', text: c.reasons.slice(0, 3).join(' · ') })),
+        );
+        btn.addEventListener('click', () => { active = idx; renderList(); applyHighlight(c); });
+        list.appendChild(btn);
+      });
+    };
+    (async () => {
+      try {
+        const registry = await loadRegionRegistry(w.mapId, { silent: true });
+        if (closed) return;
+        reg = registry;
+        if (!registry) { rec = { ok: false, reason: 'no-registry' }; renderList(); return; }
+        rec = recommendRegions(w, registry);
+        renderList();
+        if (rec.ok && rec.candidates.length) applyHighlight(rec.candidates[0]);
+      } catch (e) {
+        if (!closed) { rec = { ok: false, reason: 'error' }; renderList(); }
+      }
+    })();
+    return () => { closed = true; clearHighlight(); };
+  }
   openCreateNationDialog() {
     const w = this.world;
     const action = w.turn.action;
@@ -2321,9 +2434,11 @@ class Game {
       errEl,
     );
 
+    const onCloseAdvisor = this._attachRegionAdvisor(body, { nameInp });
     openModal({
       title: isTribe ? 'Новое племя' : 'Новая нация', body,
       dismissible: false,
+      onClose: () => { onCloseAdvisor(); },
       buttons: [
         {
           label: 'Отменить карту', onClick: (m) => { this._cancelCardFromDialog(); },
