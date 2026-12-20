@@ -116,6 +116,31 @@ fs.writeFileSync(path.join(OUT, 'version.json'), JSON.stringify({
   bytes: totalBytes,
 }, null, 2), 'utf8');
 
+// ---------------------------------------------------------------- проверка согласованности сборки
+// Сборка считается годной только если HTML, sw.js и version.json говорят об одной версии,
+// а каждый файл из precache реально лежит в dist/ (иначе SW упадёт на install или отдаст дыру).
+{
+  const problems = [];
+  const idxHtml = fs.readFileSync(path.join(OUT, 'index.html'), 'utf8');
+  const m = idxHtml.match(/<meta name="app-build" content="([^"]+)">/i);
+  if (!m) problems.push('в dist/index.html нет метки app-build');
+  else if (m[1] !== VERSION) problems.push(`app-build в HTML (${m[1]}) ≠ VERSION (${VERSION})`);
+  const swJs = fs.readFileSync(path.join(OUT, 'sw.js'), 'utf8');
+  if (!swJs.includes(`const VERSION = '${VERSION}';`)) problems.push('VERSION в sw.js не совпадает');
+  if (swJs.includes('__BUILD_VERSION__') || swJs.includes('__PRECACHE_LIST__')) problems.push('в sw.js остались незаполненные плейсхолдеры');
+  const vj = JSON.parse(fs.readFileSync(path.join(OUT, 'version.json'), 'utf8'));
+  if (vj.version !== VERSION) problems.push('version.json.version не совпадает');
+  // Каждый precache-файл должен существовать в dist (кроме './' — это корень/навигация).
+  for (const u of precache) {
+    if (u === './') continue;
+    if (!fs.existsSync(path.join(OUT, u))) problems.push('precache-файл отсутствует в dist: ' + u);
+  }
+  // meta app-build должна быть единственной.
+  if ((idxHtml.match(/name="app-build"/g) || []).length !== 1) problems.push('метка app-build в HTML не уникальна');
+  if (problems.length) fail('сборка несогласована:\n  - ' + problems.join('\n  - '));
+  console.log(`  проверка согласованности: OK (HTML meta = sw.js VERSION = version.json = ${VERSION}, precache ${precache.length} файлов на месте)`);
+}
+
 const total = walk(OUT).reduce((s, rel) => s + fs.statSync(path.join(OUT, rel)).size, 0);
 console.log(`dist готов: ${OUT}`);
 console.log(`  версия: ${VERSION}`);

@@ -85,34 +85,6 @@ export async function setupMenu(game) {
     const q = (mapSearch.value || '').trim().toLowerCase();
     return MAP_INDEX.filter(m => !q || (m.title || '').toLowerCase().includes(q) || (m.titleRu || '').toLowerCase().includes(q) || (m.desc || '').toLowerCase().includes(q));
   }
-  // «Мне повезёт» и «Карта дня» (п. 97): выбор карты за игрока с учётом фильтра поиска.
-  function luckyMap() {
-    const items = filteredMaps();
-    if (!items.length) { toast('Нет карт под текущий поиск.', 'warn'); return; }
-    const m = items[Math.floor(Math.random() * items.length)];
-    toast(`Мне повезёт: ${m.titleRu ? `${m.title} — ${m.titleRu}` : m.title}`);
-    startFromMenu(m);
-  }
-  function hashStr(s) {
-    let hsh = 2166136261 >>> 0;
-    for (let i = 0; i < s.length; i++) { hsh ^= s.charCodeAt(i); hsh = Math.imul(hsh, 16777619); }
-    return hsh >>> 0;
-  }
-  function dayMap() {
-    const items = filteredMaps();
-    if (!items.length) { toast('Нет карт под текущий поиск.', 'warn'); return; }
-    const d = new Date();
-    const p = (n) => String(n).padStart(2, '0');
-    const key = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-    const m = items[hashStr(key) % items.length];
-    toast(`Карта дня (${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()}): ${m.titleRu ? `${m.title} — ${m.titleRu}` : m.title}`);
-    startFromMenu(m);
-  }
-  const luckyBtn = $('#btn-lucky-map');
-  if (luckyBtn) luckyBtn.addEventListener('click', luckyMap);
-  const dayBtn = $('#btn-day-map');
-  if (dayBtn) dayBtn.addEventListener('click', dayMap);
-
   // Коллекции и фильтры карт (п. 96): избранное, недавние и тематические подборки.
   const MAPS_KEY = 'ws_maps_v1';
   const loadMapMeta = () => { try { return Object.assign({ fav: [], recent: [] }, JSON.parse(localStorage.getItem(MAPS_KEY) || '{}')); } catch { return { fav: [], recent: [] }; } };
@@ -136,8 +108,7 @@ export async function setupMenu(game) {
   }
   let mapFilter = 'all';
   const filterRow = h('div', { class: 'map-filters', role: 'group', 'aria-label': 'Подборки карт' });
-  const luckyRow = document.querySelector('.lucky-row');
-  if (luckyRow && luckyRow.parentNode) luckyRow.parentNode.insertBefore(filterRow, luckyRow.nextSibling);
+  if (mapList && mapList.parentNode) mapList.parentNode.insertBefore(filterRow, mapList);
   function renderFilters() {
     filterRow.innerHTML = '';
     const meta = loadMapMeta();

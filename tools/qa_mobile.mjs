@@ -143,10 +143,10 @@ await step('Шторка Меню', async () => {
   ok(d0.collapsed && d0.h > 20 && d0.h < 80, 'инспектор свёрнут в компактную строку (' + d0.h + 'px)');
   await tapSel('#m-more');
   await page.sleep(200);
-  const s = await page.eval(`(() => { const sh = document.getElementById('mobile-sheet'); const r = sh.getBoundingClientRect(); return { open: !sh.classList.contains('hidden'), h: Math.round(r.height), bottom: Math.round(innerHeight - r.bottom), inSheet: { nation: !!document.querySelector('#sheet-body #nation-quick'), modes: document.querySelectorAll('#sheet-body #mode-switch .mode-btn').length, panels: document.querySelectorAll('#sheet-body #side-buttons .btn').length, overlays: document.querySelectorAll('#sheet-body #overlay-toggles .check').length }, inTopbar: !!document.querySelector('#topbar #nation-quick') }; })()`);
+  const s = await page.eval(`(() => { const sh = document.getElementById('mobile-sheet'); const r = sh.getBoundingClientRect(); return { open: !sh.classList.contains('hidden'), h: Math.round(r.height), bottom: Math.round(innerHeight - r.bottom), inSheet: { nation: !!document.querySelector('#sheet-body #nation-quick'), modes: document.querySelectorAll('#sheet-body #mode-switch .mode-btn').length, panels: document.querySelectorAll('#sheet-body #side-buttons .btn').length, overlays: document.querySelectorAll('#sheet-body #overlay-toggles .check').length, panelsTotal: document.querySelectorAll('#side-buttons .btn').length }, inTopbar: !!document.querySelector('#topbar #nation-quick') }; })()`);
   console.log('  ..  sheet', JSON.stringify(s));
   ok(s.open && s.h > 200 && s.h <= 844 * 0.8 && s.bottom <= 2, 'шторка открыта снизу');
-  ok(s.inSheet.nation && s.inSheet.modes === 4 && s.inSheet.panels === 6 && s.inSheet.overlays === 2, 'нация, режимы, оверлеи и разделы перенесены в шторку');
+  ok(s.inSheet.nation && s.inSheet.modes === 4 && s.inSheet.panels >= 6 && s.inSheet.panels === s.inSheet.panelsTotal && s.inSheet.overlays === 2, 'нация, режимы, оверлеи и разделы перенесены в шторку (разделов ' + s.inSheet.panels + ' из ' + s.inSheet.panelsTotal + ')');
   ok(!s.inTopbar, 'nation-quick убран из верхней панели');
   // «Случайная нация» теперь в нижнем доке рядом с «Разыграть карту» (клон #m-random оригинала #btn-random-nation),
   // а в шторке её нет; сам контент шторки помещается без скрытого скролла.

@@ -62,24 +62,76 @@ export function setupMobile(game) {
     if (state.moved.length) return;
     for (const [sel, slot] of MOVE_SELECTORS) {
       const el = $(sel);
-      const target = sheetBody && sheetBody.querySelector(`.sheet-slot[data-slot="${slot}"]`);
+      let slotName = slot;
+      // Слои-переключатели живут в той же секции, что и режимы карты: одна подпись и одна группа —
+      // шторка помещается без скрытого скролла даже на 360×800.
+      if (slot === 'overlays') {
+        slotName = 'modes';
+        const sec = sheetBody?.querySelector('.sheet-slot[data-slot="overlays"]')?.closest('.sheet-sec');
+        if (sec) sec.classList.add('hidden');
+      }
+      const target = sheetBody && sheetBody.querySelector(`.sheet-slot[data-slot="${slotName}"]`);
       if (!el || !target) continue;
       state.moved.push({ el, parent: el.parentNode, next: el.nextSibling });
       target.appendChild(el);
     }
   }
+  // Советник («Что дальше?» и «Квест новичка» создаются в extras.js позже setupMobile): на телефоне
+  // эти плавающие панели перекрывали карту, док и инспектор — переносим их в отдельную секцию шторки.
+  const ADVICE_IDS = ['#what-next', '#quest-panel'];
+  function ensureAdviceSlot() {
+    if (!sheetBody) return null;
+    let sec = sheetBody.querySelector('.sheet-advice');
+    if (!sec) {
+      // Свёрнутая секция: в развёрнутом виде подсказка + квест занимают больше экрана, чем вся остальная шторка.
+      sec = h('details', { class: 'sheet-sec sheet-advice' },
+        h('summary', { class: 'sheet-cap sheet-advice-sum', text: 'Советник · что дальше и квест новичка' }),
+        h('div', { class: 'sheet-slot sheet-advice-slot' }));
+      const end = sheetBody.querySelector('[data-slot="menu-end"]');
+      const endSec = end ? end.closest('.sheet-sec') : null;
+      if (endSec && endSec.parentNode === sheetBody) sheetBody.insertBefore(sec, endSec);
+      else sheetBody.appendChild(sec);
+    }
+    return sec.querySelector('.sheet-advice-slot');
+  }
+  function moveAdvice() {
+    if (!state.active || !sheetBody) return;
+    for (const sel of ADVICE_IDS) {
+      const el = document.querySelector(sel);
+      if (!el || sheetBody.contains(el)) continue;
+      state.moved.push({ el, parent: el.parentNode, next: el.nextSibling });
+      ensureAdviceSlot()?.appendChild(el);
+    }
+    // плавающие панели вне шторки на телефоне не нужны (на случай, если появились после переноса)
+    const movedIn = state.moved.filter(m => m.el.isConnected && sheetBody.contains(m.el));
+    if (movedIn.length) {
+      const slot = ensureAdviceSlot();
+      const sec = slot?.parentNode;
+      if (sec) sec.classList.remove('hidden');
+      // точка-индикатор на свёрнутой секции, если внутри есть активная подсказка
+      const anyVisible = movedIn.some(m => !m.el.classList.contains('hidden'));
+      sec?.classList.toggle('has-new', anyVisible);
+    } else {
+      const sec = sheetBody.querySelector('.sheet-advice');
+      if (sec) sec.classList.add('hidden');
+    }
+  }
+
   function restoreFromSheet() {
-    for (const m of state.moved.reverse()) {
+    for (const m of state.moved.slice().reverse()) {
       if (!m.parent) continue;
       if (m.next && m.next.parentNode === m.parent) m.parent.insertBefore(m.el, m.next);
       else m.parent.appendChild(m.el);
     }
     state.moved = [];
+    sheetBody?.querySelector('.sheet-advice')?.classList.add('hidden');
+    sheetBody?.querySelectorAll('.sheet-sec.hidden').forEach(s => s.classList.remove('hidden'));
   }
 
   // ------------------------------------------------------------ sheet
   function openSheet() {
     if (!state.active || !inGame() || !sheet) return;
+    moveAdvice();
     state.sheetOpen = true;
     sheet.classList.remove('hidden');
     backdrop?.classList.remove('hidden');
@@ -172,9 +224,12 @@ export function setupMobile(game) {
       const land = window.innerWidth > window.innerHeight;
       let left = 8, right = 8, bottom = (dockH || 60) + 6;
       if (land && dockRect) {
-        left = Math.max(8, Math.round(window.innerWidth - dockRect.left) + 4);
+        // Левая колонка действий — это .m-row (сам #mobile-dock в ландшафте нулевой высоты и во всю ширину).
+        const actionsRow = dock ? dock.querySelector('.m-row:not(#m-brush)') : null;
+        const ar = actionsRow && actionsRow.getBoundingClientRect();
+        left = ar && ar.width > 0 ? Math.max(8, Math.round(ar.right) + 4) : 116;
         const br = mBrush && !mBrush.classList.contains('hidden') ? mBrush.getBoundingClientRect() : null;
-        right = br ? Math.max(8, Math.round(window.innerWidth - br.left) + 4) : 8;
+        right = br && br.width > 0 ? Math.max(8, Math.round(window.innerWidth - br.left) + 4) : 8;
         bottom = 8;
       }
       r.setFitMargin((topH || 40) + 6, bottom, left, right);
@@ -206,6 +261,7 @@ export function setupMobile(game) {
     if (!show) { closeSheet(); }
     applyInspector();
     if (!show) return;
+    moveAdvice();
 
     const e = game.el;
     const phase = w.turn.phase;
@@ -399,6 +455,8 @@ export function setupMobile(game) {
     const btn = e.target.closest('button');
     if (!btn) return;
     if (btn.closest('#nation-quick') || btn.classList.contains('mode-btn')) setTimeout(closeSheet, 60);
+    // «Советник»: сворачивание/скрытие панели оставляет шторку открытой, остальные действия её закрывают
+    else if (btn.closest('.sheet-advice') && !btn.classList.contains('quest-collapse') && !btn.classList.contains('quest-hide')) setTimeout(closeSheet, 80);
   });
   window.addEventListener('keydown', (ev) => {
     if (ev.key === 'Escape' && state.sheetOpen) closeSheet();

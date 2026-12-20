@@ -6,9 +6,7 @@ import { h, $, $$, toast, setTooltipsEnabled, openModal } from './dom.js';
 import { BALANCE } from '../config/balance.js';
 import { CARD_MAP } from '../config/content.js';
 import { ensureChronicle } from '../core/chronicle.js';
-import { openPalette } from './palette.js';
 import { openRulesModal, openHotkeysModal, openWhatsNewModal, maybeShowWhatsNew, HOTKEYS } from './rules.js';
-import { openPartyWizard } from './wizard.js';
 import { openScenarioEditor } from './scenarioEditor.js';
 import { openCauldronModal, openForecastModal, openOriginTreeModal } from './mechanicsUi.js';
 import { openProfileModal, openMuseumModal, openSprintModal, recordWorld, trackSprint, loadProfile, saveProfile } from './meta.js';
@@ -372,7 +370,7 @@ function runHints(game) {
   if (w.turn.phase === 'active' && a && a.mode === 'mark') maybeHint('mark', 'Заштрихуйте часть территории нации — на этих клетках появится новая страна.');
   if (w.turn.phase === 'active' && a && a.mode === 'pick') maybeHint('pick', 'Кликните по нации на карте, чтобы выбрать цель.');
   if (w.turn.phase === 'active' && a && a.mode === 'place') maybeHint('place', 'Кликните по своей территории, чтобы разместить объект.');
-  if ((w.turnNumber || 1) >= 3) maybeHint('hotkeys', 'Подсказка: Ctrl+K — командная палитра, ? — все горячие клавиши, T — летопись.');
+  if ((w.turnNumber || 1) >= 3) maybeHint('hotkeys', 'Подсказка: ? — все горячие клавиши, T — летопись.');
   if (game.settings?.mechanics?.tutorialMode && !window.__loreHintShown) { window.__loreHintShown = true; }
 }
 
@@ -472,13 +470,6 @@ function bindHotkeys(game) {
     const key = ev.key;
     const lower = key.length === 1 ? key.toLowerCase() : key;
     const hasModal = !!document.querySelector('.modal-backdrop');
-    // Ctrl+K и «/» — палитра (даже поверх окна меню, но не поверх другой модалки).
-    if (mod && lower === 'k') {
-      if (hasModal) return;
-      ev.preventDefault(); ev.stopPropagation();
-      openPalette(game);
-      return;
-    }
     if (hasModal) return;
     if (mod && lower === 'z' && !ev.shiftKey && !ev.altKey) {
       const w = game.world;
@@ -486,7 +477,6 @@ function bindHotkeys(game) {
       return;
     }
     if (mod || ev.altKey) return;
-    if (key === '/') { ev.preventDefault(); ev.stopPropagation(); openPalette(game); return; }
     if (key === '?') { ev.preventDefault(); ev.stopPropagation(); openHotkeysModal(); return; }
     const w = game.world;
     if (!w) return;
@@ -515,16 +505,6 @@ function bindHotkeys(game) {
 
 // ------------------------------------------------------------ редактор: настройки/тема/стрим
 function bindMenuButtons(game) {
-  const wiz = document.getElementById('btn-party-wizard');
-  if (wiz && !wiz._bound) {
-    wiz._bound = true;
-    wiz.addEventListener('click', () => openPartyWizard(game));
-  }
-  const pal = document.getElementById('btn-menu-palette');
-  if (pal && !pal._bound) {
-    pal._bound = true;
-    pal.addEventListener('click', () => openPalette(game));
-  }
   const rulesBtn = document.getElementById('btn-menu-rules');
   if (rulesBtn && !rulesBtn._bound) {
     rulesBtn._bound = true;
@@ -534,42 +514,6 @@ function bindMenuButtons(game) {
   if (scenBtn && !scenBtn._bound) {
     scenBtn._bound = true;
     scenBtn.addEventListener('click', () => openScenarioEditor(game));
-  }
-  const quick = document.getElementById('btn-quick-soup');
-  if (quick && !quick._bound) {
-    quick._bound = true;
-    quick.addEventListener('click', () => startQuickSoup(game, quick));
-  }
-}
-
-// ------------------------------------------------------------ Быстрая партия / Quick Soup (п. 140)
-// Случайная карта + рецепт супа + сид + 3–5 стартовых наций одним нажатием.
-export async function startQuickSoup(game, btn = null) {
-  if (!game) return false;
-  const old = btn ? btn.textContent : '';
-  if (btn) { btn.disabled = true; btn.textContent = '🍜 Варим…'; }
-  try {
-    const md = await import('../core/mapdata.js');
-    const soup = md.pickQuickSoup();
-    if (soup.preset) {
-      try {
-        const st = await import('./settings.js');
-        if (typeof st.applyPresetInPlace === 'function' && game.settings) {
-          st.applyPresetInPlace(game.settings, soup.preset);
-          game.applySettings?.();
-        }
-      } catch (err) { console.warn('quick soup preset', err); }
-    }
-    const world = await md.buildQuickSoupWorld(soup, game.settings);
-    game.startWorld(world, { skipFirstDialog: true });
-    toast(`Быстрая партия: ${soup.desc.titleRu || soup.desc.title || soup.mapId} · ${soup.preset ? (soup.preset.ru || soup.preset.id) : 'классика'} · сид ${soup.seed} · наций ${soup.nations}.`, 'ok', 4800);
-    return true;
-  } catch (err) {
-    console.error(err);
-    toast('Не удалось собрать быструю партию: ' + (err && err.message ? err.message : err), 'err', 4500);
-    return false;
-  } finally {
-    if (btn) { btn.disabled = false; btn.textContent = old || '🍜 Быстрая партия'; }
   }
 }
 
@@ -716,8 +660,6 @@ export function setupUiExtras(game) {
     profile: (g) => { setActiveTab('inspector'); openProfileModal(g); },
     museum: (g) => { setActiveTab('inspector'); openMuseumModal(g); },
     sprint: (g) => openSprintModal(g),
-    wizard: (g) => openPartyWizard(g),
-    palette: (g) => openPalette(g),
   };
   game.openSidePanel = function (panel, ...rest) {
     if (EXTRA_PANELS[panel]) {
@@ -736,7 +678,7 @@ export function setupUiExtras(game) {
   wrap(game, 'onEndTurn', function () { setTimeout(() => { try { this.refreshUI(); } catch { /* ignore */ } }, 60); });
   // Летопись: подсветить вкладку.
   wrap(game, 'openChronicle', function () { setActiveTab('chronicle'); });
-  // showMenu: кнопки мастера/палитры.
+  // showMenu: кнопки меню (правила, редактор сценариев).
   wrap(game, 'showMenu', function () { bindMenuButtons(this); });
   // refreshUI: всё сводное.
   wrap(game, 'refreshUI', function () { updateExtras(this); });
@@ -749,4 +691,4 @@ export function setupUiExtras(game) {
   if (game.world) { try { updateExtras(game); } catch (err) { console.warn(err); } }
 }
 
-export { openNationHistoryModal, openPalette, openPartyWizard, openRulesModal, openHotkeysModal, openWhatsNewModal, openProfileModal, openMuseumModal, openSprintModal, HOTKEYS };
+export { openNationHistoryModal, openRulesModal, openHotkeysModal, openWhatsNewModal, openProfileModal, openMuseumModal, openSprintModal, HOTKEYS };

@@ -7,7 +7,7 @@ import { World } from './core/world.js';
 import { clamp } from './core/rng.js';
 import {
   loadMapIndex, loadWorldMap, MAP_INDEX, mapDisplayTitle,
-  loadScenarios, buildScenarioWorld, pickQuickSoup, buildQuickSoupWorld, placeStartClusters,
+  loadScenarios, buildScenarioWorld, placeStartClusters,
 } from './core/mapdata.js';
 import {
   validateName, makeSaveRecord, makeScenarioRecord, saveRecord, saveScenarioRecord,
@@ -483,7 +483,7 @@ class Game {
           world.drawOffer();
         } catch (err) { console.warn('placeStartClusters', err); }
       }
-      // Мастер партии (п. 93): заранее заданные стартовые нации (без диалога первой нации).
+      // Сценарий/карта с заранее заданными стартовыми нациями (без диалога первой нации).
       if (Array.isArray(opts.startNations) && opts.startNations.length) {
         opts.startNations.forEach((sn, i) => {
           if (!sn) return;
@@ -513,19 +513,6 @@ class Game {
     }
   }
 
-  // «Быстрая партия» / Quick Soup (п. 140): случайная карта + рецепт + 3–5 стартовых наций.
-  async startQuickSoup(opts = {}) {
-    try {
-      showLoading('Варим суп...', 'Quick Soup', 10);
-      await new Promise(r => setTimeout(r, 20));
-      const soup = pickQuickSoup(opts);
-      if (soup.preset) { try { applyPresetInPlace(this.settings, soup.preset); this.applySettings?.(); } catch (err) { console.warn('quick soup preset', err); } }
-      const world = await buildQuickSoupWorld(soup, this.settings);
-      this.startWorld(world, { skipFirstDialog: true });
-      hideLoading(150);
-      toast(`Быстрая партия: ${mapDisplayTitle(soup.desc)} · ${soup.preset ? soup.preset.ru : soup.presetId} · сид ${soup.seed}`, 'ok', 3600);
-    } catch (err) { console.error(err); hideLoading(); toast('Не удалось запустить быструю партию: ' + (err && err.message ? err.message : err), 'err', 5000); }
-  }
   // Исторический сценарий (п. 131): id из maps/processed/scenarios.json.
   async startScenario(id) {
     try {

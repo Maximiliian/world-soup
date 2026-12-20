@@ -518,28 +518,6 @@ export function placeStartClusters(world, count = 4, opts = {}) {
   return out;
 }
 
-// ============================================================ Quick Soup (п. 140)
-// Случайный стартовый набор для «Быстрой партии»: карта + пресет + число стартовых наций + сид.
-// Возвращает { desc, mapId, presetId, preset, seed, seedUint, nations, startNations }.
-// startNations можно передать в game.startMapFromMenu(desc, { seed, startNations, skipFirstDialog: true }),
-// либо собрать мир целиком через buildQuickSoupWorld(soup, settings).
-export function pickQuickSoup(opts = {}) {
-  const rng = opts.rng || new RNG((opts.seed != null ? (Number(opts.seed) >>> 0) || 1 : randomSeed()) >>> 0);
-  const all = (MAP_INDEX || []).filter((m) => m && m.id && !m.isCustom && !m.customId);
-  const maps = opts.mapId ? all.filter((m) => m.id === opts.mapId) : all;
-  const desc = maps.length ? maps[Math.floor(rng.next() * maps.length)] : { id: 'europe', title: 'Europe', titleRu: 'Европа' };
-  const presets = (BALANCE.presets || []).filter((p) => p && p.id);
-  const preset = opts.presetId ? (presets.find((p) => p.id === opts.presetId) || presets[0]) : presets[Math.floor(rng.next() * presets.length)];
-  const n = opts.nations != null ? Math.max(1, Math.min(8, opts.nations | 0)) : rng.int(3, 5);
-  const seedUint = opts.seed != null ? seedUintFrom(opts.seed) : rng.int(100000, 999999999) >>> 0;
-  const startNations = Array.from({ length: n }, () => ({ name: null, color: null, isTribe: false }));
-  return {
-    desc, mapId: desc.id,
-    presetId: preset ? preset.id : 'classic', preset: preset || null,
-    seed: String(seedUint), seedUint, nations: n, startNations,
-  };
-}
-
 // Строковый/числовой сид → uint32 (как в main.js: seedToUint — для числовых строк число, иначе хеш).
 function seedUintFrom(seed) {
   const s = String(seed);
@@ -547,20 +525,6 @@ function seedUintFrom(seed) {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
   return h >>> 0;
-}
-
-// Полный мир для Quick Soup: карта + N стартовых кластеров + колода первого хода.
-// main.js: const world = await buildQuickSoupWorld(soup, game.settings); game.startWorld(world, { skipFirstDialog: true });
-export async function buildQuickSoupWorld(soup, settings = null) {
-  if (!soup || !soup.desc) throw new Error('Quick Soup: не выбран набор');
-  const mapData = await loadWorldMap(soup.desc);
-  const seedNum = soup.seedUint != null ? soup.seedUint : seedUintFrom(soup.seed != null ? soup.seed : randomSeed());
-  const world = new World(mapData, settings, seedNum);
-  world.seedInput = String(soup.seed != null ? soup.seed : seedNum);
-  const n = Math.max(1, Math.min(8, soup.nations || 4));
-  placeStartClusters(world, n, { seed: (seedNum ^ 0x9e3779b9) >>> 0 });
-  world.drawOffer();
-  return world;
 }
 
 // ============================================================ Генератор случайных карт (п. 136)
