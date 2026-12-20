@@ -205,31 +205,49 @@ textarea { min-height: 7em; resize: vertical; }
 .nation-line #selected-nation-name { font-weight: 700; font-size: 1.02em; overflow: hidden; text-overflow: ellipsis; }
 .kicker { font-size: var(--fs-cap); font-weight: 600; color: var(--muted); }
 
-/* карта хода на компьютере — внизу по центру */
+/* карта хода на компьютере — внизу по центру.
+   Сетка, а не flex-row: текст карточки (#card-info) больше не сжимается кнопками до колонки по одному слову.
+   Слева — название и описание (не меньше ~260px), крошки хода под ними; справа — кнопки действий в 2 ряда. */
 html:not(.m-layout) #turn-box {
   position: fixed;
   /* центр свободной зоны между переключателями внизу слева и режимами карты справа */
-  left: calc(50% - 140px * var(--ui-scale));
+  left: calc(50% - 190px * var(--ui-scale));
   bottom: var(--sp-4);
   transform: translateX(-50%);
-  width: min(calc(660px * var(--ui-scale)), calc(100vw - 540px * var(--ui-scale)));
-  min-width: 0;
-  max-width: calc(100vw - 540px * var(--ui-scale));
-  flex-direction: row;
+  display: grid;
+  /* колонка кнопок: fit-content(limit) = min(max-content, max(min-content, limit)) — одна кнопка → по кнопке,
+     четыре → ровно 310px*scale (auto-трек брал max-content всех кнопок и сжимал текст карточки) */
+  --ta-col: min(calc(310px * var(--ui-scale)), 46%);
+  grid-template-columns: minmax(0, 1fr) fit-content(var(--ta-col));
+  grid-template-areas: "info actions" "crumbs actions";
   align-items: center;
-  gap: 14px;
+  column-gap: 14px;
+  row-gap: 2px;
+  /* вся геометрия карточки масштабируется вместе с --ui-scale (0.75–1.5): кнопки остаются в 2 ряда,
+     текст не сжимается, правый край не доходит до режимов карты и мини-карты */
+  width: min(calc(720px * var(--ui-scale)), calc(100vw - 400px * var(--ui-scale)));
+  min-width: 0;
+  max-width: calc(100vw - 400px * var(--ui-scale));
   padding: 8px 14px;
   border-top: 0;
   border-left: 8px solid var(--fam, var(--edge));
   text-align: left;
   z-index: 22;
 }
-html:not(.m-layout) #card-info { display: flex; flex-direction: column; gap: 0; flex: 1 1 auto; min-width: 0; }
+html:not(.m-layout) #card-info { grid-area: info; display: flex; flex-direction: column; gap: 0; min-width: 0; }
+html:not(.m-layout) #turn-crumbs { grid-area: crumbs; margin-top: 0; min-width: 0; }
 html:not(.m-layout) #turn-box .card-kicker { font-size: max(12px, var(--fs-cap)); }
-html:not(.m-layout) #turn-box .card-name { font-size: 18px; line-height: 1.12; }
-html:not(.m-layout) #turn-box .card-desc { font-size: 0.82em; line-height: 1.25; }
-html:not(.m-layout) #turn-actions { justify-content: flex-end; margin-top: 0; flex-wrap: wrap; flex: 0 0 auto; gap: 5px 5px; max-width: 68%; row-gap: 4px; }
-html:not(.m-layout) #turn-actions .btn { padding: 0.44em 0.64em; font-size: 0.86em; white-space: nowrap; }
+html:not(.m-layout) #turn-box .card-name { font-size: 18px; line-height: 1.12; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* длинное описание — не больше 2 строк: карточка остаётся компактной и не наезжает на инспектор */
+html:not(.m-layout) #turn-box .card-desc {
+  font-size: 0.82em; line-height: 1.25; min-height: 0;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+/* ширину колонки действий задаёт трек --ta-col; max-width: 100% не даёт кнопкам выйти за него */
+html:not(.m-layout) #turn-actions { grid-area: actions; justify-content: flex-end; margin-top: 0; flex-wrap: wrap; flex: none; gap: 4px 4px; max-width: 100%; }
+/* подписи кнопок растут медленнее интерфейса (min(0.86em, 11px + 3px*scale)): при --ui-scale 1.25–1.5
+   четыре кнопки по-прежнему умещаются в 2 ряда, а текст карточки не сжимается */
+html:not(.m-layout) #turn-actions .btn { padding: 0.42em 0.58em; font-size: min(0.86em, calc(11px + 3px * var(--ui-scale))); white-space: nowrap; }
 html:not(.m-layout) #btn-play-card:not(:disabled) { padding: 0.46em 0.92em; font-size: 0.92em; }
 
 html:not(.m-layout) #dp-box { width: 15em; justify-content: center; }
@@ -250,9 +268,18 @@ html:not(.m-layout) #dp-box { width: 15em; justify-content: center; }
   from { opacity: 0; transform: translateX(-50%) translateY(10px) scale(0.98); }
   to { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
 }
+/* узкие десктопные окна 1101–1360: колонка кнопок умереннее, чтобы текст карточки оставался широким при крупном масштабе */
+@media (max-width: 1360px) {
+  html:not(.m-layout) #turn-box { --ta-col: min(calc(310px * var(--ui-scale)), 50%); }
+}
 @media (max-width: 1100px) {
-  /* режимы карты становятся столбцом справа — карту хода центрируем в оставшейся ширине */
-  html:not(.m-layout) #turn-box { left: 50%; width: min(calc(560px * var(--ui-scale)), calc(100vw - 320px * var(--ui-scale))); max-width: calc(100vw - 320px * var(--ui-scale)); }
+  /* режимы карты становятся столбцом справа — карту хода центрируем в оставшейся ширине, не заходя на столбец режимов */
+  html:not(.m-layout) #turn-box {
+    left: 50%;
+    width: min(calc(640px * var(--ui-scale)), calc(100vw - 300px * var(--ui-scale)));
+    max-width: calc(100vw - 300px * var(--ui-scale));
+    --ta-col: min(calc(270px * var(--ui-scale)), 50%);
+  }
   html:not(.m-layout) #mode-switch { flex-direction: column; }
 }
 html:not(.m-layout) #turn-box.card-new { animation: card-in 0.2s ease-out; }
@@ -272,8 +299,11 @@ html.m-layout #turn-box.card-new { animation: card-in-m 0.2s ease-out; }
   left: var(--sp-3);
   right: auto;
   width: min(23em, calc(100vw - 170px));
-  max-height: calc(100vh - var(--topbar-h, 96px) - 176px);
-  max-height: calc(100dvh - var(--topbar-h, 96px) - 176px);
+  /* снизу всегда оставлено место под карточку хода (она растёт с --ui-scale) и отступ: инспектор её не перекрывает.
+     При малом масштабе (0.75) карточка всё ещё ~92px + отступы, поэтому резерв не опускается ниже 170px;
+     коэффициент 240px даёт запас: при любом масштабе низ инспектора выше верха карточки (проверено 0.75–1.5 на 1024–1920) */
+  max-height: calc(100vh - var(--topbar-h, 96px) - max(170px, 240px * var(--ui-scale)));
+  max-height: calc(100dvh - var(--topbar-h, 96px) - max(170px, 240px * var(--ui-scale)));
   overflow-y: auto;
   overscroll-behavior: contain;
   z-index: 18;
@@ -354,7 +384,8 @@ html.m-layout #turn-box.card-new { animation: card-in-m 0.2s ease-out; }
 #hint {
   position: absolute;
   left: 50%;
-  bottom: 128px;
+  /* над карточкой хода (та не выше ~130px от низа): подсказка не перекрывает её кнопки */
+  bottom: 156px;
   transform: translateX(-50%);
   max-width: min(40em, 60vw);
   padding: 0.45em 0.9em;
@@ -594,15 +625,18 @@ html.m-layout #app { --m-top-h: 84px; --m-dock-h: 96px; --m-insp-h: 0px; }
 /* верхняя панель */
 html.m-layout #topbar {
   top: 0; left: 0; right: 0;
-  padding: calc(6px + env(safe-area-inset-top, 0px)) calc(6px + env(safe-area-inset-right, 0px)) 0 calc(6px + env(safe-area-inset-left, 0px));
+  padding: calc(4px + env(safe-area-inset-top, 0px)) calc(6px + env(safe-area-inset-right, 0px)) 0 calc(6px + env(safe-area-inset-left, 0px));
   gap: 5px;
   display: grid;
-  grid-template-columns: minmax(0, 0.62fr) minmax(0, 1.38fr);
+  /* колонка «Запаса кисти» шире (0.70fr) + компактные поля #dp-box: на 360 «Запас кисти» (12px) + значение помещаются целиком */
+  grid-template-columns: minmax(0, 0.70fr) minmax(0, 1.30fr);
   align-items: stretch;
 }
-html.m-layout #dp-box { width: auto; min-width: 0; padding: 6px 8px; gap: 3px; border-radius: 10px; align-self: stretch; }
-html.m-layout .dp-title { font-size: 12px; }
-html.m-layout .dp-value { font-size: 12.5px; }
+html.m-layout #dp-box { width: auto; min-width: 0; padding: 6px 6px; gap: 3px; border-radius: 10px; align-self: stretch; }
+/* «Запас кисти» и значение — всегда в одну строку: раньше на 360 подпись переносилась в 3 строки и шапка росла до 128px */
+html.m-layout .dp-labels { flex-wrap: nowrap; gap: 3px; min-width: 0; }
+html.m-layout .dp-title { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+html.m-layout .dp-value { font-size: 12.5px; white-space: nowrap; flex: none; }
 html.m-layout .btn-age { font-size: 12px; padding: 0.2em 0.4em; }
 html.m-layout #turn-box {
   display: flex; flex-direction: column; justify-content: center;
@@ -610,12 +644,18 @@ html.m-layout #turn-box {
   padding: 6px 8px; gap: 2px; border-radius: 10px; text-align: left;
   min-width: 0; overflow: hidden;
 }
-html.m-layout #turn-box .card-kicker { font-size: 12px; }
-html.m-layout #turn-box .card-name { font-size: 16px; line-height: 1.15; }
+/* «Ход N · Колода» дублирует хлебные крошки под описанием — в мобильной шапке он лишний,
+   без него #topbar стабильно ≤ ~84px в любой фазе (включая offer с длинным описанием карты) */
+html.m-layout #turn-box .card-kicker { display: none; }
+html.m-layout #turn-box .card-name { font-size: 15px; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 html.m-layout #turn-box .card-desc {
-  font-size: 12px; min-height: 0; line-height: 1.25; color: var(--muted);
+  font-size: 12px; min-height: 0; line-height: 1.2; color: var(--muted);
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
+/* хлебные крошки — одна строка с многоточием: в фазе offer «Карта: Новый лидер» длинная и рвала шапку на 2 строки */
+html.m-layout #turn-crumbs { flex-wrap: nowrap; overflow: hidden; white-space: nowrap; gap: 0.25em; margin-top: 0; min-width: 0; }
+html.m-layout #turn-crumbs .crumb { flex: none; }
+html.m-layout #turn-crumbs .crumb.cur { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 html.m-layout #turn-box.expanded .card-desc { display: block; -webkit-line-clamp: unset; overflow: visible; }
 html.m-layout #turn-box #card-info { position: relative; cursor: pointer; }
 html.m-layout #turn-box #card-info::after { content: "▾"; position: absolute; right: 0; bottom: 0; font-size: 12px; color: var(--muted); }
@@ -625,13 +665,13 @@ html.m-layout #topbar > #nation-quick { display: none !important; }
 
 /* нижний док действий */
 html.m-layout #mobile-dock:not(.hidden) {
-  display: flex; flex-direction: column; gap: 6px;
+  display: flex; flex-direction: column; gap: 5px;
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 30;
-  padding: 8px calc(8px + env(safe-area-inset-right, 0px)) calc(8px + env(safe-area-inset-bottom, 0px)) calc(8px + env(safe-area-inset-left, 0px));
+  padding: 6px calc(8px + env(safe-area-inset-right, 0px)) calc(6px + env(safe-area-inset-bottom, 0px)) calc(8px + env(safe-area-inset-left, 0px));
   background: linear-gradient(180deg, rgba(15, 52, 61, 0) 0%, rgba(15, 52, 61, 0.78) 30%, var(--bg) 100%);
 }
 html.m-layout #mobile-dock .m-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
-html.m-layout #mobile-dock .btn { min-height: 46px; min-width: 44px; padding: 0.5em 0.7em; font-size: 14px; touch-action: manipulation; flex: 1 1 auto; white-space: nowrap; }
+html.m-layout #mobile-dock .btn { min-height: 44px; min-width: 44px; padding: 0.42em 0.6em; font-size: 13.5px; touch-action: manipulation; flex: 1 1 auto; white-space: nowrap; }
 html.m-layout #mobile-dock .m-grow { flex: 1 1 auto; font-weight: 800; min-width: 0; }
 html.m-layout #mobile-dock #m-more { flex: 0 0 auto; }
 html.m-layout #mobile-dock #m-random { background: var(--paper-2); color: var(--ink); border-color: var(--edge); }
@@ -753,8 +793,6 @@ html.m-layout .menu-head h1 { font-size: 1.8em; }
 html.m-layout .menu-head .subtitle { font-size: 13px; }
 html.m-layout .menu-tabs { gap: 5px; margin: 0.6em 0 0.5em; flex-wrap: wrap; overflow: visible; row-gap: 5px; }
 html.m-layout .menu-tabs > #btn-resume-game { min-height: 44px; max-width: 100%; }
-/* вкладки боковой панели — десктопный виджет: на телефоне те же разделы доступны из шторки «Меню» */
-html.m-layout #insp-tabs { display: none !important; }
 html.m-layout .menu-install-slot { position: static; margin: 0.25em 0 0; }
 html.m-layout .tab { padding: 0.55em 0.75em; font-size: 13px; min-height: 44px; touch-action: manipulation; border-radius: 999px; }
 html.m-layout #menu-body { max-height: none; min-height: 0; flex: 1 1 auto; padding-right: 0; -webkit-overflow-scrolling: touch; }
@@ -815,6 +853,12 @@ html.m-layout #maker-canvas { max-height: 42dvh; }
   html.m-layout #turn-box { padding: 4px 8px; }
   html.m-layout #turn-box .card-kicker { display: none; }
   html.m-layout #turn-box .card-name { font-size: 14px; }
+  /* в низком ландшафте крошки скрыты: шапка ~54px, карточка хода не ужимается */
+  html.m-layout #turn-crumbs { display: none; }
+  /* мини-карта — под шапкой у правого края, а не поверх карточки хода; на время рисования скрыта,
+     чтобы не перекрывать правую колонку кисти #m-brush; с инспектором (y≥236) не пересекается (52+124=176) */
+  html.m-layout #minimap-wrap { top: 52px; bottom: auto; right: 6px; }
+  html.m-layout.m-drawing #minimap-wrap { display: none; }
   html.m-layout #turn-box .card-desc { -webkit-line-clamp: 1; }
   html.m-layout #turn-box.expanded .card-desc { display: block; }
   /* док превращается в контейнер на весь экран, действия — в левую колонку */
@@ -864,7 +908,8 @@ html.m-layout #maker-canvas { max-height: 42dvh; }
   html.m-layout #inspector { left: 112px; right: 144px; bottom: 6px; max-height: 38dvh; }
   html.m-layout #hint { left: 50%; right: auto; top: 58px; bottom: auto; transform: translateX(-50%); width: max-content; max-width: calc(100% - 280px); text-align: center; font-size: 12.5px; padding: 0.35em 0.8em; }
   html.m-layout.m-drawing #hint { top: 58px; bottom: auto; }
-  html.m-layout #toasts { top: 52px; }
+  /* тосты — ниже шапки (в ландшафте она ~54px), а не поверх карточки хода */
+  html.m-layout #toasts { top: 62px; }
   html.m-layout .menu-head h1 { font-size: 1.5em; }
   html.m-layout #mobile-sheet:not(.hidden) { left: auto; right: 0; top: 0; bottom: 0; width: min(360px, 92vw); max-height: none; border-radius: 16px 0 0 16px; border-top: 0; border-left: 2px solid var(--edge); }
   html.m-layout .modal-backdrop { align-items: center; }
@@ -998,24 +1043,8 @@ html.theme-dark .tooltip { background: #0e1a1f; color: var(--ink); }
 html.theme-dark .vsub, html.theme-dark .muted, html.theme-dark .small { color: var(--muted); }
 html.theme-dark .chron-drafts, html.theme-dark .chron-totals { color: var(--ink); }
 
-/* ================================================================ Вкладки боковой панели (п. 90) */
-.insp-tabs {
-  position: absolute; z-index: 34;
-  top: calc(var(--topbar-h, 96px) + 8px); right: var(--sp-2);
-  display: flex; gap: 4px;
-  padding: 4px; border-radius: 12px;
-  background: var(--paper); border: 2px solid var(--edge);
-  box-shadow: 0 3px 0 var(--edge);
-  max-width: calc(100vw - 16px);
-}
-.insp-tab {
-  font: inherit; font-size: var(--fs-cap); font-weight: 700;
-  display: inline-flex; align-items: center; gap: 4px;
-  padding: 0.28em 0.6em; border-radius: 8px; cursor: pointer;
-  background: transparent; color: var(--ink); border: 1.5px solid transparent;
-}
-.insp-tab:hover { background: var(--panel-2); }
-.insp-tab.active { background: var(--accent); color: #1a1408; border-color: var(--edge); }
+/* Вкладки боковой панели (.insp-tabs/.insp-tab, п. 90) удалены вместе с полосой #insp-tabs из extras.js:
+   «Летопись» и «Заметки» открываются из правой колонки разделов (на телефоне — из шторки «Меню»). */
 
 /* ================================================================ Хлебные крошки хода (п. 94) */
 .turn-crumbs {
@@ -1123,20 +1152,30 @@ html.theme-dark .chron-drafts, html.theme-dark .chron-totals { color: var(--ink)
 .map-fav:hover, .map-fav.on { opacity: 1; color: var(--accent); }
 .vitem { position: relative; }
 
-/* ================================================================ Режим стрима (п. 106) */
-html.stream-mode #side-buttons,
-html.stream-mode #overlay-toggles,
-html.stream-mode #minimap-wrap,
-html.stream-mode #quest-panel,
-html.stream-mode #what-next,
-html.stream-mode #hint,
-html.stream-mode #draw-cursor-hint,
-html.stream-mode #insp-tabs,
-html.stream-mode #inspector,
-html.stream-mode #mode-switch { display: none !important; }
-html.stream-mode #turn-box { zoom: 1.25; max-width: 46vw; }
-html.stream-mode #topbar { left: 50%; right: auto; transform: translateX(-50%); }
-html.stream-mode #dp-box { display: none; }
+/* ================================================================ Режим стрима (п. 106)
+   Прячем второстепенный хром, но не ломаем раскладку.
+   Раньше здесь были `#turn-box { zoom: 1.25; max-width: 46vw }` и `#topbar { left:50%; transform: translateX(-50%) }`:
+   transform на #topbar делал его containing block для position:fixed #turn-box — карточка уезжала вверх,
+   а на телефоне (m-layout, grid-шапка) шапка сжималась в узкую колонку и прятала #dp-box. */
+html:not(.m-layout).stream-mode #side-buttons,
+html:not(.m-layout).stream-mode #overlay-toggles,
+html:not(.m-layout).stream-mode #minimap-wrap,
+html:not(.m-layout).stream-mode #quest-panel,
+html:not(.m-layout).stream-mode #what-next,
+html:not(.m-layout).stream-mode #hint,
+html:not(.m-layout).stream-mode #draw-cursor-hint,
+html:not(.m-layout).stream-mode #inspector,
+html:not(.m-layout).stream-mode #mode-switch { display: none !important; }
+/* #dp-box остаётся видимым и в стриме: шапка не должна разваливаться, прячем только второстепенный хром */
+html:not(.m-layout).stream-mode #topbar { left: var(--sp-2); right: var(--sp-2); transform: none; }
+html:not(.m-layout).stream-mode #turn-box {
+  zoom: 1; left: 50%;
+  width: min(calc(760px * var(--ui-scale)), calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+}
+/* телефон: режим стрима почти ничего не меняет — шапка, док, шторка и инспектор на месте, скрыты только подсказки */
+html.m-layout.stream-mode #hint,
+html.m-layout.stream-mode #draw-cursor-hint { display: none !important; }
 
 /* Тёмная тема: шапка модалок, ползунки, чекбоксы */
 html.theme-dark .modal-head { background: #16252b; border-bottom-color: #35525b; color: var(--ink); }
@@ -1149,7 +1188,7 @@ html.theme-dark .modal, html.theme-dark .panel, html.theme-dark .menu-card { box
 html.theme-dark .modal-backdrop, html.theme-dark .backdrop { background: rgba(2, 8, 10, 0.72); }
 html.theme-dark .empty-list { color: var(--muted); }
 html.theme-dark .rules-article summary, html.theme-dark .profile-cell b, html.theme-dark .medal-txt b { color: var(--ink); }
-html.theme-dark .btn-accent, html.theme-dark .insp-tab.active { color: #1a1408; }
+html.theme-dark .btn-accent { color: #1a1408; }
 
 /* Позиции плавающих панелей: квест над мини-картой, «Что дальше?» у левого края */
 @media (min-width: 861px) {
@@ -1169,13 +1208,12 @@ html.theme-dark .btn-accent, html.theme-dark .insp-tab.active { color: #1a1408; 
 
 /* ================================================================ Мобильные правки */
 @media (max-width: 860px) {
-  .insp-tabs { top: 8px; right: 8px; }
   #inspector { top: auto; }
   .whatnext { bottom: 150px; }
   .quest { bottom: 150px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .whatnext, .quest, .insp-tabs { transition: none !important; animation: none !important; }
+  .whatnext, .quest { transition: none !important; animation: none !important; }
 }
 
 /* ================================================================ Волна 3: проверка/обмен карт (137–138), редактор сценариев (139), атлас (84) */
@@ -1238,8 +1276,6 @@ html.theme-dark .cauldron-status { background: #22363e; }
 #inspector, #mobile-sheet, #mobile-dock { transition: transform 0.18s ease, opacity 0.18s ease, max-height 0.18s ease; }
 #side-buttons .btn-icon { transition: background 0.12s ease, transform 0.08s ease, box-shadow 0.12s ease; }
 #side-buttons .btn-icon:active { transform: translateY(2px); box-shadow: 0 0 0 var(--edge); }
-#insp-tabs .insp-tab { transition: background 0.12s ease, color 0.12s ease, transform 0.08s ease; }
-#insp-tabs .insp-tab:active { transform: translateY(1px); }
 .check input[type="checkbox"] { width: 1.15em; height: 1.15em; }
 .check { min-height: 28px; }
 .mode-btn { transition: background 0.12s ease, transform 0.08s ease, box-shadow 0.12s ease; }
@@ -1251,9 +1287,8 @@ html.theme-dark .cauldron-status { background: #22363e; }
 @keyframes w4-pop { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @media (hover: hover) {
   #side-buttons .btn-icon:hover { background: #fff4d8; transform: translateX(-2px); }
-  #insp-tabs .insp-tab:not(.active):hover { transform: translateY(-1px); }
 }
 @media (prefers-reduced-motion: reduce) {
-  #inspector, #mobile-sheet, #mobile-dock, #side-buttons .btn-icon, #insp-tabs .insp-tab, .mode-btn { transition: none !important; }
+  #inspector, #mobile-sheet, #mobile-dock, #side-buttons .btn-icon, .mode-btn { transition: none !important; }
   .modal-backdrop, .modal { animation: none !important; }
 }

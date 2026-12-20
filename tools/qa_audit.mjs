@@ -86,7 +86,9 @@ function check(cond, msg, bucket) {
 
 const results = [];
 let port = 9390;
+const ONLY = (process.env.QA_AUDIT_ONLY || "").split(",").filter(Boolean);
 for (const v of VIEWS) {
+  if (ONLY.length && !ONLY.includes(v.name)) continue;
   const bucket = [];
   const { page, close } = await launchAndOpen({ port: port++, width: v.w, height: v.h, touch: !!v.touch });
   try {
@@ -166,6 +168,55 @@ for (const v of VIEWS) {
     if (mr) check(mr.l >= -1 && mr.t >= 0 && mr.r <= mr.vw + 1 && mr.b <= mr.vh + 1, `модалка не помещается ${JSON.stringify(mr)}`, bucket);
     check(s.scrollW <= s.vw + 1, 'модалка: горизонтальная прокрутка', bucket);
     if (v.touch) check(s.smallBtns.length === 0, 'модалка: мелкие кнопки ' + s.smallBtns.slice(0, 6).join('; '), bucket);
+    // ---- 5b. Карточка хода с длинным названием/описанием (и режим стрима)
+    await page.eval(`(() => { document.querySelectorAll('.modal-backdrop .modal-head button').forEach(b => b.click()); try { window.__game.mobile && window.__game.mobile.closeSheet && window.__game.mobile.closeSheet(); } catch {} return true; })()`);
+    await page.sleep(200);
+    // после закрытия модалки вернуть игровой HUD (он мог быть скрыт, пока открыта панель/модалка)
+    await page.eval(`(() => { try { const g = window.__game; if (g.el && g.el.menu) g.el.menu.classList.add('hidden'); g.el && g.el.topbar && g.el.topbar.classList.remove('hidden'); g.el && g.el.turnBox && g.el.turnBox.classList.remove('hidden'); document.querySelectorAll('#app > .hidden').forEach(e => { if (e.id === 'topbar' || e.id === 'turn-box') e.classList.remove('hidden'); }); g.refreshUI && g.refreshUI(); } catch {} return true; })()`);
+    await page.sleep(250);
+    await page.eval(`(() => { try { const n = document.getElementById('card-name'), d = document.getElementById('card-desc'); if (n) n.textContent = 'Обычный раскол'; if (d) d.textContent = 'Зажмите ЛКМ и закрасьте часть территории выбранной нации, чтобы отделить её в новую нацию. Отпустите — раскол закрепится.'; const tb = document.getElementById('turn-box'); if (tb) tb.dataset.family = 'split'; } catch {} return true; })()`);
+    await page.sleep(300);
+    shot('5b-card');
+    const rects = `(() => { const R = (sel) => { const e = document.querySelector(sel); if (!e) return null; const cs = getComputedStyle(e); if (cs.display === 'none' || cs.visibility === 'hidden' || e.classList.contains('hidden')) return null; const r = e.getBoundingClientRect(); return { l: Math.round(r.left), t: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom), w: Math.round(r.width), h: Math.round(r.height) }; }; return { vw: innerWidth, vh: innerHeight, ml: document.documentElement.classList.contains('m-layout'), stream: document.documentElement.classList.contains('stream-mode'), turn: R('#turn-box'), info: R('#card-info'), desc: R('#card-desc'), actions: R('#turn-actions'), insp: R('#inspector'), side: R('#side-buttons'), mini: R('#minimap-wrap'), modes: R('#mode-switch'), top: R('#topbar'), dp: R('#dp-box'), quick: R('#nation-quick'), dock: R('#mobile-dock'), hint: R('#hint') }; })()`;
+    const ov2 = (a, b) => a && b && a.l < b.r - 1 && b.l < a.r - 1 && a.t < b.b - 1 && b.t < a.b - 1;
+    const card = await page.eval(rects);
+    if (process.env.QA_AUDIT_DEBUG) console.log('  ..  card', JSON.stringify(card));
+    if (card.ml) {
+      check(card.turn && card.turn.h <= 150, `карточка хода: слишком высокая на телефоне (${card.turn && card.turn.h}px)`, bucket);
+      check(card.info && card.info.w >= 150, `карточка хода: текст сжат (ширина ${card.info && card.info.w}px)`, bucket);
+      check(!card.hint || !ov2(card.hint, card.turn), 'карточка хода: подсказка перекрывает карточку', bucket);
+    } else {
+      check(card.info && card.info.w >= 240, `карточка хода: текст сжат в колонку (ширина ${card.info && card.info.w}px)`, bucket);
+      check(card.turn && card.turn.h <= 160, `карточка хода: слишком высокая (${card.turn && card.turn.h}px)`, bucket);
+      check(!card.turn || (card.turn.t >= 0 && card.turn.b <= card.vh + 1), 'карточка хода: за экраном', bucket);
+      check(!card.actions || (card.actions.r <= card.turn.r + 1 && card.actions.b <= card.turn.b + 1), 'карточка хода: кнопки выходят за карточку', bucket);
+      for (const [k, label] of [['insp', 'инспектор'], ['side', 'правая колонка'], ['mini', 'мини-карта'], ['modes', 'режимы']]) {
+        check(!ov2(card.turn, card[k]), `карточка хода перекрывает: ${label} ${JSON.stringify(card.turn)} × ${JSON.stringify(card[k])}`, bucket);
+      }
+      check(!ov2(card.hint, card.actions), 'подсказка перекрывает кнопки карточки хода', bucket);
+    }
+    // Режим стрима: интерфейс не должен разваливаться ни на ПК, ни на телефоне
+    const hadStream = await page.eval(`(() => { const g = window.__game; if (!g.toggleStreamMode) return null; if (!document.documentElement.classList.contains('stream-mode')) g.toggleStreamMode(); return true; })()`);
+    await page.sleep(450);
+    shot('5c-stream');
+    const st = await page.eval(rects);
+    if (process.env.QA_AUDIT_DEBUG) console.log('  ..  stream', JSON.stringify(st));
+    if (hadStream) {
+      check(st.turn && st.turn.w >= (st.ml ? 180 : 380), `режим стрима: карточка хода сжата (${st.turn && st.turn.w}×${st.turn && st.turn.h})`, bucket);
+      check(st.turn && st.turn.t >= 0 && st.turn.b <= st.vh + 1 && st.turn.l >= 0 && st.turn.r <= st.vw + 1, `режим стрима: карточка хода за экраном ${JSON.stringify(st.turn)}`, bucket);
+      check(!st.turn || st.turn.h <= 170, `режим стрима: карточка хода слишком высокая (${st.turn && st.turn.h}px)`, bucket);
+      if (!st.ml) check(!ov2(st.turn, st.top), 'режим стрима: карточка хода перекрывает верхнюю панель', bucket);
+      if (st.ml) {
+        check(!!st.dp, 'режим стрима (телефон): пропала панель «Запас кисти»', bucket);
+        check(!!st.dock && st.dock.w > 100, 'режим стрима (телефон): пропал нижний док', bucket);
+        check(!!st.top && st.top.w >= st.vw - 2, `режим стрима (телефон): верхняя панель сжата (${st.top && st.top.w}px из ${st.vw})`, bucket);
+        check(!st.info || st.info.w >= 150, `режим стрима (телефон): текст карточки в колонку (${st.info && st.info.w}px)`, bucket);
+      } else {
+        check(st.info && st.info.w >= 240, `режим стрима (ПК): текст сжат в колонку (${st.info && st.info.w}px)`, bucket);
+      }
+      await page.eval(`(() => { window.__game.toggleStreamMode && window.__game.toggleStreamMode(); return true; })()`);
+      await page.sleep(250);
+    }
     // ---- 6. Ошибки консоли
     const errs = page.errors.filter((e) => !/kaspersky-labs\.com/i.test(e.text || ''));
     check(errs.length === 0, 'ошибки консоли: ' + errs.slice(0, 2).map((e) => e.kind + ':' + e.text).join(' | ').slice(0, 200), bucket);

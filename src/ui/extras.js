@@ -84,40 +84,9 @@ function wrap(game, name, after) {
   return true;
 }
 
-// ------------------------------------------------------------ вкладки боковой панели (п. 90)
-let _tabs = null;
-function ensureTabs(game) {
-  if (_tabs || typeof document === 'undefined') return _tabs;
-  const insp = document.getElementById('inspector');
-  if (!insp) return null;
-  const bar = h('div', { id: 'insp-tabs', class: 'insp-tabs hidden', role: 'tablist', 'aria-label': 'Боковая панель' });
-  const mk = (id, ico, label, title) => {
-    const b = h('button', { class: 'insp-tab', type: 'button', role: 'tab', dataset: { tab: id }, title },
-      h('span', { 'aria-hidden': 'true', text: ico }), h('span', { text: label }));
-    b.addEventListener('click', () => {
-      if (id === 'inspector') { setActiveTab('inspector'); return; }
-      if (id === 'chronicle') { setActiveTab('chronicle'); game.openChronicle(); return; }
-      if (id === 'notebook') { setActiveTab('notebook'); game.openSidePanel('notebook'); }
-    });
-    return b;
-  };
-  bar.append(
-    mk('inspector', '📋', 'Инспектор', 'Выбранная сущность'),
-    mk('chronicle', '📜', 'Летопись', 'Последние события мира'),
-    mk('notebook', '🗒️', 'Заметки', 'Быстрые заметки'),
-  );
-  insp.parentNode.insertBefore(bar, insp);
-  _tabs = bar;
-  return bar;
-}
-function setActiveTab(id) {
-  if (!_tabs) return;
-  for (const b of _tabs.querySelectorAll('.insp-tab')) {
-    const on = b.dataset.tab === id;
-    b.classList.toggle('active', on);
-    b.setAttribute('aria-selected', on ? 'true' : 'false');
-  }
-}
+// Полоса вкладок #insp-tabs удалена: «Инспектор» был лишним входом (инспектор — это сама панель #inspector),
+// «Летопись» и «Заметки» дублировали кнопки правой колонки #side-buttons (data-panel=chronicle / notebook).
+// Единственные входы — правая колонка разделов; на телефоне они же переносятся в шторку «Меню».
 
 // ------------------------------------------------------------ хлебные крошки хода (п. 94)
 let _crumbs = null;
@@ -418,15 +387,12 @@ function ensureMinimap(game) {
 let _lastPhaseKey = '', _lastProfileAt = 0;
 function updateExtras(game) {
   if (!game.world) {
-    if (_tabs) _tabs.classList.add('hidden');
     _nextEl?.classList.add('hidden');
     _questEl?.classList.add('hidden');
     updateCrumbs(game);
     applyLook(game);
     return;
   }
-  const tabs = ensureTabs(game);
-  if (tabs) tabs.classList.remove('hidden');
   updateCrumbs(game);
   // «Что дальше?»: показываем при смене этапа хода.
   const pk = phaseKeyOf(game);
@@ -642,23 +608,19 @@ export function setupUiExtras(game) {
     applyLook(this);
   });
 
-  // openSidePanel: новые разделы + синхронизация вкладок.
-  wrap(game, 'openSidePanel', function (r, args) {
-    const panel = args[0];
-    if (panel === 'settings' || panel === 'notebook' || panel === 'saves' || panel === 'lists' || panel === 'dead' || panel === 'leaderboard') setActiveTab('inspector');
-  });
+  // openSidePanel: новые разделы правой колонки (data-panel=...).
   const origOpenSidePanel = game.openSidePanel;
   const EXTRA_PANELS = {
     atlas: (g) => openAtlasModal(g),
     scenario: (g) => openScenarioEditor(g),
-    cauldron: (g) => { setActiveTab("inspector"); openCauldronModal(g); },
-    forecast: (g) => { setActiveTab("inspector"); openForecastModal(g); },
-    origintree: (g) => { setActiveTab("inspector"); openOriginTreeModal(g); },
+    cauldron: (g) => { openCauldronModal(g); },
+    forecast: (g) => { openForecastModal(g); },
+    origintree: (g) => { openOriginTreeModal(g); },
     rules: (g) => openRulesModal(),
     hotkeys: (g) => openHotkeysModal(),
     whatsnew: (g) => openWhatsNewModal(g),
-    profile: (g) => { setActiveTab('inspector'); openProfileModal(g); },
-    museum: (g) => { setActiveTab('inspector'); openMuseumModal(g); },
+    profile: (g) => { openProfileModal(g); },
+    museum: (g) => { openMuseumModal(g); },
     sprint: (g) => openSprintModal(g),
   };
   game.openSidePanel = function (panel, ...rest) {
@@ -676,8 +638,6 @@ export function setupUiExtras(game) {
   });
   // Завершение хода: обновить «Что дальше?» сразу после.
   wrap(game, 'onEndTurn', function () { setTimeout(() => { try { this.refreshUI(); } catch { /* ignore */ } }, 60); });
-  // Летопись: подсветить вкладку.
-  wrap(game, 'openChronicle', function () { setActiveTab('chronicle'); });
   // showMenu: кнопки меню (правила, редактор сценариев).
   wrap(game, 'showMenu', function () { bindMenuButtons(this); });
   // refreshUI: всё сводное.

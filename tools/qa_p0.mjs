@@ -296,7 +296,8 @@ try {
     const m2 = await mp.eval(`(() => { const v = id => { const el = document.getElementById(id); return { hidden: el.classList.contains('hidden'), text: el.textContent.trim() }; }; return { phase: window.__game.world.turn.phase, play: v('m-play'), refresh: v('m-refresh'), cancel: v('m-cancel'), end: v('m-end') }; })()`);
     console.log('  .. mobile offer', JSON.stringify(m2));
     eq(m2.phase, 'offer', 'моб. «Готово» открывает колоду');
-    ok(!m2.refresh.hidden && m2.refresh.text === 'Другая карта', 'в доке видна «Другая карта»');
+    // в мобильном доке короткая подпись («Другая»), полный текст — в title/aria-label (mobile.js SHORT_LABELS)
+    ok(!m2.refresh.hidden && m2.refresh.text === 'Другая', 'в доке видна «Другая карта» (короткая подпись «Другая»)');
     ok(m2.cancel.hidden, 'в доке «Отмена» скрыта в offer');
     await mp.eval(`(() => { const g = window.__game, w = g.world; w.turn.cardId = 'expand_small'; w.turn.phase = 'offer'; w._prePlay = null; g.refreshUI(); return true; })()`);
     await mp.sleep(150);

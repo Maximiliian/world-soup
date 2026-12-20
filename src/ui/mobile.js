@@ -53,6 +53,15 @@ export function setupMobile(game) {
   function shouldBeMobile() {
     return coarsePointer() || window.innerWidth <= 760;
   }
+  // Короткие подписи кнопок нижнего дока: на 360px четыре полных подписи не влезают в один ряд.
+  // Полный текст остаётся в aria-label (и в title), так что смысл кнопки не теряется.
+  const SHORT_LABELS = { 'Разыграть карту': 'Разыграть', 'Случайная нация': 'Случайная', 'Другая карта': 'Другая', 'Завершить ход': 'Завершить' };
+  function setDockLabel(btn, full) {
+    if (!btn) return;
+    const text = full || '';
+    btn.textContent = SHORT_LABELS[text] || text;
+    btn.setAttribute('aria-label', text);
+  }
   function inGame() {
     return !!(game.world && game.el && game.el.menu && game.el.menu.classList.contains('hidden'));
   }
@@ -287,7 +296,7 @@ export function setupMobile(game) {
     if (mPlay) {
       mPlay.classList.toggle('hidden', !playVisible);
       mPlay.disabled = !playEnabled;
-      mPlay.textContent = noNationOffer ? 'Разыграть карту' : (playLabel || 'Разыграть карту');
+      setDockLabel(mPlay, noNationOffer ? 'Разыграть карту' : (playLabel || 'Разыграть карту'));
       mPlay.title = noNationOffer ? 'Сначала выберите или создайте нацию' : (e.btnPlayCard ? (e.btnPlayCard.title || '') : '');
     }
 
@@ -302,6 +311,7 @@ export function setupMobile(game) {
     if (mRandom) {
       mRandom.classList.toggle('hidden', !randomVisible);
       mRandom.disabled = !randomVisible;
+      setDockLabel(mRandom, origRandom && origRandom.textContent ? origRandom.textContent.trim() : 'Случайная нация');
       if (origRandom && origRandom.title) mRandom.title = origRandom.title;
     }
 
@@ -311,7 +321,7 @@ export function setupMobile(game) {
       mEnd.classList.toggle('hidden', !endVisible);
       mEnd.disabled = e.btnEndTurn ? !!e.btnEndTurn.disabled : false;
       const primary = phase === 'done';
-      mEnd.textContent = phase === 'done' ? 'Завершить ход' : 'Завершить';
+      setDockLabel(mEnd, phase === 'done' ? 'Завершить ход' : 'Завершить');
       mEnd.title = phase === 'done' ? 'Перейти к следующему ходу' : 'Завершить ход досрочно';
       mEnd.classList.toggle('btn-primary', primary);
       mEnd.classList.toggle('m-grow', primary || !playEnabled);
@@ -321,7 +331,7 @@ export function setupMobile(game) {
     const refreshHidden = noNationOffer || !e.btnRefresh || !!(e.btnRefresh.disabled) || e.btnRefresh.classList.contains('hidden') || phase !== 'offer';
     if (mRefresh) {
       mRefresh.classList.toggle('hidden', refreshHidden);
-      if (e.btnRefresh && e.btnRefresh.textContent) mRefresh.textContent = e.btnRefresh.textContent;
+      if (e.btnRefresh && e.btnRefresh.textContent) setDockLabel(mRefresh, e.btnRefresh.textContent.trim());
     }
 
     // 4) Отмена действия (аналог Esc / кнопки «Отмена» на ПК)
