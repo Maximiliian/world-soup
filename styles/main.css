@@ -216,39 +216,42 @@ html:not(.m-layout) #turn-box {
   transform: translateX(-50%);
   display: grid;
   /* колонка кнопок: fit-content(limit) = min(max-content, max(min-content, limit)) — одна кнопка → по кнопке,
-     четыре → ровно 310px*scale (auto-трек брал max-content всех кнопок и сжимал текст карточки) */
-  --ta-col: min(calc(310px * var(--ui-scale)), 46%);
+     три в фазе «Колода» («Случайная нация», «Другая карта», основная) → одна строка, если влезают в лимит,
+     иначе перенос на 2 ряда (auto-трек брал max-content всех кнопок и сжимал текст карточки) */
+  --ta-col: min(calc(376px * var(--ui-scale)), 56%);
   grid-template-columns: minmax(0, 1fr) fit-content(var(--ta-col));
   grid-template-areas: "info actions" "crumbs actions";
   align-items: center;
-  column-gap: 14px;
-  row-gap: 2px;
+  column-gap: 12px;
+  row-gap: 0;
   /* вся геометрия карточки масштабируется вместе с --ui-scale (0.75–1.5): кнопки остаются в 2 ряда,
      текст не сжимается, правый край не доходит до режимов карты и мини-карты */
   width: min(calc(720px * var(--ui-scale)), calc(100vw - 400px * var(--ui-scale)));
   min-width: 0;
   max-width: calc(100vw - 400px * var(--ui-scale));
-  padding: 8px 14px;
+  /* компактный блок хода: меньше вертикальных полей, описания и зазоров — карта остаётся свободнее */
+  padding: 5px 12px;
   border-top: 0;
   border-left: 8px solid var(--fam, var(--edge));
   text-align: left;
   z-index: 22;
 }
 html:not(.m-layout) #card-info { grid-area: info; display: flex; flex-direction: column; gap: 0; min-width: 0; }
-html:not(.m-layout) #turn-crumbs { grid-area: crumbs; margin-top: 0; min-width: 0; }
-html:not(.m-layout) #turn-box .card-kicker { font-size: max(12px, var(--fs-cap)); }
-html:not(.m-layout) #turn-box .card-name { font-size: 18px; line-height: 1.12; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* длинное описание — не больше 2 строк: карточка остаётся компактной и не наезжает на инспектор */
+html:not(.m-layout) #turn-crumbs { grid-area: crumbs; margin-top: 0; min-width: 0; font-size: 0.92em; }
+html:not(.m-layout) #turn-box .card-kicker { font-size: max(12px, calc(var(--fs-cap) * 0.96)); line-height: 1.15; }
+html:not(.m-layout) #turn-box .card-name { font-size: 17px; line-height: 1.1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* длинное описание — не больше 2 строк мелким кеглем: карточка остаётся компактной и не наезжает на инспектор */
 html:not(.m-layout) #turn-box .card-desc {
-  font-size: 0.82em; line-height: 1.25; min-height: 0;
+  font-size: 0.78em; line-height: 1.2; min-height: 0;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
-/* ширину колонки действий задаёт трек --ta-col; max-width: 100% не даёт кнопкам выйти за него */
-html:not(.m-layout) #turn-actions { grid-area: actions; justify-content: flex-end; margin-top: 0; flex-wrap: wrap; flex: none; gap: 4px 4px; max-width: 100%; }
-/* подписи кнопок растут медленнее интерфейса (min(0.86em, 11px + 3px*scale)): при --ui-scale 1.25–1.5
-   четыре кнопки по-прежнему умещаются в 2 ряда, а текст карточки не сжимается */
-html:not(.m-layout) #turn-actions .btn { padding: 0.42em 0.58em; font-size: min(0.86em, calc(11px + 3px * var(--ui-scale))); white-space: nowrap; }
-html:not(.m-layout) #btn-play-card:not(:disabled) { padding: 0.46em 0.92em; font-size: 0.92em; }
+/* ширину колонки действий задаёт трек --ta-col; max-width: 100% не даёт кнопкам выйти за него.
+   Порядок в разметке: «Случайная нация», «Другая карта», «Отмена» — слева, основная #btn-play-card — последней справа.
+   Кегль подписей растёт медленно (px-формула от --ui-scale): при 0.75–1.5 кнопки не разрастаются и
+   в фазе «Колода» три кнопки остаются в один ряд, а при нехватке места аккуратно переносятся на второй. */
+html:not(.m-layout) #turn-actions { grid-area: actions; justify-content: flex-end; align-content: center; margin-top: 0; flex-wrap: wrap; flex: none; gap: 3px 4px; max-width: 100%; }
+html:not(.m-layout) #turn-actions .btn { padding: 0.34em 0.5em; font-size: min(0.82em, calc(10px + 2.2px * var(--ui-scale))); line-height: 1.15; white-space: nowrap; }
+html:not(.m-layout) #btn-play-card:not(:disabled) { padding: 0.38em 0.8em; font-size: min(0.88em, calc(10.5px + 2.2px * var(--ui-scale))); }
 
 html:not(.m-layout) #dp-box { width: 15em; justify-content: center; }
 
@@ -270,17 +273,27 @@ html:not(.m-layout) #dp-box { width: 15em; justify-content: center; }
 }
 /* узкие десктопные окна 1101–1360: колонка кнопок умереннее, чтобы текст карточки оставался широким при крупном масштабе */
 @media (max-width: 1360px) {
-  html:not(.m-layout) #turn-box { --ta-col: min(calc(310px * var(--ui-scale)), 50%); }
+  html:not(.m-layout) #turn-box { --ta-col: min(calc(376px * var(--ui-scale)), 62%); }
 }
 @media (max-width: 1100px) {
-  /* режимы карты становятся столбцом справа — карту хода центрируем в оставшейся ширине, не заходя на столбец режимов */
+  /* режимы карты становятся столбцом справа — карту хода центрируем в оставшейся ширине, не заходя на столбец режимов
+     (20px запаса — под легенду, которая делает столбец чуть шире кнопок) */
   html:not(.m-layout) #turn-box {
     left: 50%;
-    width: min(calc(640px * var(--ui-scale)), calc(100vw - 300px * var(--ui-scale)));
-    max-width: calc(100vw - 300px * var(--ui-scale));
-    --ta-col: min(calc(270px * var(--ui-scale)), 50%);
+    width: min(calc(640px * var(--ui-scale)), calc(100vw - 300px * var(--ui-scale) - 20px));
+    max-width: calc(100vw - 300px * var(--ui-scale) - 20px);
+    --ta-col: min(calc(376px * var(--ui-scale)), 66%);
   }
-  html:not(.m-layout) #mode-switch { flex-direction: column; }
+  /* столбец режимов: легенда остаётся в потоке под кнопками, но не шире панели и максимум в 2 строки,
+     чтобы столбец режимов не разрастался в высоту и не наезжал на мини-карту */
+  html:not(.m-layout) #mode-switch { flex-direction: column; flex-wrap: nowrap; }
+  html:not(.m-layout) #mode-legend {
+    flex: none; width: 0; min-width: 100%; max-width: 100%;
+    font-size: 12px; padding-top: 4px; line-height: 1.2;
+    white-space: normal; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  html:not(.m-layout) #mode-legend:empty { display: none; }
 }
 html:not(.m-layout) #turn-box.card-new { animation: card-in 0.2s ease-out; }
 @keyframes card-in-m {
@@ -323,15 +336,19 @@ html.m-layout #turn-box.card-new { animation: card-in-m 0.2s ease-out; }
 #inspector .trait-chip { display: inline-block; padding: 0.1em 0.5em; border-radius: 999px; background: #fff0c9; border: 1px solid #d9a63c; font-size: max(12px, 0.82em); margin: 0.1em 0.15em 0.1em 0; cursor: help; }
 #inspector .empty-hint { color: var(--muted); font-size: 0.9em; }
 
-/* ================================================================ Режимы, оверлеи, боковые кнопки */
+/* ================================================================ Режимы карты, легенда, боковые кнопки */
 #mode-switch {
   position: absolute;
   right: var(--sp-3);
   bottom: var(--sp-3);
   display: flex;
   flex-direction: row;
+  flex-wrap: wrap;
   gap: 6px;
   padding: var(--sp-2);
+  /* ширина панели = ширина ряда кнопок: легенда ниже сама ужимается под неё (width:0; min-width:100%),
+     поэтому панель не разрастается и не наезжает на карточку хода */
+  max-width: calc(100vw - 2 * var(--sp-3));
   z-index: 20;
 }
 .mode-btn {
@@ -346,17 +363,29 @@ html.m-layout #turn-box.card-new { animation: card-in-m 0.2s ease-out; }
 }
 .mode-btn.active { background: var(--mode-color); color: #0d1f24; font-weight: 800; border-left-color: rgba(0, 0, 0, 0.35); }
 
-#overlay-toggles {
-  position: absolute;
-  left: var(--sp-3);
-  bottom: var(--sp-4);
-  display: flex;
-  flex-direction: column;
-  gap: 0.4em;
-  padding: var(--sp-2) 0.7em;
-  z-index: 20;
-  font-size: 0.92em;
+/* Компактная легенда текущего режима карты (замена всплывающим пояснениям):
+   строка под кнопками внутри самой панели #mode-switch — не перекрывает карту и не всплывает поверх неё. */
+#mode-legend {
+  flex: 1 0 100%;
+  /* width:0 + min-width:100%: легенда занимает всю строку под кнопками, но её длинный текст
+     не увеличивает ширину панели #mode-switch (иначе панель наезжала бы на карточку хода) */
+  width: 0;
+  min-width: 100%;
+  max-width: 100%;
+  padding-top: 5px;
+  border-top: 1px solid var(--line);
+  /* фиксированный мелкий кегль: легенда — одна строка под кнопками (высота строки ≤ 20px), не растёт с --ui-scale */
+  font-size: 12px;
+  line-height: 1.25;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
+#mode-legend:empty { display: none; }
+/* цветные маркеры/точки легенды (если разметка их использует) не сжимаются */
+#mode-legend i, #mode-legend .swatch, #mode-legend .ml-swatch, #mode-legend .legend-dot { display: inline-block; width: 0.7em; height: 0.7em; margin-right: 0.35em; border-radius: 50%; border: 1px solid var(--edge); vertical-align: -1px; }
 
 /* Правая колонка разделов: между вкладками боковой панели (сверху) и мини-картой (снизу);
    при нехватке высоты прокручивается сама, не залезая на карту хода, режимы и мини-карту. */
@@ -1192,16 +1221,18 @@ html.theme-dark .btn-accent { color: #1a1408; }
 
 /* Позиции плавающих панелей: квест над мини-картой, «Что дальше?» у левого края */
 @media (min-width: 861px) {
-  /* мини-карта — над переключателями режимов, советник — левее правой колонки, не поверх мини-карты */
-  #minimap-wrap { bottom: 84px; }
+  /* мини-карта — над переключателями режимов (панель стала выше на строку легенды: 12px + отступы),
+     советник — левее правой колонки, не поверх мини-карты */
+  #minimap-wrap { bottom: 104px; }
   .quest { right: 220px; bottom: 132px; max-height: 56vh; overflow: auto; }
   .quest .quest-list { max-height: none; overflow: visible; }
   .whatnext { bottom: 132px; width: min(310px, calc(100vw - 16px)); }
 }
 /* узкие десктопные окна (761–1100px): режимы карты становятся столбцом — правая колонка сдвигается выше */
 @media (min-width: 761px) and (max-width: 1100px) {
-  #minimap-wrap { bottom: 246px; }
-  #side-buttons { bottom: 388px; }
+  /* столбец режимов с легендой (до 2 строк) выше прежнего — мини-карта и правая колонка сдвинуты выше */
+  #minimap-wrap { bottom: 272px; }
+  #side-buttons { bottom: 404px; }
   .quest { bottom: 132px; max-height: 44vh; }
 }
 @media (hover: hover) { .toast { transition: opacity 0.2s ease; } }

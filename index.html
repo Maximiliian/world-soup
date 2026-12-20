@@ -37,11 +37,10 @@
           <div id="card-desc" class="card-desc"></div>
         </div>
         <div id="turn-actions" class="row gap">
-          <button id="btn-play-card" class="btn btn-primary">Разыграть карту</button>
           <button id="btn-random-nation" class="btn" title="Случайная существующая нация">Случайная нация</button>
           <button id="btn-refresh" class="btn" title="Пропустить карту и получить другую (до розыгрыша)">Другая карта</button>
-          <button id="btn-end-turn" class="btn btn-ghost hidden">Завершить ход</button>
           <button id="btn-cancel" class="btn hidden" type="button" title="Отменить разыгранную карту и вернуть состояние до неё">Отмена</button>
+          <button id="btn-play-card" class="btn btn-primary">Разыграть карту</button>
         </div>
       </div>
 
@@ -49,10 +48,6 @@
         <div id="selected-nation-line" class="nation-line">
           <span class="kicker">Выбранная нация</span>
           <span id="selected-nation-name">—</span>
-        </div>
-        <div class="row gap wrap">
-          <button id="btn-free-draw" class="btn" title="Бесконечное рисование без карт">Свободное рисование: выкл</button>
-          <button id="btn-menu" class="btn btn-ghost" title="Меню игры и списки">Меню</button>
         </div>
         <label id="brush-ctl" class="brush-ctl hidden" title="Размер кисти: Ctrl + колесо мыши или клавиши [ и ]">
           <span class="kicker">Кисть</span>
@@ -71,12 +66,7 @@
       <button class="mode-btn" data-mode="origin" style="--mode-color:#b07be0" title="Происхождения — своё или от страны-родителя">Происхождения</button>
       <button class="mode-btn" data-mode="faith" style="--mode-color:#5aa7e0" title="Религии">Религии</button>
       <button class="mode-btn" data-mode="fort" style="--mode-color:#e0a13a" title="Форты — зоны защиты фортов">Форты</button>
-    </div>
-
-    <!-- Оверлеи -->
-    <div id="overlay-toggles" class="panel hidden">
-      <label class="check" title="Показывать названия наций на карте"><input type="checkbox" id="chk-name-overlay"> Названия</label>
-      <label class="check" title="Показывать границы между нациями"><input type="checkbox" id="chk-borders" checked> Границы</label>
+      <div id="mode-legend" class="mode-legend" aria-live="polite"></div>
     </div>
 
     <div id="side-buttons" class="hidden">
@@ -194,10 +184,6 @@
         <section class="sheet-sec">
           <div class="sheet-cap">Режим карты</div>
           <div class="sheet-slot" data-slot="modes"></div>
-        </section>
-        <section class="sheet-sec">
-          <div class="sheet-cap">Отображение</div>
-          <div class="sheet-slot" data-slot="overlays"></div>
         </section>
         <section class="sheet-sec">
           <div class="sheet-cap">Разделы</div>

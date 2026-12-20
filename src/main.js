@@ -107,7 +107,6 @@ class Game {
     this._booting = true;
     this.settings = await loadStoredSettings();
     this.audio = new AudioSystem(this.settings.audio);
-    this.syncCheckboxes();
     this.applyUiScale();
     applyMotionPreference(this.settings);
 
@@ -115,15 +114,14 @@ class Game {
     this.el = {
       canvas: $('#map-canvas'),
       topbar: $('#topbar'), inspector: $('#inspector'),
-      modeSwitch: $('#mode-switch'), overlayToggles: $('#overlay-toggles'), sideButtons: $('#side-buttons'),
+      modeSwitch: $('#mode-switch'), sideButtons: $('#side-buttons'),
       menu: $('#menu'), hint: $('#hint'), cursorHint: $('#draw-cursor-hint'),
       dpValue: $('#dp-value'), dpFill: $('#dp-fill'), btnEndAge: $('#btn-end-age'),
       cardName: $('#card-name'), cardDesc: $('#card-desc'), cardKicker: $('#card-info .card-kicker'),
-      btnPlayCard: $('#btn-play-card'), btnRefresh: $('#btn-refresh'), btnEndTurn: $('#btn-end-turn'),
+      btnPlayCard: $('#btn-play-card'), btnRefresh: $('#btn-refresh'),
       btnCancel: $('#btn-cancel'),
       selectedNationName: $('#selected-nation-name'),
-      btnRandomNation: $('#btn-random-nation'), btnFreeDraw: $('#btn-free-draw'), btnMenu: $('#btn-menu'),
-      chkNameOverlay: $('#chk-name-overlay'), chkBorders: $('#chk-borders'),
+      btnRandomNation: $('#btn-random-nation'),
       brushCtl: $('#brush-ctl'), brushRange: $('#brush-range'), brushValue: $('#brush-value'),
     };
 
@@ -285,13 +283,6 @@ class Game {
     if (app) app.dataset.uiScale = String(v);
   }
 
-  syncCheckboxes() {
-    const mo = $('#chk-name-overlay');
-    const eb = $('#chk-borders');
-    if (mo) mo.checked = !!this.settings.mechanics.nameOverlay;
-    if (eb) eb.checked = !!this.settings.mechanics.enableBorders;
-  }
-
   _bindMenuExtra() {
     // Кнопка «Вернуться к игре» в главном меню (если партия активна)
     const tabs = $('.menu-tabs');
@@ -420,7 +411,7 @@ class Game {
   showMenu() {
     if (!this.el.menu) return;
     this.el.menu.classList.remove('hidden');
-    for (const k of ['topbar', 'inspector', 'modeSwitch', 'overlayToggles', 'sideButtons', 'hint', 'cursorHint']) {
+    for (const k of ['topbar', 'inspector', 'modeSwitch', 'sideButtons', 'hint', 'cursorHint']) {
       if (this.el[k]) this.el[k].classList.add('hidden');
     }
     const resume = $('#btn-resume-game');
@@ -435,7 +426,7 @@ class Game {
 
   hideMenu() {
     if (this.el.menu) this.el.menu.classList.add('hidden');
-    for (const k of ['topbar', 'modeSwitch', 'overlayToggles', 'sideButtons']) {
+    for (const k of ['topbar', 'modeSwitch', 'sideButtons']) {
       if (this.el[k]) this.el[k].classList.remove('hidden');
     }
     this.mobile?.closeAll();
@@ -583,7 +574,6 @@ class Game {
 
   // ================================================================ settings
   applySettings() {
-    this.syncCheckboxes();
     this.applyUiScale();
     applyMotionPreference(this.settings);
     if (this.renderer) {
@@ -882,9 +872,8 @@ class Game {
     const w = this.world;
     const s = this.settings;
 
-    // Режим и оверлеи
+    // Режим карты
     this._setModeButtons();
-    this.syncCheckboxes();
 
     // Выбранная нация
     const sel = w.selectedNation();
@@ -958,15 +947,19 @@ class Game {
       this.el.cardDesc.textContent = d;
     }
 
-    // Кнопки хода
+    // Кнопки хода: единый слот #btn-play-card (розыгрыш карты / действие карты / завершение хода).
     const playBtn = this.el.btnPlayCard;
-    const endBtn = this.el.btnEndTurn;
     const refreshBtn = this.el.btnRefresh;
     if (playBtn) {
+      const isFree = w.freeDraw || phase === 'freedraw';
       let label = 'Разыграть карту';
       let enabled = false;
       let title = '';
-      if (firstDraw) {
+      let show = true;
+      if (isFree) {
+        // В свободном рисовании ход завершает только выход через «Выйти» (#btn-cancel).
+        show = false;
+      } else if (firstDraw) {
         enabled = !!(sel && sel.area > 0);
         label = 'Готово';
         title = enabled ? 'Закончить рисование и получить первую карту' : 'Сначала нарисуйте территорию страны';
@@ -978,18 +971,23 @@ class Game {
         if (a.kind === 'await_create') { enabled = true; label = 'Создать нацию'; title = 'Открыть окно создания нации'; }
         else if (a.kind === 'split' && a.marked.length > 0) { enabled = true; label = 'Завершить раскол'; title = 'Создать нацию из выделенных клеток'; }
         else if (['found_religion', 'adopt_religion', 'diverge_origin'].includes(a.kind)) { enabled = true; label = 'Открыть окно'; title = 'Открыть окно карты'; }
+        else { enabled = true; label = 'Завершить карту'; title = 'Завершить карту и перейти к следующему ходу'; }
+      } else if (phase === 'done' || phase === 'active') {
+        enabled = true;
+        label = 'Завершить карту';
+        title = 'Завершить карту и перейти к следующему ходу';
+      } else if (phase === 'council') {
+        label = 'Разыграть карту';
+        title = 'Сначала выберите карту в окне «Совет мудрецов»';
+      } else if (phase === 'joker') {
+        label = 'Разыграть карту';
+        title = 'Сначала выберите карту в окне «Джокер»';
       }
       playBtn.textContent = label;
       playBtn.disabled = !enabled;
       playBtn.title = title;
-      playBtn.classList.toggle('hidden', false);
-    }
-    if (endBtn) {
-      // Во время первого рисования ход завершает кнопка «Готово», отдельный «Завершить» не нужен.
-      const showEnd = !firstDraw && (phase === 'done' || (phase === 'active' && !w.freeDraw));
-      endBtn.classList.toggle('hidden', !showEnd);
-      endBtn.disabled = !showEnd;
-      endBtn.title = phase === 'done' ? 'Перейти к следующему ходу' : 'Завершить ход досрочно';
+      playBtn.classList.toggle('hidden', !show);
+      playBtn.classList.toggle('btn-primary', true);
     }
     if (refreshBtn) {
       const canRefresh = phase === 'offer' && !firstDraw;
@@ -998,14 +996,6 @@ class Game {
       refreshBtn.textContent = 'Другая карта';
       refreshBtn.title = canRefresh ? 'Пропустить карту и получить другую (до розыгрыша)' : 'Другая карта доступна только до розыгрыша';
     }
-    if (this.el.btnBurn) {
-      const canBurn = phase === 'offer' && !firstDraw && !w.freeDraw;
-      this.el.btnBurn.classList.toggle('hidden', !canBurn);
-      this.el.btnBurn.disabled = !canBurn;
-      this.el.btnBurn.title = canBurn
-        ? 'Сжечь карту: пропустить ход и получить +20% к запасу кисти следующего хода'
-        : 'Сжечь карту доступно только до розыгрыша карты';
-    }
     if (this.el.btnCancel) {
       const canCancel = w.canCancel();
       this.el.btnCancel.classList.toggle('hidden', !canCancel);
@@ -1013,12 +1003,6 @@ class Game {
       const isFree = w.freeDraw || phase === 'freedraw';
       this.el.btnCancel.textContent = isFree ? 'Выйти' : 'Отмена';
       this.el.btnCancel.title = isFree ? 'Выйти из свободного рисования' : 'Отменить разыгранную карту и вернуть состояние до неё (Esc)';
-    }
-    if (this.el.btnFreeDraw) {
-      this.el.btnFreeDraw.textContent = w.freeDraw ? 'Свободное рисование: вкл' : 'Свободное рисование: выкл';
-      this.el.btnFreeDraw.classList.toggle('active', !!w.freeDraw);
-      this.el.btnFreeDraw.disabled = firstDraw;
-      this.el.btnFreeDraw.title = firstDraw ? 'Сначала закончите рисование первой страны' : 'Бесконечное рисование без карт';
     }
 
     // Кисть / призрак / подсказка
@@ -1035,6 +1019,17 @@ class Game {
   _setModeButtons() {
     for (const b of $$('.mode-btn[data-mode]')) {
       b.classList.toggle('active', b.dataset.mode === this.mode);
+    }
+    // Компактная легенда активного режима карты (вместо всплывающих подсказок поверх карты).
+    const legend = document.getElementById('mode-legend');
+    if (legend) {
+      const texts = {
+        political: 'Страны: границы и цвета наций',
+        origin: 'Происхождения: своё или от страны-родителя',
+        faith: 'Религии: вера каждой нации',
+        fort: 'Форты: зоны защиты крепостей',
+      };
+      legend.textContent = texts[this.mode] || '';
     }
   }
 
@@ -1087,7 +1082,7 @@ class Game {
     } else if (w.freeDraw || phase === 'freedraw') {
       text = T
         ? 'Свободное рисование: рисуйте без ограничений. «Выйти» — к колоде.'
-        : 'Свободное рисование: рисуйте без ограничений запаса кисти. Нажмите «Свободное рисование» ещё раз, чтобы вернуться к колоде.';
+        : 'Свободное рисование: рисуйте без ограничений запаса кисти. Чтобы вернуться к колоде, нажмите «Выйти» (или «Отмена»).';
     } else if (action && phase === 'active') {
       switch (action.kind) {
         case 'draw':
@@ -1149,7 +1144,7 @@ class Game {
     } else if (phase === 'council') {
       text = 'Выберите одну из трёх карт в окне «Совет мудрецов» — остальные сгорят.';
     } else if (phase === 'done' && !w.freeDraw) {
-      text = 'Нажмите «Завершить ход», чтобы перейти к следующему ходу.';
+      text = 'Нажмите «Завершить карту», чтобы перейти к следующему ходу.';
     } else if (phase === 'offer') {
       if (this.settings.mechanics.tutorialMode) {
         text = T
@@ -1224,11 +1219,9 @@ class Game {
     const tb = this.el.topbar;
     const turn = document.getElementById('turn-box');
     const sb = this.el.sideButtons;
-    const ot = this.el.overlayToggles;
     const tbR = vis(tb) ? tb.getBoundingClientRect() : null;
     const turnR = vis(turn) ? turn.getBoundingClientRect() : null;
     const sbR = vis(sb) ? sb.getBoundingClientRect() : null;
-    const otR = vis(ot) ? ot.getBoundingClientRect() : null;
     // Затем — запись.
     if (tbR && tbR.width > 0) {
       const tbBottom = Math.round(tbR.bottom);
@@ -1240,7 +1233,6 @@ class Game {
     }
     if (turnR) bottom = Math.max(bottom, Math.round(vh - turnR.top) + 10);
     if (sbR) right = Math.max(right, Math.round(vw - sbR.left) + 8);
-    if (otR) left = Math.max(left, Math.round(otR.width) + 16);
     if (Math.abs((r.fitMargin.top - top) + (r.fitMargin.bottom - bottom) + (r.fitMargin.x - left) + ((r.fitMargin.right ?? r.fitMargin.x) - right)) > 1) {
       r.setFitMargin(top, bottom, left, right);
     }
@@ -1316,16 +1308,12 @@ class Game {
 
   // ================================================================ input: HUD
   _bindTips() {
-    // Пояснения для новичка: запас кисти и режимы карты (наведение на ПК, долгое нажатие на телефоне).
+    // Пояснение для новичка: запас кисти (наведение на ПК, долгое нажатие на телефоне).
+    // У режимов карты остаются только короткие title — без всплывашек поверх карты.
     const dp = document.querySelector('#dp-box .dp-title');
     if (dp) {
       dp.removeAttribute('title');
       infoTip(dp, `<b>Запас кисти</b><br>${T.tips.drawPower}`);
-    }
-    for (const b of $$('.mode-btn[data-mode]')) {
-      const extra = b.getAttribute('title') || '';
-      b.removeAttribute('title');
-      infoTip(b, `<b>${b.textContent.trim()}</b><br>${T.tips.modes}${extra ? '<br>' + extra : ''}`);
     }
   }
 
@@ -1334,17 +1322,6 @@ class Game {
     this._bindTips();
     e.btnPlayCard?.addEventListener('click', () => this.onPlayCard());
     e.btnRefresh?.addEventListener('click', () => this.onRefresh());
-    // «Сжечь карту» (п. 65): кнопка появляется рядом с «Другая карта» (index.html не трогаем).
-    if (e.btnRefresh && !$('#btn-burn')) {
-      const burn = h('button', {
-        id: 'btn-burn', class: 'btn', type: 'button', text: 'Сжечь карту',
-        title: 'Сжечь карту: пропустить её и получить +20% к запасу кисти следующего хода',
-      });
-      burn.addEventListener('click', () => this.onBurnCard());
-      e.btnRefresh.insertAdjacentElement('afterend', burn);
-      this.el.btnBurn = burn;
-    }
-    e.btnEndTurn?.addEventListener('click', () => this.onEndTurn());
     e.btnEndAge?.addEventListener('click', () => this.onEndAge());
     e.btnCancel?.addEventListener('click', () => this.cancelCurrentAction());
     if (e.brushRange) {
@@ -1361,16 +1338,6 @@ class Game {
         this.refreshUI();
         this.renderer?.flyToNation(n.id);
       }
-    });
-    e.btnFreeDraw?.addEventListener('click', () => this.onToggleFreeDraw());
-    e.btnMenu?.addEventListener('click', () => { if (this.world) this.showMenu(); });
-    e.chkNameOverlay?.addEventListener('change', () => {
-      this.settings.mechanics.nameOverlay = e.chkNameOverlay.checked;
-      this.applySettings();
-    });
-    e.chkBorders?.addEventListener('change', () => {
-      this.settings.mechanics.enableBorders = e.chkBorders.checked;
-      this.applySettings();
     });
     for (const b of $$('.mode-btn[data-mode]')) {
       b.addEventListener('click', () => {
@@ -1974,6 +1941,7 @@ class Game {
     this.audio.unlock();
     const phase = w.turn.phase;
     const action = w.turn.action;
+    if (w.freeDraw || phase === 'freedraw') return;
     // Первый шаг партии: кнопка «Готово» завершает рисование стартовой территории и открывает колоду.
     if (w.isFirstDraw()) {
       if (!w.finishTurn()) { this.audio.play('error'); this.drainNotices(); return; }
@@ -1985,14 +1953,20 @@ class Game {
       this.maybeShowTutorial();
       return;
     }
-    if (phase === 'active' && action) {
-      if (action.kind === 'await_create') { this.openCreateNationDialog(); return; }
-      if (action.kind === 'split' && action.marked.length > 0) { this.openSplitDialog(); return; }
-      if (action.kind === 'found_religion') { this.openFoundReligionDialog(); return; }
-      if (action.kind === 'adopt_religion') { this.openAdoptReligionDialog(); return; }
-      if (action.kind === 'diverge_origin') { this.openDivergeOriginDialog(); return; }
+    if (phase === 'active') {
+      if (action) {
+        if (action.kind === 'await_create') { this.openCreateNationDialog(); return; }
+        if (action.kind === 'split' && action.marked.length > 0) { this.openSplitDialog(); return; }
+        if (action.kind === 'found_religion') { this.openFoundReligionDialog(); return; }
+        if (action.kind === 'adopt_religion') { this.openAdoptReligionDialog(); return; }
+        if (action.kind === 'diverge_origin') { this.openDivergeOriginDialog(); return; }
+      }
+      // Единый слот: в остальных активных действиях (рисование, выбор цели, метка, размещение,
+      // раскол без выделения, переселение) кнопка «Завершить карту» завершает ход.
+      this.onEndTurn();
       return;
     }
+    if (phase === 'done') { this.onEndTurn(); return; }
     if (phase !== 'offer') return;
     const def = w.cardDef();
     if (!def) return;
@@ -2186,23 +2160,10 @@ class Game {
     this.requestAutosave();
   }
 
-  // «Сжечь карту» (п. 65): официальный пропуск карты с пользой — +20% к запасу кисти следующего хода.
-  onBurnCard() {
-    const w = this.world;
-    if (!w) return;
-    if (w.turn.phase !== 'offer' || w.freeDraw) { toast('Сжечь карту можно только до её розыгрыша.', 'warn'); return; }
-    const ok = w.burnCard();
-    if (!ok) { this.audio.play('error'); this.drainNotices(); return; }
-    this.audio.play('click');
-    this.drainNotices();
-    this.renderer?.invalidateAll({ borders: false, labels: true });
-    this.refreshUI();
-    this.requestAutosave();
-    toast('Карта сожжена — запас кисти следующего хода +20%.', 'ok', 3200);
-  }
   onEndTurn() {
     const w = this.world;
     if (!w) return;
+    if (w.freeDraw || w.turn.phase === 'freedraw') return;
     if (w.isFirstDraw()) { this.onPlayCard(); return; }
     if (w.turn.phase === 'offer') {
       toast('Сначала разыграйте карту хода.', 'warn');

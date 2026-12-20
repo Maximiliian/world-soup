@@ -143,10 +143,10 @@ await step('Шторка Меню', async () => {
   ok(d0.collapsed && d0.h > 20 && d0.h < 80, 'инспектор свёрнут в компактную строку (' + d0.h + 'px)');
   await tapSel('#m-more');
   await page.sleep(200);
-  const s = await page.eval(`(() => { const sh = document.getElementById('mobile-sheet'); const r = sh.getBoundingClientRect(); return { open: !sh.classList.contains('hidden'), h: Math.round(r.height), bottom: Math.round(innerHeight - r.bottom), inSheet: { nation: !!document.querySelector('#sheet-body #nation-quick'), modes: document.querySelectorAll('#sheet-body #mode-switch .mode-btn').length, panels: document.querySelectorAll('#sheet-body #side-buttons .btn').length, overlays: document.querySelectorAll('#sheet-body #overlay-toggles .check').length, panelsTotal: document.querySelectorAll('#side-buttons .btn').length }, inTopbar: !!document.querySelector('#topbar #nation-quick') }; })()`);
+  const s = await page.eval(`(() => { const sh = document.getElementById('mobile-sheet'); const r = sh.getBoundingClientRect(); return { open: !sh.classList.contains('hidden'), h: Math.round(r.height), bottom: Math.round(innerHeight - r.bottom), inSheet: { nation: !!document.querySelector('#sheet-body #nation-quick'), modes: document.querySelectorAll('#sheet-body #mode-switch .mode-btn').length, panels: document.querySelectorAll('#sheet-body #side-buttons .btn').length, overlays: !!document.querySelector('#sheet-body #overlay-toggles, #overlay-toggles'), legend: document.querySelectorAll('#sheet-body #mode-legend').length, panelsTotal: document.querySelectorAll('#side-buttons .btn').length }, inTopbar: !!document.querySelector('#topbar #nation-quick') }; })()`);
   console.log('  ..  sheet', JSON.stringify(s));
   ok(s.open && s.h > 200 && s.h <= 844 * 0.8 && s.bottom <= 2, 'шторка открыта снизу');
-  ok(s.inSheet.nation && s.inSheet.modes === 4 && s.inSheet.panels >= 6 && s.inSheet.panels === s.inSheet.panelsTotal && s.inSheet.overlays === 2, 'нация, режимы, оверлеи и разделы перенесены в шторку (разделов ' + s.inSheet.panels + ' из ' + s.inSheet.panelsTotal + ')');
+  ok(s.inSheet.nation && s.inSheet.modes === 4 && s.inSheet.panels >= 6 && s.inSheet.panels === s.inSheet.panelsTotal && !s.inSheet.overlays && s.inSheet.legend === 1, 'нация, режимы (с легендой) и разделы перенесены в шторку, дублей «Названия/Границы» нет (разделов ' + s.inSheet.panels + ' из ' + s.inSheet.panelsTotal + ')');
   ok(!s.inTopbar, 'nation-quick убран из верхней панели');
   // «Случайная нация» теперь в нижнем доке рядом с «Разыграть карту» (клон #m-random оригинала #btn-random-nation),
   // а в шторке её нет; сам контент шторки помещается без скрытого скролла.
@@ -158,10 +158,10 @@ await step('Шторка Меню', async () => {
     if (!b || !p || !dock) return null;
     const r = b.getBoundingClientRect(), pr = p.getBoundingClientRect(), dr = dock.getBoundingClientRect();
     const cs = getComputedStyle(b);
-    return { visible: !b.classList.contains('hidden') && cs.display !== 'none', x: Math.round(r.left), y: Math.round(r.top), right: Math.round(r.right), w: Math.round(r.width), h: Math.round(r.height), vw: innerWidth, inDock: b.closest('#mobile-dock') === dock, afterPlay: !!(p.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING), playRight: Math.round(pr.right), playBottom: Math.round(pr.bottom), dockTop: Math.round(dr.top), dockScroll: dock.scrollWidth - dock.clientWidth, sheetHasRandom: !!document.querySelector('#sheet-body #btn-random-nation'), sheetOverflow: sb.scrollHeight - sb.clientHeight };
+    return { visible: !b.classList.contains('hidden') && cs.display !== 'none', x: Math.round(r.left), y: Math.round(r.top), right: Math.round(r.right), w: Math.round(r.width), h: Math.round(r.height), vw: innerWidth, inDock: b.closest('#mobile-dock') === dock, beforePlay: !!(b.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING), playRight: Math.round(pr.right), playBottom: Math.round(pr.bottom), dockTop: Math.round(dr.top), dockScroll: dock.scrollWidth - dock.clientWidth, sheetHasRandom: !!document.querySelector('#sheet-body #btn-random-nation'), sheetOverflow: sb.scrollHeight - sb.clientHeight };
   })()`);
   console.log('  ..  random btn', JSON.stringify(rndBtn));
-  ok(!!rndBtn && rndBtn.visible && rndBtn.inDock && rndBtn.afterPlay && rndBtn.x >= 0 && rndBtn.right <= rndBtn.vw && rndBtn.w >= 100 && rndBtn.h >= 44 && rndBtn.dockScroll <= 1, 'кнопка «Случайная нация» видна в доке рядом с «Разыграть карту» целиком');
+  ok(!!rndBtn && rndBtn.visible && rndBtn.inDock && rndBtn.beforePlay && rndBtn.x >= 0 && rndBtn.right <= rndBtn.vw && rndBtn.w >= 100 && rndBtn.h >= 44 && rndBtn.dockScroll <= 1, 'кнопка «Случайная нация» видна в доке слева от «Разыграть карту» целиком');
   ok(!!rndBtn && !rndBtn.sheetHasRandom, 'в шторке дубля «Случайной нации» нет');
   ok(!!rndBtn && rndBtn.sheetOverflow <= 2, 'контент шторки помещается без скрытого скролла (' + (rndBtn ? rndBtn.sheetOverflow : '?') + 'px)');
   await shot('03-sheet');
@@ -172,14 +172,19 @@ await step('Шторка Меню', async () => {
   ok(m.mode === 'faith' && m.rmode === 'faith' && !m.open, 'режим карты переключается из шторки и шторка закрывается');
   await page.eval('window.__game.mode = "political"; window.__game.renderer.setMode("political"); window.__game.refreshUI(); true');
   // повторно открыть и запустить Free Draw
+  // «Свободное рисование» переехало из HUD в настройки (вкладка «Интерфейс», кнопка #btn-settings-freedraw)
   await tapSel('#m-more');
-  await page.sleep(200);
-  await tapSel('#btn-free-draw');
   await page.sleep(250);
+  await tapSel('#sheet-body #side-buttons [data-panel="settings"]');
+  await page.sleep(450);
+  const fdClicked = await page.eval("(() => { const m = document.querySelector('.modal-backdrop'); if (!m) return 'no-modal'; for (const t of m.querySelectorAll('.settings-tabs .tab')) { t.click(); const b = document.getElementById('btn-settings-freedraw'); if (b && getComputedStyle(b).display !== 'none' && b.getBoundingClientRect().width > 1) { b.click(); return 'clicked'; } } return 'not-found'; })()");
+  console.log('  ..  freedraw via settings:', fdClicked);
+  ok(fdClicked === 'clicked', 'кнопка «Свободное рисование» есть в настройках');
+  await page.sleep(300);
   const fd = await page.eval(`(() => { const g = window.__game; const w = g.world; const br = document.getElementById('m-brush'); return { free: w.freeDraw, phase: w.turn.phase, mode: w.turn.action && w.turn.action.mode, sheetOpen: g.mobile.sheetOpen, brushVisible: !br.classList.contains('hidden'), hint: document.getElementById('hint').textContent, cancel: !document.getElementById('m-cancel').classList.contains('hidden') }; })()`);
   console.log('  ..  freedraw', JSON.stringify(fd));
-  ok(fd.free && fd.phase === 'freedraw' && fd.mode === 'expand', 'Free Draw включён из шторки');
-  ok(!fd.sheetOpen, 'шторка закрылась после выбора');
+  ok(fd.free && fd.phase === 'freedraw' && fd.mode === 'expand', 'Free Draw включён из настроек');
+  ok(!fd.sheetOpen && !(await page.eval('!!document.querySelector(".modal-backdrop")')), 'настройки закрылись после выбора');
   ok(fd.brushVisible, 'панель кисти появилась в нижнем доке');
   ok(fd.cancel, 'кнопка отмены/выхода видна');
   ok(/Свободное рисование/.test(fd.hint) && /палец|Выйти/.test(fd.hint), 'подсказка адаптирована под касание');
@@ -369,10 +374,10 @@ await step('Кнопки дока: карта, отмена, завершени�
   ok(!b0.hidden && !b0.disabled && b0.h >= 44 && /Разыграть/.test(b0.text), 'кнопка «Разыграть карту» видна и крупная');
   await tapSel('#m-play');
   await page.sleep(300);
-  const a = await page.eval(`(() => { const g = window.__game, w = g.world; return { phase: w.turn.phase, mode: w.turn.action && w.turn.action.mode, kind: w.turn.action && w.turn.action.kind, brush: !document.getElementById('m-brush').classList.contains('hidden'), cancel: !document.getElementById('m-cancel').classList.contains('hidden'), playHidden: document.getElementById('m-play').classList.contains('hidden'), endHidden: document.getElementById('m-end').classList.contains('hidden'), endText: document.getElementById('m-end').textContent }; })()`);
+  const a = await page.eval(`(() => { const g = window.__game, w = g.world; const p = document.getElementById('m-play'); return { phase: w.turn.phase, mode: w.turn.action && w.turn.action.mode, kind: w.turn.action && w.turn.action.kind, brush: !document.getElementById('m-brush').classList.contains('hidden'), cancel: !document.getElementById('m-cancel').classList.contains('hidden'), playHidden: p.classList.contains('hidden'), playAria: p.getAttribute('aria-label'), playText: p.textContent.trim(), playPrimary: p.classList.contains('btn-primary'), endVisible: !!(document.getElementById('m-end') && !document.getElementById('m-end').classList.contains('hidden')), endTurnBtn: !!document.getElementById('btn-end-turn') }; })()`);
   console.log('  ..  after play', JSON.stringify(a));
   ok(a.phase === 'active' && a.mode === 'expand', 'карта разыграна тапом (активна фаза рисования)');
-  ok(a.brush && a.cancel && a.playHidden && !a.endHidden, 'док перестроен под активную фазу');
+  ok(a.brush && a.cancel && !a.playHidden && /Завершить карту/.test(a.playAria || '') && a.playPrimary && !a.endVisible && !a.endTurnBtn, 'док перестроен: в том же слоте «Завершить карту» (подпись «' + a.playText + '», aria «' + a.playAria + '»), отдельной кнопки «Завершить ход» нет');
   // кисть ± и «Своя»
   const br = await page.eval('window.__game.brushRadius');
   await tapSel('#m-brush-inc');
@@ -397,11 +402,13 @@ await step('Кнопки дока: карта, отмена, завершени�
   await tapSel('#m-play');
   await page.sleep(250);
   const beforeTurn = await page.eval('window.__game.world.turnNumber');
-  await tapSel('#m-end');
+  const btnBeforeEnd = await page.eval("(() => { const p = document.getElementById('m-play'); return { aria: p.getAttribute('aria-label'), text: p.textContent.trim(), primary: p.classList.contains('btn-primary') }; })()");
+  ok(/Завершить карту/.test(btnBeforeEnd.aria || '') && btnBeforeEnd.primary && btnBeforeEnd.text === 'Завершить', 'после розыгрыша в том же слоте — primary «Завершить карту» (подпись «' + btnBeforeEnd.text + '», aria «' + btnBeforeEnd.aria + '»)');
+  await tapSel('#m-play');
   await page.sleep(300);
-  const afterEnd = await page.eval(`(() => { const g = window.__game, w = g.world; const e = document.getElementById('m-end'); return { turn: w.turnNumber, phase: w.turn.phase, endText: e.textContent, endHidden: e.classList.contains('hidden'), endPrimary: e.classList.contains('btn-primary'), modal: !!document.querySelector('.modal-backdrop') }; })()`);
+  const afterEnd = await page.eval(`(() => { const g = window.__game, w = g.world; const e = document.getElementById('m-play'); return { turn: w.turnNumber, phase: w.turn.phase, playAria: e.getAttribute('aria-label'), playText: e.textContent.trim(), playHidden: e.classList.contains('hidden'), playPrimary: e.classList.contains('btn-primary'), modal: !!document.querySelector('.modal-backdrop') }; })()`);
   console.log('  ..  after end', JSON.stringify(afterEnd));
-  ok(afterEnd.turn > beforeTurn || afterEnd.phase === 'offer' || afterEnd.modal, 'кнопка «Завершить» завершает ход');
+  ok(afterEnd.turn > beforeTurn && (afterEnd.phase === 'offer' || afterEnd.modal), 'кнопка «Завершить карту» завершает ход (' + beforeTurn + ' → ' + afterEnd.turn + ', фаза ' + afterEnd.phase + ')');
   if (afterEnd.modal) {
     // закроем возможную стартовую модалку следующего хода
     await tapSel('.modal-foot .btn');

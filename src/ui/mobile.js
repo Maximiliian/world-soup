@@ -3,10 +3,10 @@
 // (грубый указатель / сенсорный экран или узкое окно <= 760px).
 import { $, h, setToastLimit } from './dom.js';
 
+// Переключатели «Названия/Границы» (#overlay-toggles) переехали в «Настройки» — в мобильной шторке их больше нет.
 const MOVE_SELECTORS = [
   ['#nation-quick', 'nation'],
   ['#mode-switch', 'modes'],
-  ['#overlay-toggles', 'overlays'],
   ['#side-buttons', 'panels'],
 ];
 
@@ -18,6 +18,8 @@ export function setupMobile(game) {
   const sheetBody = $('#sheet-body');
   const mPlay = $('#m-play');
   const mRefresh = $('#m-refresh');
+  // Старая отдельная кнопка «Завершить ход» больше не используется: её роль играет основная #m-play
+  // («Разыграть карту» → «Завершить карту»). Элемент может отсутствовать в разметке — все обращения через ?.
   const mEnd = $('#m-end');
   const mCancel = $('#m-cancel');
   const mMore = $('#m-more');
@@ -35,7 +37,20 @@ export function setupMobile(game) {
     id: 'm-random', class: 'btn hidden', type: 'button',
     title: 'Случайная существующая нация', text: 'Случайная нация',
   });
-  if (mPlay && mPlay.parentNode) mPlay.parentNode.insertBefore(mRandom, mPlay.nextSibling);
+  // Порядок кнопок дока (слева направо): «Случайная», «Другая», «Отмена», затем основная
+  // «Разыграть / Завершить карту» (primary, m-grow) и «☰ Меню». Переставляем в DOM один раз при старте.
+  if (mPlay && mPlay.parentNode) {
+    const row = mPlay.parentNode;
+    const anchor = mMore && mMore.parentNode === row ? mMore : null;
+    for (const btn of [mRandom, mRefresh, mCancel, mPlay]) {
+      if (btn && btn.parentNode !== row) row.insertBefore(btn, anchor);
+    }
+    for (const btn of [mRandom, mRefresh, mCancel, mPlay]) {
+      if (btn) row.insertBefore(btn, anchor);
+    }
+    // Старая #m-end остаётся в разметке скрытой (тесты/скрипты могут на неё ссылаться), но никогда не показывается.
+    if (mEnd) mEnd.classList.add('hidden');
+  }
 
   const state = {
     active: false,
@@ -55,7 +70,14 @@ export function setupMobile(game) {
   }
   // Короткие подписи кнопок нижнего дока: на 360px четыре полных подписи не влезают в один ряд.
   // Полный текст остаётся в aria-label (и в title), так что смысл кнопки не теряется.
-  const SHORT_LABELS = { 'Разыграть карту': 'Разыграть', 'Случайная нация': 'Случайная', 'Другая карта': 'Другая', 'Завершить ход': 'Завершить' };
+  const SHORT_LABELS = {
+    'Разыграть карту': 'Разыграть',
+    'Случайная нация': 'Случайная',
+    'Другая карта': 'Другая',
+    'Завершить ход': 'Завершить',
+    'Завершить карту': 'Завершить',
+    'Завершить досрочно': 'Завершить',
+  };
   function setDockLabel(btn, full) {
     if (!btn) return;
     const text = full || '';
@@ -71,15 +93,8 @@ export function setupMobile(game) {
     if (state.moved.length) return;
     for (const [sel, slot] of MOVE_SELECTORS) {
       const el = $(sel);
-      let slotName = slot;
-      // Слои-переключатели живут в той же секции, что и режимы карты: одна подпись и одна группа —
-      // шторка помещается без скрытого скролла даже на 360×800.
-      if (slot === 'overlays') {
-        slotName = 'modes';
-        const sec = sheetBody?.querySelector('.sheet-slot[data-slot="overlays"]')?.closest('.sheet-sec');
-        if (sec) sec.classList.add('hidden');
-      }
-      const target = sheetBody && sheetBody.querySelector(`.sheet-slot[data-slot="${slotName}"]`);
+      const target = sheetBody && sheetBody.querySelector(`.sheet-slot[data-slot="${slot}"]`);
+      // Если элемента или слота нет (разметка поменялась) — просто пропускаем, не падая.
       if (!el || !target) continue;
       state.moved.push({ el, parent: el.parentNode, next: el.nextSibling });
       target.appendChild(el);
@@ -285,10 +300,11 @@ export function setupMobile(game) {
       if (tb) tb.classList.remove('expanded');
     }
 
-    // 1) Главная кнопка (то же действие, что «Разыграть карту» на десктопе)
+    // 1) Главная кнопка — единая #m-play полностью отражает десктопную #btn-play-card:
+    // «Разыграть карту» в offer → «Завершить карту» после розыгрыша (подпись, disabled, title).
     const playShown = !!(e.btnPlayCard && !e.btnPlayCard.classList.contains('hidden'));
     const playEnabled = playShown && !e.btnPlayCard.disabled;
-    const playLabel = e.btnPlayCard ? e.btnPlayCard.textContent : 'Разыграть карту';
+    const playLabel = e.btnPlayCard ? (e.btnPlayCard.textContent || '').trim() : 'Разыграть карту';
     // Карта в offer, но нация не выбрана (например ?map=earth&quick=1): главная кнопка остаётся видимой,
     // но неактивной с пояснением; «Другая карта» в этом состоянии не показывается.
     const noNationOffer = playShown && !playEnabled && !w.isFirstDraw() && phase === 'offer';
@@ -298,6 +314,8 @@ export function setupMobile(game) {
       mPlay.disabled = !playEnabled;
       setDockLabel(mPlay, noNationOffer ? 'Разыграть карту' : (playLabel || 'Разыграть карту'));
       mPlay.title = noNationOffer ? 'Сначала выберите или создайте нацию' : (e.btnPlayCard ? (e.btnPlayCard.title || '') : '');
+      mPlay.classList.toggle('btn-primary', playEnabled);
+      mPlay.classList.toggle('m-grow', playEnabled || !playShown);
     }
 
     // 1б) «Случайная нация» — только в игре и когда есть выбранная нация (в меню/без нации скрыта)
@@ -315,16 +333,11 @@ export function setupMobile(game) {
       if (origRandom && origRandom.title) mRandom.title = origRandom.title;
     }
 
-    // 2) Завершение хода
-    const endVisible = !!(e.btnEndTurn && !e.btnEndTurn.classList.contains('hidden'));
+    // 2) Отдельной кнопки «Завершить ход» в доке больше нет: завершение хода теперь делает основная
+    // #m-play («Завершить карту»). Старая #m-end всегда скрыта.
     if (mEnd) {
-      mEnd.classList.toggle('hidden', !endVisible);
-      mEnd.disabled = e.btnEndTurn ? !!e.btnEndTurn.disabled : false;
-      const primary = phase === 'done';
-      setDockLabel(mEnd, phase === 'done' ? 'Завершить ход' : 'Завершить');
-      mEnd.title = phase === 'done' ? 'Перейти к следующему ходу' : 'Завершить ход досрочно';
-      mEnd.classList.toggle('btn-primary', primary);
-      mEnd.classList.toggle('m-grow', primary || !playEnabled);
+      mEnd.classList.add('hidden');
+      mEnd.disabled = true;
     }
 
     // 3) «Другая карта» — только пока карта не разыграна (в активной фазе её заменяет «Отмена»)
@@ -431,15 +444,21 @@ export function setupMobile(game) {
   }
 
   // ------------------------------------------------------------ bindings
-  mPlay?.addEventListener('click', () => { game.audio?.unlock?.(); game.onPlayCard(); sync(); });
+  // Клики дока переадресуются десктопным кнопкам (#btn-play-card/#btn-refresh/#btn-cancel/…):
+  // так мобильная кнопка всегда делает ровно то же действие, что и её оригинал в карточке хода.
+  const clickOrig = (id, fallback) => {
+    const orig = document.getElementById(id);
+    if (orig && !orig.disabled && orig.isConnected) { orig.click(); return; }
+    if (typeof fallback === 'function') fallback();
+  };
+  mPlay?.addEventListener('click', () => { game.audio?.unlock?.(); clickOrig('btn-play-card', () => game.onPlayCard?.()); sync(); });
   mRandom.addEventListener('click', () => {
     game.audio?.unlock?.();
-    document.getElementById('btn-random-nation')?.click();
+    clickOrig('btn-random-nation');
     sync();
   });
-  mRefresh?.addEventListener('click', () => { game.audio?.unlock?.(); game.onRefresh(); sync(); });
-  mEnd?.addEventListener('click', () => { game.audio?.unlock?.(); game.onEndTurn(); sync(); });
-  mCancel?.addEventListener('click', () => { game.audio?.unlock?.(); game.cancelCurrentAction(); sync(); });
+  mRefresh?.addEventListener('click', () => { game.audio?.unlock?.(); clickOrig('btn-refresh', () => game.onRefresh?.()); sync(); });
+  mCancel?.addEventListener('click', () => { game.audio?.unlock?.(); clickOrig('btn-cancel', () => game.cancelCurrentAction?.()); sync(); });
   mMore?.addEventListener('click', () => { if (state.sheetOpen) closeSheet(); else openSheet(); });
   mMainMenu?.addEventListener('click', () => { closeSheet(); game.audio?.unlock?.(); if (game.world) game.showMenu(); });
   sheetClose?.addEventListener('click', closeSheet);
@@ -464,7 +483,9 @@ export function setupMobile(game) {
     // клик по кнопке в шторке (режим карты, раздел) закрывает шторку, кроме инпутов/слайдеров
     const btn = e.target.closest('button');
     if (!btn) return;
-    if (btn.closest('#nation-quick') || btn.classList.contains('mode-btn')) setTimeout(closeSheet, 60);
+    // Разделы (#side-buttons [data-panel]: «Настройки», «Летопись», «Статистика» и т.д.) тоже закрывают шторку:
+    // модалка открывается поверх, а после её закрытия шторка не должна перекрывать док и карту.
+    if (btn.closest('#nation-quick') || btn.classList.contains('mode-btn') || btn.closest('#side-buttons [data-panel]')) setTimeout(closeSheet, 60);
     // «Советник»: сворачивание/скрытие панели оставляет шторку открытой, остальные действия её закрывают
     else if (btn.closest('.sheet-advice') && !btn.classList.contains('quest-collapse') && !btn.classList.contains('quest-hide')) setTimeout(closeSheet, 80);
   });

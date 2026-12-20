@@ -150,15 +150,15 @@ function nextInfo(game) {
   }
   if (w.freeDraw || phase === 'freedraw') {
     out.title = 'Свободное рисование';
-    out.steps.push('Выберите нацию и рисуйте без карт и запаса кисти. Когда закончите — выключите свободное рисование.');
-    out.actions.push({ label: 'Выключить свободное рисование', run: () => document.getElementById('btn-free-draw')?.click() });
+    out.steps.push('Выберите нацию и рисуйте без карт и запаса кисти. Когда закончите — выключите свободное рисование (кнопка в «Настройках» → «Интерфейс» → «Быстрые действия»).');
+    out.actions.push({ label: 'Выключить свободное рисование', run: () => game.onToggleFreeDraw?.() });
     return out;
   }
   if (phase === 'offer') {
     const def = w.turn.cardId ? CARD_MAP[w.turn.cardId] : null;
     out.title = def ? `Карта хода: ${def.ru || def.name}` : 'Разыграйте карту хода';
     if (def && def.desc) out.steps.push(def.desc);
-    out.steps.push('Не нравится карта? Нажмите «Другая карта», «Сжечь карту» (даст +20% запаса кисти) или «Разыграть карту».');
+    out.steps.push('Не нравится карта? Нажмите «Другая карта» или «Случайная нация», а чтобы разыграть — «Разыграть карту».');
     out.actions.push({ label: '▶ Разыграть карту', primary: true, run: () => game.onPlayCard?.() });
     out.actions.push({ label: 'Другая карта', run: () => game.onRefresh?.() });
     return out;
@@ -195,14 +195,14 @@ function nextInfo(game) {
       out.steps.push(game._hintText || 'Следуйте подсказке на карте хода.');
     }
     if (w.epoch && w.epochTurnsLeft > 0) out.steps.push(`Эпоха закончится через ${w.epochTurnsLeft} ${plural(w.epochTurnsLeft, 'ход', 'хода', 'ходов')} (или досрочно — «Завершить эпоху»).`);
-    out.actions.push({ label: '⏭ Завершить ход', primary: true, run: () => game.onEndTurn?.() });
+    out.actions.push({ label: '⏭ Завершить карту', primary: true, run: () => game.onEndTurn?.() });
     if (w.canCancel && w.canCancel()) out.actions.push({ label: '↩ Отмена карты', run: () => game.cancelCurrentAction?.() });
     return out;
   }
   if (phase === 'done') {
-    out.title = 'Ход завершён';
-    out.steps.push('Нажмите «Завершить ход», чтобы получить следующую карту.');
-    out.actions.push({ label: '⏭ Завершить ход', primary: true, run: () => game.onEndTurn?.() });
+    out.title = 'Карта завершена';
+    out.steps.push('Нажмите «Завершить карту», чтобы перейти к следующему ходу.');
+    out.actions.push({ label: '⏭ Завершить карту', primary: true, run: () => game.onEndTurn?.() });
   }
   return out;
 }
@@ -333,7 +333,7 @@ function maybeHint(key, text) {
 function runHints(game) {
   const w = game.world;
   if (!w || ui(game).hintsOff) return;
-  if (w.turn.phase === 'offer' && !w.freeDraw) maybeHint('offer', 'Разыграйте карту хода кнопкой «Разыграть карту» (ПК: Enter? нет — кнопка; ещё можно «Другая карта» или «Сжечь карту»).');
+  if (w.turn.phase === 'offer' && !w.freeDraw) maybeHint('offer', 'Разыграйте карту кнопкой «Разыграть карту» (ещё можно «Другая карта» или «Случайная нация»).');
   const a = w.turn.action;
   if (w.turn.phase === 'active' && a && a.mode === 'expand') maybeHint('expand', game.isTouch ? 'Рисуйте пальцем по карте: своя земля бесплатна, чужая дороже.' : 'Рисуйте, зажав ЛКМ. Своя земля бесплатна, чужая — дороже; вне своей земли удерживайте Ctrl.');
   if (w.turn.phase === 'active' && a && a.mode === 'mark') maybeHint('mark', 'Заштрихуйте часть территории нации — на этих клетках появится новая страна.');

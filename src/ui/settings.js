@@ -440,6 +440,24 @@ export function renderSettings(game, onChange, { onReset } = {}) {
       const aud = s.audio || (s.audio = {});
       const vid = s.video || (s.video = {});
       const u = uiOf(s);
+      // Быстрые действия: кнопки «Меню» и «Свободное рисование» убраны из HUD и живут здесь.
+      p.appendChild(section('Быстрые действия'));
+      {
+        const closeSettings = () => {
+          try { game._lastSettingsModal?.close?.(); } catch { /* ignore */ }
+          // Настройки могли открыть из мобильной шторки «Меню» — закрываем и её, чтобы не висела поверх карты.
+          try { game.mobile?.closeAll?.(); } catch { /* ignore */ }
+        };
+        const quick = h('div', { class: 'row gap wrap settings-links' });
+        const menuBtn = h('button', { id: 'btn-settings-menu', class: 'btn btn-sm', type: 'button', text: '☰ Меню игры', title: 'Закрыть настройки и открыть меню игры и списки' });
+        menuBtn.addEventListener('click', () => { closeSettings(); game.showMenu?.(); });
+        const fdOn = !!(game.world && game.world.freeDraw);
+        const fdBtn = h('button', { id: 'btn-settings-freedraw', class: 'btn btn-sm', type: 'button', text: `✏️ Свободное рисование: ${fdOn ? 'вкл' : 'выкл'}`, title: 'Бесконечное рисование без карт: включить или выключить' });
+        fdBtn.setAttribute('aria-pressed', fdOn ? 'true' : 'false');
+        fdBtn.addEventListener('click', () => { closeSettings(); game.onToggleFreeDraw?.(); });
+        quick.append(menuBtn, fdBtn);
+        p.appendChild(quick);
+      }
       p.appendChild(section('Звук'));
       p.appendChild(sliderRow('Громкость', aud.volume ?? 1, {
         min: 0, max: 1, step: 0.05, fmt: (v) => `${Math.round(v * 100)}%`,

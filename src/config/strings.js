@@ -26,7 +26,7 @@ export const T = {
   freeDrawOn: 'Свободное рисование: вкл',
   freeDrawOff: 'Свободное рисование: выкл',
   playCard: 'Разыграть карту',
-  endTurn: 'Завершить ход',
+  endTurn: 'Завершить карту',
   ready: 'Готово',
   cancel: 'Отмена',
   exit: 'Выйти',
