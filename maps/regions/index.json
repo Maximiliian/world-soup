@@ -26,6 +26,12 @@
       "version": 1
     },
     {
+      "id": "east_asia",
+      "titleRu": "Восточная Азия",
+      "regionCount": 35,
+      "version": 1
+    },
+    {
       "id": "north_sea",
       "titleRu": "Северное море",
       "regionCount": 34,
@@ -104,9 +110,33 @@
       "version": 1
     },
     {
+      "id": "south_asia",
+      "titleRu": "Южная Азия",
+      "regionCount": 32,
+      "version": 1
+    },
+    {
+      "id": "southeast_asia",
+      "titleRu": "Юго-Восточная Азия",
+      "regionCount": 32,
+      "version": 1
+    },
+    {
+      "id": "china",
+      "titleRu": "Китай",
+      "regionCount": 28,
+      "version": 1
+    },
+    {
       "id": "japan_korea",
       "titleRu": "Япония и Корея",
       "regionCount": 19,
+      "version": 1
+    },
+    {
+      "id": "central_asia",
+      "titleRu": "Центральная Азия",
+      "regionCount": 23,
       "version": 1
     },
     {
@@ -119,6 +149,30 @@
       "id": "central_america",
       "titleRu": "Центральная Америка",
       "regionCount": 21,
+      "version": 1
+    },
+    {
+      "id": "caribbean",
+      "titleRu": "Карибы",
+      "regionCount": 31,
+      "version": 1
+    },
+    {
+      "id": "australia",
+      "titleRu": "Австралия и Новая Зеландия",
+      "regionCount": 24,
+      "version": 1
+    },
+    {
+      "id": "greenland_arctic",
+      "titleRu": "Гренландия и Арктика",
+      "regionCount": 18,
+      "version": 1
+    },
+    {
+      "id": "himalaya",
+      "titleRu": "Гималаи и Тибет",
+      "regionCount": 25,
       "version": 1
     },
     {
@@ -170,6 +224,12 @@
       "version": 1
     },
     {
+      "id": "indonesia_philippines",
+      "titleRu": "Индонезия и Филиппины",
+      "regionCount": 27,
+      "version": 1
+    },
+    {
       "id": "iceland_atlantic",
       "titleRu": "Исландия и Северная Атлантика",
       "regionCount": 16,
@@ -185,6 +245,18 @@
       "id": "silk_road",
       "titleRu": "Шёлковый путь",
       "regionCount": 29,
+      "version": 1
+    },
+    {
+      "id": "arctic",
+      "titleRu": "Арктика",
+      "regionCount": 28,
+      "version": 1
+    },
+    {
+      "id": "antarctica",
+      "titleRu": "Антарктика",
+      "regionCount": 20,
       "version": 1
     },
     {
