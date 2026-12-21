@@ -1,0 +1,2556 @@
+{
+ "generatedAt": "2026-12-20",
+ "source": "Wikimedia Commons (страницы файлов проверены через API; лицензия — шаблоны из wikitext)",
+ "entries": [
+  {
+   "culture": "british_isles",
+   "id": "england",
+   "stateRu": "Королевство Англия",
+   "from": 1198,
+   "to": 1707,
+   "kind": "kingdom",
+   "commons": "File:Coat of arms of England.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "british_isles",
+   "id": "scotland",
+   "stateRu": "Королевство Шотландия",
+   "from": 1249,
+   "to": 1707,
+   "kind": "kingdom",
+   "commons": "File:Coat of arms of Scotland.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "british_isles",
+   "id": "ireland",
+   "stateRu": "Королевство Ирландия",
+   "from": 1541,
+   "to": 1801,
+   "kind": "kingdom",
+   "commons": "File:Coat of arms of Ireland.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "british_isles",
+   "id": "wales",
+   "stateRu": "Княжество Уэльс",
+   "from": 1216,
+   "to": 1283,
+   "kind": "principality",
+   "commons": "File:Coat of arms of Wales.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "british_isles",
+   "id": "scotland_royal",
+   "stateRu": "Королевство Шотландия (королевский герб)",
+   "from": 1371,
+   "to": 1603,
+   "kind": "kingdom",
+   "commons": "File:Royal coat of arms of Scotland.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "iberian",
+   "id": "portugal",
+   "stateRu": "Королевство Португалия",
+   "from": 1139,
+   "to": 1910,
+   "kind": "kingdom",
+   "commons": "File:Coat of arms of Portugal.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "iberian",
+   "id": "spain",
+   "stateRu": "Королевство Испания",
+   "from": 1975,
+   "to": null,
+   "kind": "kingdom",
+   "commons": "File:Escudo de España.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "iberian",
+   "id": "castile_leon",
+   "stateRu": "Корона Кастилии и Леона",
+   "from": 1230,
+   "to": 1715,
+   "kind": "crown",
+   "commons": "File:Escudo de Castilla y León - Versión heráldica oficial.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "iberian",
+   "id": "castile_1230",
+   "stateRu": "Корона Кастилия",
+   "from": 1230,
+   "to": 1284,
+   "kind": "crown",
+   "commons": "File:Royal Coat of Arms of the Crown of Castile (1230-1284).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "iberian",
+   "id": "castile_1284",
+   "stateRu": "Корона Кастилия",
+   "from": 1284,
+   "to": 1390,
+   "kind": "crown",
+   "commons": "File:Royal Coat of Arms of the Crown of Castile (1284-1390).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "iberian",
+   "id": "navarre",
+   "stateRu": "Королевство Наварра",
+   "from": 824,
+   "to": 1620,
+   "kind": "kingdom",
+   "commons": "File:Coat of Arms of the Kingdom of Navarre (Variant).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "iberian",
+   "id": "aragon",
+   "stateRu": "Королевство Арагон",
+   "from": 1035,
+   "to": 1479,
+   "kind": "kingdom",
+   "commons": "File:Aragon Coat of Arms.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "gallic",
+   "id": "france_ancien",
+   "stateRu": "Королевство Франция",
+   "from": 987,
+   "to": 1376,
+   "kind": "kingdom",
+   "commons": "File:Arms of the Kingdom of France.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "gallic",
+   "id": "france_republic",
+   "stateRu": "Французская Республика",
+   "from": 1792,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Arms of the French Republic.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "gallic",
+   "id": "bretagne",
+   "stateRu": "Герцогство Бретань",
+   "from": 939,
+   "to": 1532,
+   "kind": "duchy",
+   "commons": "File:Armoiries Bretagne - Arms of Brittany.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "gallic",
+   "id": "burgundy",
+   "stateRu": "Герцогство Бургундия",
+   "from": 1032,
+   "to": 1477,
+   "kind": "duchy",
+   "commons": "File:Old Arms of the Dukes of Burgundy.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "gallic",
+   "id": "france_navarre",
+   "stateRu": "Королевство Франция и Наварра",
+   "from": 1589,
+   "to": 1792,
+   "kind": "kingdom",
+   "commons": "File:Coat of arms of the Kingdom of France & Navarre (Ancien).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "gallic",
+   "id": "corsica",
+   "stateRu": "Королевство Корсика",
+   "from": 1736,
+   "to": 1796,
+   "kind": "kingdom",
+   "commons": "File:Coat of arms of the Kingdom of Corsica.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "germanic",
+   "id": "austria",
+   "stateRu": "Австрийская Республика",
+   "from": 1918,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Austria.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "germanic",
+   "id": "saxony",
+   "stateRu": "Королевство Саксония",
+   "from": 1806,
+   "to": 1918,
+   "kind": "kingdom",
+   "commons": "File:Coat of arms of Saxony.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "germanic",
+   "id": "bavaria",
+   "stateRu": "Королевство Бавария",
+   "from": 1806,
+   "to": 1918,
+   "kind": "kingdom",
+   "commons": "File:Coat of arms of Bavaria.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "germanic",
+   "id": "bohemia",
+   "stateRu": "Королевство Богемия",
+   "from": 1198,
+   "to": 1918,
+   "kind": "kingdom",
+   "commons": "File:Coat of arms of the Kingdom of Bohemia.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "germanic",
+   "id": "prussia",
+   "stateRu": "Свободное государство Пруссия",
+   "from": 1918,
+   "to": 1933,
+   "kind": "state",
+   "commons": "File:Coat of arms of Prussia (1918–1933).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "germanic",
+   "id": "teutonic",
+   "stateRu": "Тевтонский орден",
+   "from": 1190,
+   "to": 1525,
+   "kind": "order",
+   "commons": "File:Coat of arms of the Teutonic Order.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "germanic",
+   "id": "switzerland",
+   "stateRu": "Швейцарская Конфедерация",
+   "from": 1291,
+   "to": null,
+   "kind": "confederation",
+   "commons": "File:Coat of arms of Switzerland.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "germanic",
+   "id": "swabian_league",
+   "stateRu": "Швабский союз",
+   "from": 1488,
+   "to": 1534,
+   "kind": "league",
+   "commons": "File:Coat of arms of the Swabian League.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "germanic",
+   "id": "germany",
+   "stateRu": "Федеративная Республика Германия",
+   "from": 1950,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Germany.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "germanic",
+   "id": "reichsadler",
+   "stateRu": "Германская империя",
+   "from": 1871,
+   "to": 1918,
+   "kind": "empire",
+   "commons": "File:Reichsadler.svg",
+   "titleRu": "Герб Германской империи (рейхсадлер)"
+  },
+  {
+   "culture": "germanic",
+   "id": "hesse",
+   "stateRu": "Великое герцогство Гессен",
+   "from": 1806,
+   "to": 1918,
+   "kind": "grand_duchy",
+   "commons": "File:Coat of arms of Hesse.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "germanic",
+   "id": "baden",
+   "stateRu": "Великое герцогство Баден",
+   "from": 1806,
+   "to": 1918,
+   "kind": "grand_duchy",
+   "commons": "File:Coat of arms of Baden.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "italic",
+   "id": "italy_kingdom",
+   "stateRu": "Королевство Италия",
+   "from": 1861,
+   "to": 1946,
+   "kind": "kingdom",
+   "commons": "File:Lesser coat of arms of the Kingdom of Italy (1890).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "italic",
+   "id": "two_sicilies",
+   "stateRu": "Королевство Обеих Сицилий",
+   "from": 1816,
+   "to": 1861,
+   "kind": "kingdom",
+   "commons": "File:Coat of arms of the Kingdom of the Two Sicilies.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "italic",
+   "id": "naples",
+   "stateRu": "Неаполитанское королевство",
+   "from": 1282,
+   "to": 1816,
+   "kind": "kingdom",
+   "commons": "File:Arms of the Kingdom of Naples.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "italic",
+   "id": "papal_states",
+   "stateRu": "Папская область",
+   "from": 754,
+   "to": 1870,
+   "kind": "theocracy",
+   "commons": "File:Coat of arms Holy See.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "italic",
+   "id": "vatican",
+   "stateRu": "Государство-город Ватикан",
+   "from": 1929,
+   "to": null,
+   "kind": "theocracy",
+   "commons": "File:Coat of arms of the Vatican City.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "italic",
+   "id": "tuscany",
+   "stateRu": "Великое герцогство Тоскана",
+   "from": 1569,
+   "to": 1801,
+   "kind": "grand_duchy",
+   "commons": "File:Coat of arms of the Grand Duchy of Tuscany (1562-1737).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "italic",
+   "id": "florence",
+   "stateRu": "Флорентийская республика",
+   "from": 1115,
+   "to": 1532,
+   "kind": "republic",
+   "commons": "File:Coat of arms of the House of Medici.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "italic",
+   "id": "savoy",
+   "stateRu": "Герцогство Савойя",
+   "from": 1416,
+   "to": 1718,
+   "kind": "duchy",
+   "commons": "File:Coat of arms of the House of Savoy.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "italic",
+   "id": "san_marino",
+   "stateRu": "Республика Сан-Марино",
+   "from": 301,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of San Marino.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "italic",
+   "id": "malta_order",
+   "stateRu": "Мальтийский орден",
+   "from": 1530,
+   "to": 1798,
+   "kind": "order",
+   "commons": "File:Coat of arms of Malta.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "italic",
+   "id": "roman_republic",
+   "stateRu": "Римская республика",
+   "from": 1849,
+   "to": 1849,
+   "kind": "republic",
+   "commons": "File:Coat of arms of the Roman Republic (1849).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "hellenic",
+   "id": "greece",
+   "stateRu": "Греческая Республика",
+   "from": 1822,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Greece.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "hellenic",
+   "id": "cyprus",
+   "stateRu": "Республика Кипр",
+   "from": 1960,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Cyprus.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "hellenic",
+   "id": "achaea",
+   "stateRu": "Ахейское княжество",
+   "from": 1205,
+   "to": 1432,
+   "kind": "principality",
+   "commons": "File:Coat of arms of the Principality of Achaea.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "anatolian",
+   "id": "ottoman",
+   "stateRu": "Османская империя",
+   "from": 1299,
+   "to": 1922,
+   "kind": "empire",
+   "commons": "File:Coat of Arms of the Ottoman Empire (1846-1882).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "anatolian",
+   "id": "nicaea",
+   "stateRu": "Никейская империя",
+   "from": 1204,
+   "to": 1261,
+   "kind": "empire",
+   "commons": "File:Coat of arms of the Empire of Nicaea.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "anatolian",
+   "id": "samos",
+   "stateRu": "Княжество Самос",
+   "from": 1834,
+   "to": 1912,
+   "kind": "principality",
+   "commons": "File:Coat of arms of Principality of Samos.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "levantine",
+   "id": "jerusalem",
+   "stateRu": "Иерусалимское королевство",
+   "from": 1099,
+   "to": 1291,
+   "kind": "kingdom",
+   "commons": "File:Arms of the Kingdom of Jerusalem.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "levantine",
+   "id": "tripoli",
+   "stateRu": "Графство Триполи",
+   "from": 1102,
+   "to": 1289,
+   "kind": "county",
+   "commons": "File:Stemma della Contea di Tripoli.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "levantine",
+   "id": "cyprus_lusignan",
+   "stateRu": "Королевство Кипр",
+   "from": 1192,
+   "to": 1489,
+   "kind": "kingdom",
+   "commons": "File:Coat of Arms of the House of Lusignan (Kings of Cyprus and Jerusalem).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "levantine",
+   "id": "hospitaller",
+   "stateRu": "Госпитальеры (Мальтийский орден)",
+   "from": 1113,
+   "to": 1798,
+   "kind": "order",
+   "commons": "File:Coat of arms of the Knights Hospitaller.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "egyptian",
+   "id": "egypt",
+   "stateRu": "Арабская Республика Египет",
+   "from": 1952,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Egypt.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "egyptian",
+   "id": "egypt_kingdom",
+   "stateRu": "Королевство Египет",
+   "from": 1922,
+   "to": 1953,
+   "kind": "kingdom",
+   "commons": "File:Coat of arms of Egypt (1922–1953).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "egyptian",
+   "id": "egypt_sultanate",
+   "stateRu": "Султанат Египет",
+   "from": 1250,
+   "to": 1517,
+   "kind": "sultanate",
+   "commons": "File:Coat of Arms of the Sultan of Egypt.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "egyptian",
+   "id": "egypt_khedivate",
+   "stateRu": "Хедиват Египет",
+   "from": 1867,
+   "to": 1914,
+   "kind": "khedivate",
+   "commons": "File:Coat of arms of the Khedive of Egypt.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "egyptian",
+   "id": "egypt_eyalet",
+   "stateRu": "Египетский эялет",
+   "from": 1517,
+   "to": 1867,
+   "kind": "eyalet",
+   "commons": "File:Coat of arms of the Wāli of Egypt.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "berber",
+   "id": "tunisia_kingdom",
+   "stateRu": "Королевство Тунис",
+   "from": 1956,
+   "to": 1957,
+   "kind": "kingdom",
+   "commons": "File:Coat of arms of the Kingdom of Tunisia.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "berber",
+   "id": "tunis_beylik",
+   "stateRu": "Бейлик Тунис",
+   "from": 1705,
+   "to": 1881,
+   "kind": "beylik",
+   "commons": "File:Coat of arms of the Beylik of Tunis.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "berber",
+   "id": "tunisia_1620",
+   "stateRu": "Тунис (1620)",
+   "from": 1613,
+   "to": 1705,
+   "kind": "beylik",
+   "commons": "File:Arms of Tunisia (1620).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "berber",
+   "id": "algeria_regency",
+   "stateRu": "Регентство Алжир",
+   "from": 1516,
+   "to": 1830,
+   "kind": "regency",
+   "commons": "File:Lesser coat of arms of the Regency of Algiers.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "berber",
+   "id": "algeria_french",
+   "stateRu": "Французский Алжир",
+   "from": 1830,
+   "to": 1962,
+   "kind": "colony",
+   "commons": "File:Coat of arms Algeria (1830-1962).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "berber",
+   "id": "algeria",
+   "stateRu": "Алжир",
+   "from": 1962,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Algeria.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "berber",
+   "id": "libya_arab",
+   "stateRu": "Ливийская Арабская Республика",
+   "from": 1969,
+   "to": 1972,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Libya (1969–1972).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "berber",
+   "id": "morocco",
+   "stateRu": "Королевство Марокко",
+   "from": 1956,
+   "to": null,
+   "kind": "kingdom",
+   "commons": "File:Coat of arms of Morocco.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "scandinavian",
+   "id": "sweden",
+   "stateRu": "Королевство Швеция",
+   "from": 1523,
+   "to": null,
+   "kind": "kingdom",
+   "commons": "File:Coat of arms of Sweden.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "scandinavian",
+   "id": "norway",
+   "stateRu": "Королевство Норвегия",
+   "from": 1905,
+   "to": null,
+   "kind": "kingdom",
+   "commons": "File:Coat of arms of Norway.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "scandinavian",
+   "id": "denmark",
+   "stateRu": "Королевство Дания",
+   "from": 1819,
+   "to": null,
+   "kind": "kingdom",
+   "commons": "File:Coat of arms of Denmark.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "scandinavian",
+   "id": "iceland",
+   "stateRu": "Исландия",
+   "from": 1918,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Iceland.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "slavic",
+   "id": "poland_lithuania",
+   "stateRu": "Речь Посполитая",
+   "from": 1569,
+   "to": 1795,
+   "kind": "commonwealth",
+   "commons": "File:COA of Polish-Lithuanian Commonwealth.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "slavic",
+   "id": "poland_lithuania_crown",
+   "stateRu": "Королевство Польское и Великое княжество Литовское",
+   "from": 1386,
+   "to": 1569,
+   "kind": "union",
+   "commons": "File:Coat of arms of the Kingdom of Poland and the Grand Duchy of Lithuania.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "slavic",
+   "id": "lithuania_grand_duchy",
+   "stateRu": "Великое княжество Литовское",
+   "from": 1236,
+   "to": 1795,
+   "kind": "grand_duchy",
+   "commons": "File:Coat of arms of the Grand Duchy of Lithuania.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "slavic",
+   "id": "serbia_nemanjic",
+   "stateRu": "Королевство Сербия (Неманичи)",
+   "from": 1217,
+   "to": 1346,
+   "kind": "kingdom",
+   "commons": "File:Middle Ages Medieval Kingdom of Serbia Nemanjic Coat of Arms.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "slavic",
+   "id": "serbia_1718",
+   "stateRu": "Королевство Сербия",
+   "from": 1718,
+   "to": 1739,
+   "kind": "kingdom",
+   "commons": "File:Coat of arms of Kingdom of Serbia (1718–39).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "slavic",
+   "id": "croatia_shs",
+   "stateRu": "Государство словенцев, хорватов и сербов",
+   "from": 1918,
+   "to": 1918,
+   "kind": "state",
+   "commons": "File:Coat of arms of Croatia (State of Slovenes, Croats and Serbs).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "slavic",
+   "id": "ukraine",
+   "stateRu": "Украина",
+   "from": 1918,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Ukraine.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "slavic",
+   "id": "russia_federation",
+   "stateRu": "Российская Федерация",
+   "from": 1993,
+   "to": null,
+   "kind": "federation",
+   "commons": "File:Coat of Arms of the Russian Federation.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "slavic",
+   "id": "belarus",
+   "stateRu": "Республика Беларусь",
+   "from": 1995,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Belarus.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "slavic",
+   "id": "czech",
+   "stateRu": "Чешская Республика",
+   "from": 1993,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of the Czech Republic.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "slavic",
+   "id": "slovakia",
+   "stateRu": "Словацкая Республика",
+   "from": 1993,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Slovakia.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "slavic",
+   "id": "montenegro",
+   "stateRu": "Черногория",
+   "from": 2006,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Montenegro.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "slavic",
+   "id": "serbia",
+   "stateRu": "Республика Сербия",
+   "from": 2006,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Serbia small.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "slavic",
+   "id": "ussr",
+   "stateRu": "Союз Советских Социалистических Республик",
+   "from": 1922,
+   "to": 1991,
+   "kind": "union",
+   "commons": "File:State Emblem of the Soviet Union.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "slavic",
+   "id": "russian_sfsr",
+   "stateRu": "Российская Советская Федеративная Социалистическая Республика",
+   "from": 1918,
+   "to": 1991,
+   "kind": "republic",
+   "commons": "File:Coat of arms of the Russian Soviet Federative Socialist Republic.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "slavic",
+   "id": "ukrainian_ssr",
+   "stateRu": "Украинская Советская Социалистическая Республика",
+   "from": 1919,
+   "to": 1991,
+   "kind": "republic",
+   "commons": "File:Emblem of the Ukrainian SSR.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "balkan",
+   "id": "albania_republic",
+   "stateRu": "Албанская Республика",
+   "from": 1925,
+   "to": 1928,
+   "kind": "republic",
+   "commons": "File:Coat of arms of the Albanian Republic, silver model (1926–1929).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "balkan",
+   "id": "venetian_albania",
+   "stateRu": "Венецианская Албания",
+   "from": 1420,
+   "to": 1797,
+   "kind": "colony",
+   "commons": "File:Coat of arms of Venetian Albania (1701).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "balkan",
+   "id": "yugoslavia_sfr",
+   "stateRu": "Социалистическая Федеративная Республика Югославия",
+   "from": 1963,
+   "to": 1992,
+   "kind": "federation",
+   "commons": "File:Emblem of Yugoslavia (1963–1992).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "balkan",
+   "id": "yugoslavia_fpr",
+   "stateRu": "Федеративная Народная Республика Югославия",
+   "from": 1945,
+   "to": 1963,
+   "kind": "federation",
+   "commons": "File:Emblem of Yugoslavia (1943–1963).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "balkan",
+   "id": "serbia_montenegro",
+   "stateRu": "Сербия и Черногория",
+   "from": 2003,
+   "to": 2006,
+   "kind": "confederation",
+   "commons": "File:Coat of arms of Serbia and Montenegro.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "balkan",
+   "id": "macedonia_sr",
+   "stateRu": "Социалистическая Республика Македония",
+   "from": 1946,
+   "to": 1991,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Macedonia (1946–2009).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "balkan",
+   "id": "bosnia_sr",
+   "stateRu": "Социалистическая Республика Босния и Герцеговина",
+   "from": 1946,
+   "to": 1992,
+   "kind": "republic",
+   "commons": "File:Coat of Arms of the Socialist Republic of Bosnia and Herzegovina.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "balkan",
+   "id": "albania",
+   "stateRu": "Республика Албания",
+   "from": 1998,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Albania.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "balkan",
+   "id": "macedonia_1944",
+   "stateRu": "Демократическая Федеральная Македония",
+   "from": 1944,
+   "to": 1946,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Macedonia (1944–1946).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "balkan",
+   "id": "romania",
+   "stateRu": "Румыния",
+   "from": 1989,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Romania.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "balkan",
+   "id": "romania_sr",
+   "stateRu": "Социалистическая Республика Румыния",
+   "from": 1965,
+   "to": 1989,
+   "kind": "republic",
+   "commons": "File:Coat of arms of the Socialist Republic of Romania.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "hungarian",
+   "id": "transylvania",
+   "stateRu": "Княжество Трансильвания",
+   "from": 1570,
+   "to": 1711,
+   "kind": "principality",
+   "commons": "File:Coat of arms of Transylvania.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "hungarian",
+   "id": "hungary_1918",
+   "stateRu": "Венгерская Народная Республика",
+   "from": 1918,
+   "to": 1919,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Hungary (1918-1919).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "finnic",
+   "id": "finland",
+   "stateRu": "Финляндская Республика",
+   "from": 1917,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Finland.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "finnic",
+   "id": "finland_grand_duchy",
+   "stateRu": "Великое княжество Финляндское",
+   "from": 1809,
+   "to": 1917,
+   "kind": "grand_duchy",
+   "commons": "File:Coats of arms of the Grand Duchy of Finland.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "finnic",
+   "id": "finland_1918",
+   "stateRu": "Королевство Финляндия",
+   "from": 1918,
+   "to": 1918,
+   "kind": "kingdom",
+   "commons": "File:Coat of arms of Finland 1918.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "finnic",
+   "id": "estonia",
+   "stateRu": "Эстонская Республика",
+   "from": 1918,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Estonia.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "baltic",
+   "id": "lithuania",
+   "stateRu": "Литовская Республика",
+   "from": 1918,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Lithuania.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "baltic",
+   "id": "latvia",
+   "stateRu": "Латвийская Республика",
+   "from": 1918,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Latvia (2).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "uralic",
+   "id": "komi",
+   "stateRu": "Республика Коми",
+   "from": 1994,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of Arms of the Komi Republic.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "uralic",
+   "id": "udmurtia",
+   "stateRu": "Удмуртская Республика",
+   "from": 1994,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Udmurtia.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "uralic",
+   "id": "mordovia",
+   "stateRu": "Республика Мордовия",
+   "from": 1995,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Mordovia.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "turkic",
+   "id": "ashina_tamga",
+   "stateRu": "Тюркский каганат",
+   "from": 552,
+   "to": 744,
+   "kind": "khanate",
+   "commons": "File:Ashina Tribe Tamga.svg",
+   "titleRu": "Тамга рода Ашина (Тюркский каганат)"
+  },
+  {
+   "culture": "turkic",
+   "id": "mengu_timur_tamga",
+   "stateRu": "Золотая Орда",
+   "from": 1266,
+   "to": 1280,
+   "kind": "khanate",
+   "commons": "File:Tamga Mengu-Timur.svg",
+   "titleRu": "Тамга хана Менгу-Тимура (Золотая Орда)"
+  },
+  {
+   "culture": "turkic",
+   "id": "giray_tamga",
+   "stateRu": "Крымское ханство",
+   "from": 1441,
+   "to": 1783,
+   "kind": "khanate",
+   "commons": "File:Giray tamga grayscale.svg",
+   "titleRu": "Тамга Гиреев (Крымское ханство)"
+  },
+  {
+   "culture": "turkic",
+   "id": "girays_golden",
+   "stateRu": "Крымское ханство (золотая тамга)",
+   "from": 1441,
+   "to": 1783,
+   "kind": "khanate",
+   "commons": "File:Tamga of the Girays (golden).svg",
+   "titleRu": "Золотая тамга Гиреев (Крымское ханство)"
+  },
+  {
+   "culture": "turkic",
+   "id": "argyns_tamga",
+   "stateRu": "Казахское ханство",
+   "from": 1465,
+   "to": 1847,
+   "kind": "khanate",
+   "commons": "File:Tamga of Argyns.svg",
+   "titleRu": "Тамга рода Аргын (Казахское ханство)"
+  },
+  {
+   "culture": "turkic",
+   "id": "tatarstan",
+   "stateRu": "Республика Татарстан",
+   "from": 1991,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Tatarstan.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "turkic",
+   "id": "kazakhstan",
+   "stateRu": "Республика Казахстан",
+   "from": 1992,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Kazakhstan.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "turkic",
+   "id": "tuva",
+   "stateRu": "Республика Тыва",
+   "from": 1993,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Tuva.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "mongolic",
+   "id": "soyombo_yellow",
+   "stateRu": "Монгольская империя",
+   "from": 1206,
+   "to": 1368,
+   "kind": "empire",
+   "commons": "File:Soyombo yellow.svg",
+   "titleRu": "Соёмбо (Монгольская империя)"
+  },
+  {
+   "culture": "mongolic",
+   "id": "soyombo_red",
+   "stateRu": "Монгольская Народная Республика",
+   "from": 1924,
+   "to": 1992,
+   "kind": "republic",
+   "commons": "File:Soyombo red.svg",
+   "titleRu": "Соёмбо (Монгольская Народная Республика)"
+  },
+  {
+   "culture": "mongolic",
+   "id": "soyombo_head",
+   "stateRu": "Монголия",
+   "from": 1992,
+   "to": null,
+   "kind": "state",
+   "commons": "File:Soyombo symbol dark.svg",
+   "titleRu": "Соёмбо (Монголия)"
+  },
+  {
+   "culture": "siberian",
+   "id": "buryatia",
+   "stateRu": "Республика Бурятия",
+   "from": 1995,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of Arms of Buryatia.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "siberian",
+   "id": "tuva_1921",
+   "stateRu": "Народная Республика Танну-Тува",
+   "from": 1921,
+   "to": 1926,
+   "kind": "republic",
+   "commons": "File:De facto emblem of Tuva (1921-1926).svg",
+   "titleRu": "Печать Народной Республики Танну-Тува"
+  },
+  {
+   "culture": "siberian",
+   "id": "tuva_1930",
+   "stateRu": "Тувинская Народная Республика",
+   "from": 1926,
+   "to": 1944,
+   "kind": "republic",
+   "commons": "File:Emblem of the Tuvan People's Republic (1930).svg",
+   "titleRu": "Герб Тувинской Народной Республики (1930)"
+  },
+  {
+   "culture": "steppe",
+   "id": "crimean_khanate",
+   "stateRu": "Крымское ханство",
+   "from": 1441,
+   "to": 1783,
+   "kind": "khanate",
+   "commons": "File:Coat of arms of Crimean Khanate.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "steppe",
+   "id": "kazakh_ssr",
+   "stateRu": "Казахская Советская Социалистическая Республика",
+   "from": 1936,
+   "to": 1991,
+   "kind": "republic",
+   "commons": "File:Emblem of the Kazakh SSR.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "bantu",
+   "id": "zimbabwe",
+   "stateRu": "Республика Зимбабве",
+   "from": 1980,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Zimbabwe.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "bantu",
+   "id": "zambia",
+   "stateRu": "Республика Замбия",
+   "from": 1964,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Zambia.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "bantu",
+   "id": "zanzibar",
+   "stateRu": "Султанат Занзибар",
+   "from": 1856,
+   "to": 1890,
+   "kind": "sultanate",
+   "commons": "File:Coat of arms of Zanzibar.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "bantu",
+   "id": "rwanda",
+   "stateRu": "Республика Руанда",
+   "from": 1962,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Rwanda.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "bantu",
+   "id": "burundi_kingdom",
+   "stateRu": "Королевство Бурунди",
+   "from": 1680,
+   "to": 1966,
+   "kind": "kingdom",
+   "commons": "File:Coat of arms of the Kingdom of Burundi.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "paleo",
+   "id": "yukon",
+   "stateRu": "Территория Юкон",
+   "from": 1898,
+   "to": null,
+   "kind": "territory",
+   "commons": "File:Coat of arms of Yukon.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "paleo",
+   "id": "alaska",
+   "stateRu": "Штат Аляска",
+   "from": 1959,
+   "to": null,
+   "kind": "state",
+   "commons": "File:Seal of Alaska.svg",
+   "titleRu": "Печать штата Аляска"
+  },
+  {
+   "culture": "antarctic",
+   "id": "antarctic_treaty",
+   "stateRu": "Система Договора об Антарктике",
+   "from": 1959,
+   "to": null,
+   "kind": "treaty",
+   "commons": "File:Emblem of the Antarctic Treaty.svg",
+   "titleRu": "Эмблема Договора об Антарктике"
+  },
+  {
+   "culture": "antarctic",
+   "id": "british_antarctic_territory",
+   "stateRu": "Британская антарктическая территория",
+   "from": 1962,
+   "to": null,
+   "kind": "territory",
+   "commons": "File:Coat of arms of the British Antarctic Territory.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "tibetan",
+   "id": "tibet",
+   "stateRu": "Тибет",
+   "from": 1912,
+   "to": 1951,
+   "kind": "state",
+   "commons": "File:Emblem of Tibet.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "tibetan",
+   "id": "tibet_kingdom",
+   "stateRu": "Королевство Тибет",
+   "from": 1912,
+   "to": 1951,
+   "kind": "kingdom",
+   "commons": "File:Circular emblem of the Kingdom of Tibet.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "east_asian",
+   "id": "china_republic_1913",
+   "stateRu": "Китайская Республика (1913–1928)",
+   "from": 1913,
+   "to": 1928,
+   "kind": "republic",
+   "commons": "File:Twelve Symbols national emblem of China.svg",
+   "titleRu": "«Двенадцать символов» — государственная эмблема Китайской Республики"
+  },
+  {
+   "culture": "east_asian",
+   "id": "china_republic_1928",
+   "stateRu": "Китайская Республика (1928–1949)",
+   "from": 1928,
+   "to": 1949,
+   "kind": "republic",
+   "commons": "File:Emblems of the Republic of China.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "east_asian",
+   "id": "prc",
+   "stateRu": "Китайская Народная Республика",
+   "from": 1949,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:National Emblem of the People's Republic of China.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "east_asian",
+   "id": "manchukuo",
+   "stateRu": "Маньчжоу-го",
+   "from": 1932,
+   "to": 1945,
+   "kind": "state",
+   "commons": "File:Coat of arms of Manchukuo.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "japanese",
+   "id": "imperial_seal",
+   "stateRu": "Японская империя",
+   "from": 1868,
+   "to": 1947,
+   "kind": "empire",
+   "commons": "File:Imperial Seal of Japan.svg",
+   "titleRu": "Императорская печать Японии (хризантема)"
+  },
+  {
+   "culture": "japanese",
+   "id": "gosichigiri",
+   "stateRu": "Правительство Японии",
+   "from": null,
+   "to": null,
+   "kind": "state",
+   "commons": "File:Emblem of the Government of Japan (yellow).svg",
+   "titleRu": "Госитигиримон (киримон правительства Японии)"
+  },
+  {
+   "culture": "japanese",
+   "id": "oda",
+   "stateRu": "Род Ода",
+   "from": 1568,
+   "to": 1582,
+   "kind": "dynasty",
+   "commons": "File:Oda Eirakusen.svg",
+   "titleRu": "Мон рода Ода (Эйракусэн)"
+  },
+  {
+   "culture": "japanese",
+   "id": "tokugawa_mitsudomoe",
+   "stateRu": "Сёгунат Токугава",
+   "from": 1603,
+   "to": 1868,
+   "kind": "shogunate",
+   "commons": "File:Mitsudomoe.svg",
+   "titleRu": "Мицудомоэ (родовой знак)"
+  },
+  {
+   "culture": "korean",
+   "id": "korea_south",
+   "stateRu": "Республика Корея",
+   "from": 1948,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Emblem of South Korea.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "korean",
+   "id": "korea_north_1948",
+   "stateRu": "Корейская Народно-Демократическая Республика",
+   "from": 1948,
+   "to": 1993,
+   "kind": "republic",
+   "commons": "File:Emblem of North Korea (1948-1993).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "korean",
+   "id": "korea_empire_seal",
+   "stateRu": "Корейская империя",
+   "from": 1897,
+   "to": 1910,
+   "kind": "empire",
+   "commons": "File:Imperial Seal of Korea.svg",
+   "titleRu": "Императорская печать Корейской империи"
+  },
+  {
+   "culture": "korean",
+   "id": "korea_provisional",
+   "stateRu": "Временное правительство Республики Корея",
+   "from": 1919,
+   "to": 1948,
+   "kind": "government",
+   "commons": "File:Emblem of the Provisional Government of the Republic of Korea.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "southeast_asian",
+   "id": "vietnam",
+   "stateRu": "Социалистическая Республика Вьетнам",
+   "from": 1976,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Emblem of Vietnam.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "southeast_asian",
+   "id": "south_vietnam",
+   "stateRu": "Республика Вьетнам (Южный Вьетнам)",
+   "from": 1955,
+   "to": 1975,
+   "kind": "republic",
+   "commons": "File:Coat of arms of the Republic of Vietnam (1967–1975).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "southeast_asian",
+   "id": "cambodia",
+   "stateRu": "Королевство Камбоджа",
+   "from": 1993,
+   "to": null,
+   "kind": "kingdom",
+   "commons": "File:Coat of arms of Cambodia.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "southeast_asian",
+   "id": "laos",
+   "stateRu": "Лаосская Народно-Демократическая Республика",
+   "from": 1975,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Laos.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "southeast_asian",
+   "id": "myanmar",
+   "stateRu": "Республика Союз Мьянма",
+   "from": 2010,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Myanmar.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "southeast_asian",
+   "id": "thailand",
+   "stateRu": "Королевство Таиланд",
+   "from": 1939,
+   "to": null,
+   "kind": "kingdom",
+   "commons": "File:Emblem of Thailand.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "southeast_asian",
+   "id": "burma_konbaung",
+   "stateRu": "Бирма (Конбаун)",
+   "from": 1752,
+   "to": 1885,
+   "kind": "kingdom",
+   "commons": "File:Coat of arms of the Konbaung dynasty.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "indian",
+   "id": "india",
+   "stateRu": "Республика Индия",
+   "from": 1950,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Emblem of India.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "indian",
+   "id": "maratha_empire",
+   "stateRu": "Государство маратхов",
+   "from": 1674,
+   "to": 1818,
+   "kind": "empire",
+   "commons": "File:Seal of the Maratha Empire (Shivaji).svg",
+   "titleRu": "Печать Шиваджи (маратхское государство)"
+  },
+  {
+   "culture": "indian",
+   "id": "hyderabad",
+   "stateRu": "Княжество Хайдарабад",
+   "from": 1724,
+   "to": 1948,
+   "kind": "principality",
+   "commons": "File:State emblem of Hyderabad.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "indian",
+   "id": "sri_lanka",
+   "stateRu": "Демократическая Социалистическая Республика Шри-Ланка",
+   "from": 1972,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Emblem of Sri Lanka.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "indian",
+   "id": "ceylon",
+   "stateRu": "Доминион Цейлон",
+   "from": 1948,
+   "to": 1972,
+   "kind": "dominion",
+   "commons": "File:Coat of arms of Ceylon (1952–1972).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "indian",
+   "id": "nepal",
+   "stateRu": "Королевство Непал",
+   "from": 1768,
+   "to": 2008,
+   "kind": "kingdom",
+   "commons": "File:Coat of arms of Nepal.svg",
+   "titleRu": "Герб Королевства Непал"
+  },
+  {
+   "culture": "indian",
+   "id": "bangladesh",
+   "stateRu": "Народная Республика Бангладеш",
+   "from": 1971,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:National Emblem of Bangladesh.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "indian",
+   "id": "afghanistan",
+   "stateRu": "Исламская Республика Афганистан",
+   "from": 2004,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Emblem of Afghanistan.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "persian",
+   "id": "lion_sun",
+   "stateRu": "Персия (Каджарский Иран)",
+   "from": 1789,
+   "to": 1925,
+   "kind": "monarchy",
+   "commons": "File:Lion and Sun.svg",
+   "titleRu": "Лев и Солнце — эмблема Персии"
+  },
+  {
+   "culture": "persian",
+   "id": "qajar_lion_sun",
+   "stateRu": "Иран (Пехлеви)",
+   "from": 1925,
+   "to": 1979,
+   "kind": "monarchy",
+   "commons": "File:Imperial Emblem of the Qajar Dynasty (Lion and Sun).svg",
+   "titleRu": "Лев и Солнце (шахский герб)"
+  },
+  {
+   "culture": "persian",
+   "id": "iran_stylized",
+   "stateRu": "Имперский Иран",
+   "from": 1925,
+   "to": 1979,
+   "kind": "monarchy",
+   "commons": "File:Official Lion and Sun emblem of Iran stylized 1970s color.svg",
+   "titleRu": "Лев и Солнце (стилизованная эмблема 1970-х)"
+  },
+  {
+   "culture": "persian",
+   "id": "lion_sun_crowned",
+   "stateRu": "Персидская империя",
+   "from": 1501,
+   "to": 1736,
+   "kind": "empire",
+   "commons": "File:Lion and Sun (crowned wreath).svg",
+   "titleRu": "Лев и Солнце в венке"
+  },
+  {
+   "culture": "arabic",
+   "id": "hejaz_nejd",
+   "stateRu": "Королевство Хиджаз и Неджд",
+   "from": 1926,
+   "to": 1932,
+   "kind": "kingdom",
+   "commons": "File:Coat of arms of the Kingdom of Hejaz and Nejd.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "arabic",
+   "id": "hejaz",
+   "stateRu": "Королевство Хиджаз",
+   "from": 1916,
+   "to": 1925,
+   "kind": "kingdom",
+   "commons": "File:Coat of arms of Kingdom of Hejaz.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "arabic",
+   "id": "syria_1920",
+   "stateRu": "Арабское Королевство Сирия",
+   "from": 1920,
+   "to": 1920,
+   "kind": "kingdom",
+   "commons": "File:Coat of arms of The Arab Kingdom of Syria.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "arabic",
+   "id": "kuwait_1921",
+   "stateRu": "Кувейт (1921–1940)",
+   "from": 1921,
+   "to": 1940,
+   "kind": "sheikhdom",
+   "commons": "File:Emblem of Kuwait (1921–1940).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "mesopotamian",
+   "id": "iraq",
+   "stateRu": "Республика Ирак",
+   "from": 2004,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Iraq.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "mesopotamian",
+   "id": "iraq_1959",
+   "stateRu": "Республика Ирак (1959–1965)",
+   "from": 1959,
+   "to": 1965,
+   "kind": "republic",
+   "commons": "File:Emblem of Iraq (1959-1965).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "mesopotamian",
+   "id": "iraq_kingdom",
+   "stateRu": "Королевство Ирак",
+   "from": 1921,
+   "to": 1958,
+   "kind": "kingdom",
+   "commons": "File:Coat of arms of the Kingdom of Iraq (1932-1958).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "mesopotamian",
+   "id": "kuwait",
+   "stateRu": "Государство Кувейт",
+   "from": 1962,
+   "to": null,
+   "kind": "emirate",
+   "commons": "File:Coat of arms of Kuwait.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "armenian",
+   "id": "armenia",
+   "stateRu": "Республика Армения",
+   "from": 1992,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Armenia.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "armenian",
+   "id": "armenia_1918",
+   "stateRu": "Республика Армения (1918–1920)",
+   "from": 1918,
+   "to": 1920,
+   "kind": "republic",
+   "commons": "File:Coat of Arms of the First Republic of Armenia.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "armenian",
+   "id": "cilicia",
+   "stateRu": "Киликийское армянское царство",
+   "from": 1198,
+   "to": 1375,
+   "kind": "kingdom",
+   "commons": "File:Coat of arms of the Armenian Kingdom of Cilicia.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "caucasian",
+   "id": "georgia",
+   "stateRu": "Грузия",
+   "from": 1918,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Georgia.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "caucasian",
+   "id": "georgia_dr",
+   "stateRu": "Грузинская Демократическая Республика",
+   "from": 1918,
+   "to": 1921,
+   "kind": "republic",
+   "commons": "File:Coat of arms of the Democratic Republic of Georgia.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "caucasian",
+   "id": "azerbaijan",
+   "stateRu": "Азербайджанская Республика",
+   "from": 1992,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Emblem of Azerbaijan.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "caucasian",
+   "id": "azerbaijan_adr",
+   "stateRu": "Азербайджанская Демократическая Республика",
+   "from": 1918,
+   "to": 1920,
+   "kind": "republic",
+   "commons": "File:Coat of arms of the Azerbaijan Democratic Republic.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "mesoamerican",
+   "id": "mexico",
+   "stateRu": "Мексиканские Соединённые Штаты",
+   "from": 1916,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Mexico.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "mesoamerican",
+   "id": "mexico_1916",
+   "stateRu": "Мексика (1916–1934)",
+   "from": 1916,
+   "to": 1934,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Mexico (1916-1934).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "mesoamerican",
+   "id": "guatemala",
+   "stateRu": "Гватемала",
+   "from": 1843,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Guatemala.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "mesoamerican",
+   "id": "honduras",
+   "stateRu": "Гондурас",
+   "from": 1825,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Honduras.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "mesoamerican",
+   "id": "el_salvador",
+   "stateRu": "Сальвадор",
+   "from": 1841,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of El Salvador.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "mesoamerican",
+   "id": "costa_rica",
+   "stateRu": "Коста-Рика",
+   "from": 1848,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Costa Rica.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "andean",
+   "id": "colombia",
+   "stateRu": "Республика Колумбия",
+   "from": 1819,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Colombia.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "andean",
+   "id": "panama",
+   "stateRu": "Республика Панама",
+   "from": 1903,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Panama.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "andean",
+   "id": "bolivia",
+   "stateRu": "Многонациональное Государство Боливия",
+   "from": 1825,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Bolivia.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "andean",
+   "id": "peru",
+   "stateRu": "Республика Перу",
+   "from": 1821,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Escudo de armas del Perú.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "andean",
+   "id": "gran_colombia",
+   "stateRu": "Великая Колумбия",
+   "from": 1819,
+   "to": 1831,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Gran Colombia (1821–1830).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "andean",
+   "id": "chile",
+   "stateRu": "Республика Чили",
+   "from": 1818,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Chile.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "andean",
+   "id": "ecuador",
+   "stateRu": "Республика Эквадор",
+   "from": 1830,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Ecuador.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "caribbean",
+   "id": "haiti",
+   "stateRu": "Республика Гаити",
+   "from": 1804,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Haiti.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "caribbean",
+   "id": "haiti_kingdom",
+   "stateRu": "Королевство Гаити",
+   "from": 1811,
+   "to": 1820,
+   "kind": "kingdom",
+   "commons": "File:Coat of arms of Haiti (1814–1820).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "caribbean",
+   "id": "haiti_1964",
+   "stateRu": "Гаити (1964–1986)",
+   "from": 1964,
+   "to": 1986,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Haiti (1964–1986).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "caribbean",
+   "id": "dominican_republic",
+   "stateRu": "Доминиканская Республика",
+   "from": 1844,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of the Dominican Republic.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "caribbean",
+   "id": "dominican_1860",
+   "stateRu": "Доминиканская Республика (1860)",
+   "from": 1860,
+   "to": 1860,
+   "kind": "republic",
+   "commons": "File:Coat of arms of the Dominican Republic (1860).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "caribbean",
+   "id": "cuba",
+   "stateRu": "Республика Куба",
+   "from": 1902,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Cuba.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "caribbean",
+   "id": "jamaica",
+   "stateRu": "Ямайка",
+   "from": 1962,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Jamaica.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "polynesian",
+   "id": "tonga",
+   "stateRu": "Королевство Тонга",
+   "from": 1845,
+   "to": null,
+   "kind": "kingdom",
+   "commons": "File:Coat of arms of Tonga.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "polynesian",
+   "id": "fiji_kingdom",
+   "stateRu": "Королевство Фиджи",
+   "from": 1871,
+   "to": 1874,
+   "kind": "kingdom",
+   "commons": "File:Coat of arms of the Kingdom of Fiji (1871-1874).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "melanesian",
+   "id": "fiji",
+   "stateRu": "Республика Фиджи",
+   "from": 1970,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Fiji.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "polynesian",
+   "id": "samoa",
+   "stateRu": "Независимое Государство Самоа",
+   "from": 1962,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Samoa.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "polynesian",
+   "id": "hawaii",
+   "stateRu": "Гавайское королевство",
+   "from": 1840,
+   "to": 1893,
+   "kind": "kingdom",
+   "commons": "File:Coat of arms of Hawaii.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "australian",
+   "id": "australia",
+   "stateRu": "Австралийский Союз",
+   "from": 1901,
+   "to": null,
+   "kind": "dominion",
+   "commons": "File:Coat of arms of Australia.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "australian",
+   "id": "new_zealand",
+   "stateRu": "Новая Зеландия",
+   "from": 1907,
+   "to": null,
+   "kind": "dominion",
+   "commons": "File:Coat of arms of New Zealand.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "north_american",
+   "id": "canada",
+   "stateRu": "Канада",
+   "from": 1921,
+   "to": null,
+   "kind": "dominion",
+   "commons": "File:Royal Coat of arms of Canada.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "north_american",
+   "id": "canada_shield",
+   "stateRu": "Канада (щит)",
+   "from": 1921,
+   "to": 1994,
+   "kind": "dominion",
+   "commons": "File:Arms of Canada (shield).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "north_american",
+   "id": "canada_1921",
+   "stateRu": "Канадский доминион",
+   "from": 1921,
+   "to": 1957,
+   "kind": "dominion",
+   "commons": "File:Arms of Canada (1921–1957) (crowned).svg",
+   "titleRu": "Герб Канады (1921–1957)"
+  },
+  {
+   "culture": "west_african",
+   "id": "ghana",
+   "stateRu": "Республика Гана",
+   "from": 1957,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Ghana.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "west_african",
+   "id": "cameroon",
+   "stateRu": "Республика Камерун",
+   "from": 1960,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Cameroon.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "west_african",
+   "id": "mali",
+   "stateRu": "Республика Мали",
+   "from": 1960,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Mali.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "west_african",
+   "id": "liberia",
+   "stateRu": "Республика Либерия",
+   "from": 1847,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Liberia.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "west_african",
+   "id": "ghana_seal",
+   "stateRu": "Республика Гана (печать)",
+   "from": 1957,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Seal of Ghana.svg",
+   "titleRu": "Государственная печать Ганы"
+  },
+  {
+   "culture": "bantu",
+   "id": "mozambique",
+   "stateRu": "Республика Мозамбик",
+   "from": 1975,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Mozambique.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "bantu",
+   "id": "lesotho",
+   "stateRu": "Королевство Лесото",
+   "from": 1966,
+   "to": null,
+   "kind": "kingdom",
+   "commons": "File:Coat of arms of Lesotho.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "bantu",
+   "id": "eswatini",
+   "stateRu": "Королевство Эсватини",
+   "from": 1968,
+   "to": null,
+   "kind": "kingdom",
+   "commons": "File:Coat of arms of Eswatini.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "west_african",
+   "id": "nigeria",
+   "stateRu": "Федеративная Республика Нигерия",
+   "from": 1960,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Nigeria.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "east_african",
+   "id": "ethiopia_empire",
+   "stateRu": "Эфиопская империя",
+   "from": 1270,
+   "to": 1974,
+   "kind": "empire",
+   "commons": "File:Lion of Judah emblem of the Ethiopian Empire.svg",
+   "titleRu": "Лев Иуды — эмблема Эфиопской империи"
+  },
+  {
+   "culture": "east_african",
+   "id": "ethiopia_pdrep",
+   "stateRu": "Народно-Демократическая Республика Эфиопия",
+   "from": 1987,
+   "to": 1991,
+   "kind": "republic",
+   "commons": "File:Emblem of the People's Democratic Republic of Ethiopia.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "east_african",
+   "id": "ethiopia_transitional",
+   "stateRu": "Переходное правительство Эфиопии",
+   "from": 1991,
+   "to": 1995,
+   "kind": "government",
+   "commons": "File:Emblem of Transitional Government of Ethiopia.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "east_african",
+   "id": "ethiopia",
+   "stateRu": "Федеративная Демократическая Республика Эфиопия",
+   "from": 1996,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Emblem of Ethiopia.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "horn_african",
+   "id": "somalia",
+   "stateRu": "Федеративная Республика Сомали",
+   "from": 1960,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Somalia.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "horn_african",
+   "id": "hobyo",
+   "stateRu": "Султанат Хобьо",
+   "from": 1878,
+   "to": 1925,
+   "kind": "sultanate",
+   "commons": "File:Coat of arms of Hobyo.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "horn_african",
+   "id": "maakhir",
+   "stateRu": "Султанат Маахир",
+   "from": 2007,
+   "to": 2009,
+   "kind": "sultanate",
+   "commons": "File:Coat of Arms of Maakhir.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "horn_african",
+   "id": "eritrea",
+   "stateRu": "Государство Эритрея",
+   "from": 1993,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Emblem of Eritrea (or argent azur).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "nubian",
+   "id": "sudan",
+   "stateRu": "Республика Судан",
+   "from": 1956,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Emblem of Sudan.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "nubian",
+   "id": "sudan_1956",
+   "stateRu": "Республика Судан (1956–1970)",
+   "from": 1956,
+   "to": 1970,
+   "kind": "republic",
+   "commons": "File:Emblem of Sudan (1956–1970).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "nubian",
+   "id": "sudan_1970",
+   "stateRu": "Демократическая Республика Судан",
+   "from": 1970,
+   "to": 1985,
+   "kind": "republic",
+   "commons": "File:Emblem of Sudan (1970–1985).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "nubian",
+   "id": "south_sudan",
+   "stateRu": "Республика Южный Судан",
+   "from": 2011,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of South Sudan.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "central_african",
+   "id": "zaire",
+   "stateRu": "Республика Заир",
+   "from": 1971,
+   "to": 1997,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Zaire (1971–1997).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "central_african",
+   "id": "burundi",
+   "stateRu": "Республика Бурунди",
+   "from": 1966,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Burundi.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "central_african",
+   "id": "ruanda_urundi",
+   "stateRu": "Бельгийское Конго и Руанда-Урунди",
+   "from": 1922,
+   "to": 1962,
+   "kind": "colony",
+   "commons": "File:Coat of arms of the Belgian Congo and Ruanda-Urundi.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "central_african",
+   "id": "german_east_africa_co",
+   "stateRu": "Германская Восточная Африка (Ост-Африканская компания)",
+   "from": 1885,
+   "to": 1891,
+   "kind": "colony",
+   "commons": "File:Coat of arms of the German East Africa Company.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "madagascan",
+   "id": "merina",
+   "stateRu": "Королевство Мерина (Имерина)",
+   "from": 1540,
+   "to": 1897,
+   "kind": "kingdom",
+   "commons": "File:Coat of arms of the Merina Kingdom.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "madagascan",
+   "id": "madagascar",
+   "stateRu": "Республика Мадагаскар",
+   "from": 1993,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Seal of Madagascar (1993-1998).svg",
+   "titleRu": "Печать Мадагаскара (1993–1998)"
+  },
+  {
+   "culture": "madagascan",
+   "id": "madagascar_1998",
+   "stateRu": "Республика Мадагаскар (1998–2011)",
+   "from": 1998,
+   "to": 2011,
+   "kind": "republic",
+   "commons": "File:Seal of Madagascar (1998-2011).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "madagascan",
+   "id": "madagascar_gp",
+   "stateRu": "Генерал-губернаторство Мадагаскар",
+   "from": 1942,
+   "to": 1942,
+   "kind": "colony",
+   "commons": "File:Seal of the Government-General of Madagascar (1942).svg",
+   "titleRu": null
+  },
+  {
+   "culture": "papuan",
+   "id": "new_guinea_dutch",
+   "stateRu": "Нидерландская Новая Гвинея",
+   "from": 1949,
+   "to": 1962,
+   "kind": "colony",
+   "commons": "File:Netherlands New Guinea coa 1961.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "papuan",
+   "id": "papua_new_guinea",
+   "stateRu": "Независимое Государство Папуа — Новая Гвинея",
+   "from": 1975,
+   "to": null,
+   "kind": "state",
+   "commons": "File:Coat of arms of Papua New Guinea.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "melanesian",
+   "id": "vanuatu",
+   "stateRu": "Республика Вануату",
+   "from": 1980,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Vanuatu.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "patagonian",
+   "id": "argentina",
+   "stateRu": "Аргентинская Республика",
+   "from": 1816,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Argentina.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "patagonian",
+   "id": "uruguay",
+   "stateRu": "Восточная Республика Уругвай",
+   "from": 1828,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Uruguay.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "patagonian",
+   "id": "paraguay",
+   "stateRu": "Республика Парагвай",
+   "from": 1811,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Paraguay.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "arctic",
+   "id": "greenland",
+   "stateRu": "Гренландия",
+   "from": null,
+   "to": null,
+   "kind": "territory",
+   "commons": "File:Coat of arms of Greenland.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "arctic",
+   "id": "nunavut",
+   "stateRu": "Нунавут",
+   "from": 1999,
+   "to": null,
+   "kind": "territory",
+   "commons": "File:Coat of arms of Nunavut.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "arctic",
+   "id": "nunavut_shield",
+   "stateRu": "Нунавут (щит)",
+   "from": 1999,
+   "to": null,
+   "kind": "territory",
+   "commons": "File:Coat of arms of Nunavut (escutcheon).svg",
+   "titleRu": "Щит герба Нунавута"
+  },
+  {
+   "culture": "amazonian",
+   "id": "brazil_empire",
+   "stateRu": "Бразильская империя",
+   "from": 1822,
+   "to": 1889,
+   "kind": "empire",
+   "commons": "File:Coat of arms of the Empire of Brazil.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "amazonian",
+   "id": "brazil",
+   "stateRu": "Федеративная Республика Бразилия",
+   "from": 1889,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Brazil.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "amazonian",
+   "id": "venezuela",
+   "stateRu": "Боливарианская Республика Венесуэла",
+   "from": 1830,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Venezuela (1830-1836).svg",
+   "titleRu": "Герб Венесуэлы (1830–1836)"
+  },
+  {
+   "culture": "khoisan",
+   "id": "botswana",
+   "stateRu": "Республика Ботсвана",
+   "from": 1966,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Botswana.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "khoisan",
+   "id": "namibia",
+   "stateRu": "Республика Намибия",
+   "from": 1990,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of Namibia.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "austronesian",
+   "id": "philippines",
+   "stateRu": "Республика Филиппины",
+   "from": 1946,
+   "to": null,
+   "kind": "republic",
+   "commons": "File:Coat of arms of the Philippines.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "austronesian",
+   "id": "malaysia",
+   "stateRu": "Малайзия",
+   "from": 1963,
+   "to": null,
+   "kind": "federation",
+   "commons": "File:Coat of arms of Malaysia.svg",
+   "titleRu": null
+  },
+  {
+   "culture": "austronesian",
+   "id": "brunei",
+   "stateRu": "Бруней-Даруссалам",
+   "from": 1984,
+   "to": null,
+   "kind": "sultanate",
+   "commons": "File:Coat of arms of Brunei.svg",
+   "titleRu": null
+  }
+ ]
+}
