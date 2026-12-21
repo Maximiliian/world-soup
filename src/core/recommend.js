@@ -400,8 +400,24 @@ export function suggestRegionNames(registry, regionOrId, opts = {}) {
     }
   }
   // Источники по приоритету: регион → государства региона → пул «государства» → пул «народы».
-  const srcRegion = [region.ru];
-  const srcStates = (region.states || []).map((s) => s && s.ru).filter(Boolean);
+  // Алиасы в скобках: имя региона («Бохай (Пархэ)», «Тибет (У-Цанг)») оставляем как есть (если не длиннее 34),
+  // а у государств региона отбрасываем уточнение в скобках («Бруней (султанат)» → «Бруней»).
+  const aliasBase = (nm) => String(nm || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+  const regionRuRaw = String(region.ru || '').trim();
+  // Слишком длинное имя региона сокращаем: перечисление — до первого имени, фразу — до слов в пределах 34 знаков.
+  let regionShort = regionRuRaw.length > 34 ? regionRuRaw.split(',')[0].trim() : regionRuRaw;
+  if (regionShort.length > 34) {
+    const words = regionShort.split(/\s+/);
+    let acc = '';
+    for (const wd of words) {
+      const cand = acc ? acc + ' ' + wd : wd;
+      if (cand.length > 34) break;
+      acc = cand;
+    }
+    if (acc) regionShort = acc;
+  }
+  const srcRegion = [regionShort];
+  const srcStates = (region.states || []).map((s) => s && s.ru).map(aliasBase).filter(Boolean);
   const srcCultureStates = stateNamesFor(region.culture || null) || [];
   const srcCultureNations = nationNamesFor(region.culture || null) || [];
   const rot = (arr, off) => {
@@ -423,8 +439,9 @@ export function suggestRegionNames(registry, regionOrId, opts = {}) {
     const k = normName(nm);
     if (!k || used.has(k) || taken.has(k)) continue;
     const clean = String(nm).trim();
-    // Слишком длинные описательные конструкции (палео-регионы) для имени нации не берём.
-    if (clean.length > 34 || clean.includes('(')) continue;
+    // Слишком длинные описательные конструкции (палео-регионы) для имени нации не берём;
+    // скобки допустимы только у имени самого региона.
+    if (clean.length > 34 || (clean.includes('(') && nm !== regionRuRaw)) continue;
     used.add(k);
     out.push(clean);
     if (out.length >= max) break;

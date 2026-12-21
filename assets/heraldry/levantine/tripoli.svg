@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="76.6819 72.171 275.48196 320.31462"
+   version="1.1"
+   id="svg9"
+   sodipodi:docname="Contea di Tripoli.svg"
+   width="275.48196"
+   height="320.31461"
+   inkscape:version="1.3.2 (091e20e, 2023-11-25, custom)"
+   inkscape:export-filename="Contea di Tripoli.svg"
+   inkscape:export-xdpi="96"
+   inkscape:export-ydpi="96"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs9" />
+  <sodipodi:namedview
+     id="namedview9"
+     pagecolor="#505050"
+     bordercolor="#eeeeee"
+     borderopacity="1"
+     inkscape:showpageshadow="0"
+     inkscape:pageopacity="0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#505050"
+     inkscape:zoom="1.4142136"
+     inkscape:cx="109.9551"
+     inkscape:cy="167.93786"
+     inkscape:window-width="1920"
+     inkscape:window-height="986"
+     inkscape:window-x="-11"
+     inkscape:window-y="-11"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="g1616" />
+  <g
+     id="g1616"
+     style="display:inline;stroke-width:2;stroke-miterlimit:4;stroke-dasharray:none"
+     transform="matrix(1.921851,0,0,1.921823,923.19735,41.317943)"
+     inkscape:export-filename="Contea di Tripoli.svg"
+     inkscape:export-xdpi="96"
+     inkscape:export-ydpi="96">
+    <path
+       d="m -297.73431,16.387409 c 0.37655,23.627651 0.35432,47.258583 0,70.885498 -0.3414,22.763933 -1.48195,40.528113 -11.72527,54.418273 -12.33911,16.7321 -32.89554,28.80673 -59.33823,40.66978 -26.4427,-11.86305 -46.99915,-23.93768 -59.3382,-40.66978 -10.24334,-13.89016 -11.38394,-31.65434 -11.72533,-54.418273 -0.35429,-23.626915 -0.37656,-47.257847 0,-70.885498 z"
+       style="display:inline;fill:#ce0101;stroke:#554400;stroke-width:0.666703;stroke-miterlimit:4;stroke-dasharray:none"
+       id="path1503" />
+    <path
+       id="rect1"
+       style="display:inline;fill:#fee46e;fill-opacity:1;stroke-width:1.64798;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0.623622"
+       d="m -380.44318,34.917657 v 46.582942 h -46.58226 v 23.291041 h 46.58226 v 46.58294 h 23.29071 v -46.58294 h 46.58227 V 81.500599 h -46.58227 V 34.917657 Z" />
+    <path
+       id="rect1-3"
+       style="display:inline;fill:#ce0101;fill-opacity:1;stroke:#fee46e;stroke-width:7.2847;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0.623622;stroke-opacity:1"
+       d="m -377.07944,38.693437 v 23.725235 22.621547 h -33.21383 -12.98187 v 16.680321 h 12.83349 v 0.001 h 33.36221 v 33.36269 h 10e-4 v 12.51457 h 16.68212 v -21.49144 h -0.002 v -24.3858 h 33.36322 v -10e-4 h 12.71459 V 85.040219 h -12.71459 -33.36322 V 51.676512 h -10e-4 V 38.693437 Z" />
+  </g>
+</svg>

@@ -41,7 +41,6 @@ export const CARDS = [
   { id: 'new_nation', name: 'New Nation', ru: 'Новая нация', desc: 'Создайте новую нацию со своим происхождением или возродите нацию из исчезнувших, затем нарисуйте её территорию.', kind: 'new_nation' },
   { id: 'new_tribe', name: 'New Tribe', ru: 'Новое племя', desc: 'Создайте кочевое племя (иконка юрты) и нарисуйте его территорию.', kind: 'new_tribe' },
   { id: 'settle_tribe', name: 'Settle Tribe', ru: 'Оседание племени', desc: 'Оседлое превращение выбранного племени в обычную нацию.', kind: 'settle_tribe' },
-  { id: 'new_leader', name: 'New Leader', ru: 'Новый лидер', desc: 'Смените лидера выбранной нации и сгенерируйте его черты.', kind: 'new_leader' },
   { id: 'build_castle', name: 'Build Castle (Fort)', ru: 'Построить форт', desc: 'Укажите место на карте и имя форта. Вокруг форта растёт стоимость захвата территории.', kind: 'build_castle' },
   { id: 'marker', name: 'Markers', ru: 'Маркер', desc: 'Поставьте именованный маркер на карте.', kind: 'marker' },
   { id: 'found_religion', name: 'Found Religion', ru: 'Основать религию', desc: 'Основать новую религию для выбранной нации (имя и цвет).', kind: 'found_religion' },
@@ -71,7 +70,7 @@ export const CARDS = [
   { id: 'intrigue', name: 'Intrigue', ru: 'Интрига', desc: 'Заговор против соседа: спровоцируйте раскол на его краю. При провале пострадает инициатор.', kind: 'intrigue' },
   { id: 'royal_marriage', name: 'Royal Marriage', ru: 'Королевский брак', desc: 'Династический союз с соседом: шанс унии между нациями растёт.', kind: 'royal_marriage' },
   { id: 'secularization', name: 'Secularization', ru: 'Секуляризация', desc: 'Нация становится светской: теряет религию, получает культуру и защиту от чужого обращения на 3 хода.', kind: 'secularization' },
-  { id: 'heir', name: 'Heir', ru: 'Наследник', desc: 'Новый лидер наследует одну из черт предыдущего и ту же династию.', kind: 'heir' },
+  { id: 'heir', name: 'Heir', ru: 'Наследник', desc: 'Назначить наследника: при следующей смене правителя он сохранит династию и одну черту предыдущего. Живого правителя карта не меняет.', kind: 'heir' },
   { id: 'unrest', name: 'Unrest', ru: 'Смута', desc: 'Окраины нации теряют часть территории в пользу ничейной земли.', kind: 'unrest' },
   { id: 'annex_tribe', name: 'Annex Tribe', ru: 'Присоединение племени', desc: 'Мирно присоедините соседнее племя к выбранной нации.', kind: 'annex_tribe' },
   { id: 'grand_construction', name: 'Grand Construction', ru: 'Великая стройка', desc: 'Проложите дорогу между двумя своими областями: культура и приправы за каждый узел.', kind: 'grand_construction' },
@@ -80,7 +79,13 @@ export const CARDS = [
   { id: 'joker', name: 'Wild Card', ru: 'Дикая карта', desc: 'Сыграйте любую карту колоды по выбору.', kind: 'joker' },
 ];
 
-export const CARD_MAP = Object.fromEntries(CARDS.map(c => [c.id, c]));
+// Снятые с колоды карты (задача 13: «Новый лидер» больше не выпадает; смена правителя происходит
+// сама по возрасту). Определение оставлено только для совместимости со старыми сохранениями.
+export const RETIRED_CARDS = [
+  { id: 'new_leader', name: 'New Leader', ru: 'Новый лидер', desc: 'Смените лидера выбранной нации и сгенерируйте его черты.', kind: 'new_leader' },
+];
+
+export const CARD_MAP = Object.fromEntries([...CARDS, ...RETIRED_CARDS].map(c => [c.id, c]));
 
 export const MAP_MODES = [
   { id: 'political', name: 'Political Mode', ru: 'Политическая', color: '#e05a5a' },

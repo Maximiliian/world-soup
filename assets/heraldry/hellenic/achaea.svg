@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   xmlns:dc="http://purl.org/dc/elements/1.1/"
+   xmlns:cc="http://creativecommons.org/ns#"
+   xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+   xmlns:svg="http://www.w3.org/2000/svg"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   width="409.65"
+   height="478.32"
+   version="1.1"
+   id="svg2"
+   inkscape:version="1.0 (4035a4f, 2020-05-01)"
+   sodipodi:docname="Coat of arms of the Principality of Achaea.svg">
+  <defs
+     id="defs2442" />
+  <sodipodi:namedview
+     pagecolor="#ffffff"
+     bordercolor="#666666"
+     borderopacity="1"
+     objecttolerance="10"
+     gridtolerance="10"
+     guidetolerance="10"
+     inkscape:pageopacity="0"
+     inkscape:pageshadow="2"
+     inkscape:window-width="901"
+     inkscape:window-height="793"
+     id="namedview2440"
+     showgrid="false"
+     inkscape:zoom="0.69776383"
+     inkscape:cx="141.9095"
+     inkscape:cy="263.3006"
+     inkscape:window-x="202"
+     inkscape:window-y="25"
+     inkscape:window-maximized="0"
+     inkscape:current-layer="g8"
+     inkscape:document-rotation="0" />
+  <metadata
+     id="metadata4">
+    <rdf:RDF>
+      <cc:Work
+         rdf:about="">
+        <dc:format>image/svg+xml</dc:format>
+        <dc:type
+           rdf:resource="http://purl.org/dc/dcmitype/StillImage" />
+        <dc:title></dc:title>
+      </cc:Work>
+    </rdf:RDF>
+  </metadata>
+  <g
+     transform="translate(-552.32 -147.49)"
+     id="g6">
+    <g
+       transform="translate(217.94 365.75)"
+       id="g8">
+      <path
+         style="fill:#ce0f25;stroke:none;stroke-width:2;font-variation-settings:normal;opacity:1;vector-effect:none;fill-opacity:1;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1;stop-color:#000000;stop-opacity:1;marker:none"
+         inkscape:connector-curvature="0"
+         d="m 336.16329,-217.26399 c -0.73654,46.42 -0.9391,92.845 -0.66879,139.269997 0.12454,21.389 0.34947,42.777 0.66879,64.164 0.97541,65.328997 4.2342,116.309993 33.501,156.169993 35.25499,48.01901 93.98799,82.67101 169.54,116.72001 75.551,-34.045 134.28,-68.698 169.53999,-116.72001 29.267,-39.863 32.526,-90.842996 33.501,-156.169993 1.0124,-67.806 1.0759,-135.619997 0,-203.429997 H 336.16529 z"
+         id="path2436-5" />
+      <path
+         style="fill:none;stroke:#554400;stroke-width:2"
+         inkscape:connector-curvature="0"
+         d="m 336.16331,-217.264 c -0.73654,46.42 -0.9391,92.845 -0.66879,139.269998 0.12454,21.389 0.34947,42.777 0.66879,64.164 0.97541,65.329 4.2342,116.310002 33.501,156.170002 35.255,48.019 93.988,82.671 169.54,116.72 75.551,-34.045 134.28,-68.698 169.54,-116.72 29.267,-39.863 32.526,-90.843002 33.501,-156.170002 1.0124,-67.806 1.0759,-135.619998 0,-203.429998 h -406.08 z"
+         id="path2436" />
+      <g
+         style="fill:#fee46e;stroke:#806600;stroke-width:8.16326531;stroke-miterlimit:4;stroke-dasharray:none;stroke-opacity:1;font-variation-settings:normal;opacity:1;vector-effect:none;fill-opacity:1;stroke-linecap:butt;stroke-linejoin:miter;stroke-dashoffset:0;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;stop-color:#000000;stop-opacity:1"
+         id="g10"
+         transform="matrix(0.1225,0,0,0.1225,294.20429,-256.10199)">
+        <path
+           style="fill:#fee46e;stroke:#806600;stroke-width:8.16326531;stroke-miterlimit:4;stroke-dasharray:none;stroke-opacity:1;font-variation-settings:normal;vector-effect:none;fill-opacity:1;stroke-linecap:butt;stroke-linejoin:miter;stroke-dashoffset:0;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;stop-color:#000000;stop-opacity:1"
+           id="path12"
+           d="m 1778.9,3200 c 0,122.11 -99,221.1 -221.11,221.1 45.61,79 129.89,127.66 221.1,127.66 91.22,0 175.5,-48.66 221.11,-127.66 45.61,79 129.89,127.66 221.1,127.66 91.22,0 175.5,-48.66 221.11,-127.66 -122.11,0 -221.11,-98.99 -221.11,-221.1 V 2221.1 H 3200 c 122.11,0 221.1,99 221.1,221.11 79,-45.61 127.66,-129.89 127.66,-221.1 0,-91.22 -48.66,-175.5 -127.66,-221.11 79,-45.61 127.66,-129.89 127.66,-221.1 0,-91.22 -48.66,-175.5 -127.66,-221.11 0,122.11 -98.99,221.11 -221.1,221.11 H 2221.1 V 800 c 0,-122.113 99,-221.105 221.11,-221.105 C 2396.6,499.902 2312.32,451.24 2221.1,451.24 c -91.21,0 -175.49,48.662 -221.1,127.655 -45.61,-78.993 -129.89,-127.655 -221.11,-127.655 -91.21,0 -175.49,48.662 -221.1,127.655 122.11,0 221.11,98.992 221.11,221.105 v 978.9 H 800 c -122.113,0 -221.105,-99 -221.105,-221.11 -78.993,45.61 -127.655,129.89 -127.655,221.11 0,91.21 48.662,175.49 127.655,221.1 -78.993,45.61 -127.655,129.89 -127.655,221.11 0,91.21 48.662,175.49 127.655,221.1 0,-122.11 98.992,-221.11 221.105,-221.11 h 978.9 z" />
+      </g>
+    </g>
+  </g>
+</svg>

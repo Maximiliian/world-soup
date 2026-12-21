@@ -80,17 +80,75 @@ function snap() {
 
 let totalOk = 0, totalFail = 0;
 const failedViews = [];
+let curView = { ok: 0, fail: 0 }; // счётчики текущей попытки вида (вид может быть повторён при отказе dev-сервера)
 function check(cond, msg, bucket) {
-  if (cond) { totalOk++; } else { totalFail++; bucket.push(msg); }
+  if (cond) { curView.ok++; } else { curView.fail++; bucket.push(msg); }
 }
 
 const results = [];
 let port = 9390;
+
+// Устойчивость к флейкам dev-сервера. `python -m http.server` слушает с backlog = 5
+// (socketserver.TCPServer.request_queue_size), поэтому при параллельной загрузке модулей, карт и
+// превью часть запросов получает ERR_CONNECTION_REFUSED — это отказ сервера, а не ошибка игры.
+// Если страница не догрузилась или в консоли есть ТОЛЬКО такие сетевые ошибки, повторяем загрузку
+// страницы (до 2 повторов с паузой). Ошибки игры (исключения, console.error, http 4xx/5xx) не
+// прощаются и не скрываются; проверяемые свойства и сами проверки не меняются.
+const CONN_ERR_RE = /net::ERR_(CONNECTION_REFUSED|CONNECTION_RESET|CONNECTION_CLOSED|CONNECTION_FAILED|EMPTY_RESPONSE|SOCKET_NOT_CONNECTED|NAME_NOT_RESOLVED)|ERR_CONNECTION_REFUSED|ERR_CONNECTION_RESET|ERR_EMPTY_RESPONSE/i;
+const isConnErr = (e) => CONN_ERR_RE.test((e.kind || '') + ' ' + (e.text || ''));
+async function waitBooted(page, timeoutMs) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeoutMs) {
+    let st = null;
+    try { st = await page.eval('(() => ({ booted: !!(window.__game && window.__game._booted), hasGame: !!window.__game }))()'); } catch { /* документ ещё перезагружается */ }
+    if (st && st.booted) return true;
+    // main.js не загрузился из-за отказа соединения — не ждём таймаут впустую.
+    if (st && !st.hasGame && page.errors.some(isConnErr)) return false;
+    await page.sleep(150);
+  }
+  return false;
+}
+async function loadGame(page, url, { attempts = 3 } = {}) {
+  let lastErr = null;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    const errBefore = page.errors.length;
+    let booted = false, failErr = null;
+    try {
+      await page.navigate(url, { waitMs: 250 });
+      booted = await waitBooted(page, attempt === 1 ? 25000 : 45000);
+      if (!booted) failErr = new Error('waitFor timeout: window.__game && window.__game._booted');
+    } catch (e) {
+      failErr = e;
+    }
+    const added = page.errors.slice(errBefore);
+    const connOnly = added.length > 0 && added.every(isConnErr);
+    const canRetry = added.length === 0 || connOnly;
+    if (booted && !failErr) {
+      if (connOnly && attempt < attempts) { lastErr = new Error('transient connection errors при загрузке: ' + added.length); page.clearErrors(); await page.sleep(attempt * 600); continue; }
+      return { attempts: attempt };
+    }
+    lastErr = failErr || new Error('игра не загрузилась');
+    if (attempt < attempts && canRetry && (connOnly || added.length === 0)) {
+      page.clearErrors();
+      await page.sleep(attempt * 700);
+      continue;
+    }
+    throw lastErr;
+  }
+  throw lastErr || new Error('игра не загрузилась');
+}
 const ONLY = (process.env.QA_AUDIT_ONLY || "").split(",").filter(Boolean);
 for (const v of VIEWS) {
   if (ONLY.length && !ONLY.includes(v.name)) continue;
-  const bucket = [];
+  // Вид целиком повторяется (новый Chrome), только если в ходе попытки в консоли/сети были отказы
+  // соединения dev-сервера (см. CONN_ERR_RE) и при этом есть провалы. Ошибки игры без отказов
+  // соединения ретрай не вызывают и фиксируются как есть.
+  let bucket = [];
+  for (let attempt = 1; attempt <= 2; attempt++) {
+  bucket = [];
+  curView = { ok: 0, fail: 0 };
   const { page, close } = await launchAndOpen({ port: port++, width: v.w, height: v.h, touch: !!v.touch });
+  let connErrInView = false;
   try {
     if (v.touch) {
       await page.send('Emulation.setDeviceMetricsOverride', { width: v.w, height: v.h, deviceScaleFactor: 2, mobile: true, screenWidth: v.w, screenHeight: v.h });
@@ -100,8 +158,8 @@ for (const v of VIEWS) {
       await page.send('Emulation.setDeviceMetricsOverride', { width: v.w, height: v.h, deviceScaleFactor: 1, mobile: false, screenWidth: v.w, screenHeight: v.h });
     }
     const shot = async (n) => { if (SHOTS) { try { await page.screenshot(path.join(OUT, `${v.name}-${n}.png`)); } catch {} } };
-    await page.navigate(BASE + '?map=earth&quick=1', { waitMs: 250 });
-    await page.waitFor('window.__game && window.__game._booted', { timeoutMs: 45000 });
+    const boot = await loadGame(page, BASE + '?map=earth&quick=1');
+    if (boot.attempts > 1) console.log(`    (загрузка страницы повторена из-за отказа dev-сервера: попыток ${boot.attempts})`);
     await page.sleep(350);
     const isMobileLayout = await page.eval('document.documentElement.classList.contains("m-layout")');
     // ---- 1. Главное меню
@@ -223,14 +281,23 @@ for (const v of VIEWS) {
     results.push({ view: v.name, ok: bucket.length === 0, fails: bucket, info: { ml: isMobileLayout, layout } });
   } catch (e) {
     bucket.push('STEP: ' + String(e.message).split('\n')[0].slice(0, 160));
-    totalFail++;
+    curView.fail++;
     results.push({ view: v.name, ok: false, fails: bucket });
   } finally {
+    connErrInView = page.errors.some(isConnErr);
     await close();
   }
+  if (bucket.length && attempt < 2 && connErrInView) {
+    console.log(`    (вид ${v.name} повторён целиком: в попытке ${attempt} были отказы соединения dev-сервера)`);
+    continue;
+  }
+  totalOk += curView.ok;
+  totalFail += curView.fail;
   const tag = bucket.length ? 'FAIL' : ' ok ';
   console.log(`${tag} ${v.name}${bucket.length ? '\n    - ' + bucket.join('\n    - ') : ''}`);
   if (bucket.length) failedViews.push(v.name);
+  break;
+  }
 }
 console.log(`\nАудит адаптивности: ${totalOk} проверок пройдено, ${totalFail} провалено; виды с провалами: ${failedViews.length ? failedViews.join(', ') : 'нет'}`);
 if (OUT) fs.writeFileSync(path.join(OUT, 'audit-result.json'), JSON.stringify({ totalOk, totalFail, failedViews, results }, null, 1));

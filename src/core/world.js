@@ -6,6 +6,7 @@ import {
 } from '../config/content.js';
 import { RNG, randomSeed } from './rng.js';
 import * as Mechanics from './mechanics.js';
+import { ensureRegionalNames, pickLeaderIdentity } from './leaderNames.js';
 import { hexToRgb, rgbToHex, hslToRgb, rgbToHsl, randomVividColor } from './colors.js';
 
 function bytesToB64(bytes) {
@@ -67,6 +68,8 @@ export class World {
     this.seed = seed;
     this.settings = settings || DEFAULT_SETTINGS();
     this.loadMap(mapData);
+    // Региональные имена правителей (задача 12): прогреваем sync-кэш реестра карты.
+    try { ensureRegionalNames(this).catch(() => null); } catch { /* ignore */ }
 
     this.nations = {};
     this.deadNations = [];
@@ -83,6 +86,8 @@ export class World {
     this.turnNumber = 1;
     this.turn = { cardId: null, phase: 'offer', budget: 0, budgetMax: 0, action: null };
     this.notices = [];
+    // Задача 13: смены правителей за последний завершённый ход (для интерфейса/тестов).
+    this.lastLeaderChanges = [];
     this._markSet = new Set();
     this._stroke = null;
     this._demandRecalc = true;
@@ -211,7 +216,11 @@ export class World {
     return this.rng.pick(NATION_NAMES) + ' ' + this.rng.int(2, 99);
   }
 
-  randomLeaderName() {
+  randomLeaderName(target = null) {
+    try {
+      const id = pickLeaderIdentity(this, target, {});
+      if (id && id.name) return id.name;
+    } catch { /* fallback */ }
     return Mechanics.pickLeaderName(this);
   }
 
@@ -342,8 +351,21 @@ export class World {
     return [picked];
   }
 
-  generateLeader() {
-    return { name: this.randomLeaderName(), traits: this.generateTraits(), yearsInPower: 0, areaGained: 0 };
+  generateLeader(target = null, opts = {}) {
+    // Задача 13: правитель вступает взрослым (BALANCE.leader.adultAgeMin..adultAgeMax).
+    const c = BALANCE.leader || {};
+    const age = this.rng.int(c.adultAgeMin ?? 20, Math.max(c.adultAgeMin ?? 20, c.adultAgeMax ?? 45));
+    // Региональные имена (задача 12): opts.identity — уже выбранная идентичность (чтобы не крутить ГПСЧ дважды).
+    let id = opts && opts.identity ? opts.identity : null;
+    if (!id) {
+      try { id = pickLeaderIdentity(this, target, { dynasty: opts && opts.dynasty }); } catch { id = null; }
+    }
+    const name = (id && id.name) ? id.name : this.randomLeaderName(target);
+    const leader = { name, traits: this.generateTraits(), age, yearsInPower: 0, areaGained: 0 };
+    if (id && id.dynastyName) leader.dynastyName = id.dynastyName;
+    if (id && id.regionId) leader.regionId = id.regionId;
+    if (id && id.culture) leader.culture = id.culture;
+    return leader;
   }
 
   // ------------------------------------------------------------- nations
@@ -360,13 +382,16 @@ export class World {
       color: finalColor,
       originId: origin,
       faithId: faithId || null,
-      leader: this.generateLeader(),
+      leader: null,
       isTribe: !!isTribe,
       noFoundReligion: !!noFoundReligion,
       notes: notes || '',
       area: 0,
     };
+    // Лидер генерируется после сборки nation, чтобы региональные имена (задача 12) видели регион нации.
+    nation.leader = this.generateLeader(nation);
     this.nations[id] = nation;
+    if (nation.leader && nation.leader.regionId) nation.regionId = nation.leader.regionId;
     Mechanics.onNationCreated(this, nation);
     return nation;
   }
@@ -656,7 +681,7 @@ export class World {
   hegemonyMult(cardId) {
     const factor = this.hegemonFactor();
     if (factor <= 0) return 1;
-    if (!['union', 'split_regular', 'split_small', 'disaster', 'new_leader', 'unrest'].includes(cardId)) return 1;
+    if (!['union', 'split_regular', 'split_small', 'disaster', 'unrest'].includes(cardId)) return 1;
     return 1 + factor * 0.8;
   }
   cardWeight(cardId) {
@@ -1007,10 +1032,10 @@ export class World {
     if (this.turn.phase === 'active' && !this.freeDraw) {
       // незавершённую карту можно закрыть кнопкой «Завершить ход»
     }
-    // Годы правления: каждый завершённый ход прибавляет по году всем действующим правителям.
-    for (const n of Object.values(this.nations)) {
-      if (n.leader) n.leader.yearsInPower = (n.leader.yearsInPower || 0) + 1;
-    }
+    // Задача 13: один ход = один год. Годы правления и возраст растут у всех действующих правителей,
+    // затем ежегодная проверка смерти; преемник вступает сразу в этом же завершении хода.
+    const leaderDeaths = Mechanics.ageLeadersForTurn(this);
+    this.lastLeaderChanges = leaderDeaths;
     // «Праздник урожая»: фиксируем рост наций за завершённый ход; бонус, выданный в прошлом ходу, истекает.
     this.lastGrowth = { turn: this.turnNumber, cells: { ...this.turnGrowth } };
     this.turnGrowth = {};
@@ -1355,6 +1380,8 @@ export class World {
       }
       owner[idx] = painter.id;
       painter.area++;
+      // Региональные имена (задача 12): первая клетка нации уточняет регион её лидера.
+      if (painter.area === 1) Mechanics.refreshRegionalIdentity(this, painter);
       if (otherN) Mechanics.onCellCaptured(this, painter, otherN, idx);
       if (action.mode === 'expand') {
         painter.leader.areaGained = (painter.leader.areaGained || 0) + 1;
@@ -1614,11 +1641,8 @@ export class World {
   newLeader(nationId = this.selectedNationId) {
     const nation = this.nations[nationId];
     if (!nation) return null;
-    if (this.settings?.mechanics?.dynasties) return Mechanics.onNewLeader(this, nation);
-    nation.leader = this.generateLeader();
-    const t = TRAIT_MAP[nation.leader.traits[0]];
-    this.notify(`Новый лидер ${nation.name}: ${nation.leader.name} (${t ? t.name : '—'}).`, 'info');
-    return nation.leader;
+    // Задача 13: единая точка смены правителя (наследник / династия / возраст нового лидера).
+    return Mechanics.onNewLeader(this, nation);
   }
 
   settleTribe() {
@@ -1982,6 +2006,7 @@ export class World {
     }
     for (const d of w.deadNations) {
       if (d.leader && d.leader.yearsInPower == null) d.leader.yearsInPower = 0;
+      if (d.leader && !Number.isFinite(d.leader.age)) d.leader.age = Mechanics.rollAdultAge(w);
     }
     w.forts = deepClone(obj.forts || []);
     // Миграция старых сейвов: радиус фортов теперь глобальный из настроек (дефолт 32 вместо 55).
@@ -1998,6 +2023,10 @@ export class World {
         n.originId = o.id;
       }
       if (n.leader && n.leader.yearsInPower == null) n.leader.yearsInPower = 0;
+      // Задача 13: старые сейвы без возраста — взрослый возраст + прожитые годы правления.
+      if (n.leader && !Number.isFinite(n.leader.age)) n.leader.age = Mechanics.initialLeaderAge(w, n.leader.yearsInPower || 0);
+      // Наследник из старых/битых сейвов: только объект с именем.
+      if (n.heir != null && (typeof n.heir !== 'object' || !n.heir.name)) delete n.heir;
     }
     // Старые сейвы: цепочка «от страны» поднимается к корню (османы от персов → месопотамия от османов
     // получает то же происхождение «от персов»), промежуточные происхождения без ссылок удаляются.

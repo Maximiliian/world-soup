@@ -1,0 +1,341 @@
+{
+ "note": "Сгенерировано tools/heraldry_fetch.mjs. Ключи — культуры из src/config/cultures.js (NAME_POOLS).",
+ "covered": {
+  "amazonian": [
+   "brazil",
+   "venezuela"
+  ],
+  "anatolian": [
+   "nicaea",
+   "ottoman",
+   "samos"
+  ],
+  "andean": [
+   "bolivia",
+   "chile",
+   "colombia",
+   "ecuador",
+   "gran_colombia",
+   "panama",
+   "peru"
+  ],
+  "antarctic": [
+   "antarctic_treaty",
+   "british_antarctic_territory"
+  ],
+  "arabic": [
+   "hejaz",
+   "hejaz_nejd",
+   "kuwait_1921",
+   "syria_1920"
+  ],
+  "arctic": [
+   "greenland",
+   "nunavut_shield"
+  ],
+  "armenian": [
+   "armenia",
+   "cilicia"
+  ],
+  "australian": [
+   "australia"
+  ],
+  "austronesian": [
+   "brunei",
+   "malaysia"
+  ],
+  "balkan": [
+   "albania",
+   "albania_republic",
+   "bosnia_sr",
+   "macedonia_1944",
+   "macedonia_sr",
+   "romania",
+   "romania_sr",
+   "serbia_montenegro",
+   "venetian_albania",
+   "yugoslavia_fpr",
+   "yugoslavia_sfr"
+  ],
+  "baltic": [
+   "latvia",
+   "lithuania"
+  ],
+  "bantu": [
+   "burundi_kingdom",
+   "eswatini",
+   "lesotho",
+   "mozambique",
+   "rwanda",
+   "zanzibar",
+   "zimbabwe"
+  ],
+  "berber": [
+   "algeria",
+   "algeria_french",
+   "algeria_regency",
+   "libya_arab",
+   "morocco",
+   "tunis_beylik",
+   "tunisia_1620",
+   "tunisia_kingdom"
+  ],
+  "british_isles": [
+   "england",
+   "ireland",
+   "scotland",
+   "scotland_royal",
+   "wales"
+  ],
+  "caribbean": [
+   "dominican_1860",
+   "haiti",
+   "haiti_1964",
+   "haiti_kingdom"
+  ],
+  "caucasian": [
+   "azerbaijan",
+   "azerbaijan_adr",
+   "georgia"
+  ],
+  "central_african": [
+   "burundi",
+   "german_east_africa_co",
+   "ruanda_urundi",
+   "zaire"
+  ],
+  "east_african": [
+   "ethiopia",
+   "ethiopia_empire",
+   "ethiopia_pdrep",
+   "ethiopia_transitional"
+  ],
+  "east_asian": [
+   "manchukuo",
+   "prc"
+  ],
+  "egyptian": [
+   "egypt",
+   "egypt_eyalet",
+   "egypt_khedivate",
+   "egypt_kingdom",
+   "egypt_sultanate"
+  ],
+  "finnic": [
+   "estonia",
+   "finland",
+   "finland_1918",
+   "finland_grand_duchy"
+  ],
+  "gallic": [
+   "bretagne",
+   "burgundy",
+   "corsica",
+   "france_ancien",
+   "france_navarre",
+   "france_republic"
+  ],
+  "germanic": [
+   "austria",
+   "baden",
+   "bavaria",
+   "bohemia",
+   "germany",
+   "hesse",
+   "prussia",
+   "saxony",
+   "swabian_league",
+   "switzerland",
+   "teutonic"
+  ],
+  "hellenic": [
+   "achaea",
+   "cyprus",
+   "greece"
+  ],
+  "horn_african": [
+   "eritrea",
+   "hobyo",
+   "maakhir",
+   "somalia"
+  ],
+  "hungarian": [
+   "hungary_1918",
+   "transylvania"
+  ],
+  "iberian": [
+   "aragon",
+   "castile_1230",
+   "castile_1284",
+   "castile_leon",
+   "navarre",
+   "portugal",
+   "spain"
+  ],
+  "indian": [
+   "afghanistan",
+   "bangladesh",
+   "ceylon",
+   "hyderabad",
+   "india",
+   "maratha_empire",
+   "sri_lanka"
+  ],
+  "italic": [
+   "florence",
+   "italy_kingdom",
+   "malta_order",
+   "naples",
+   "papal_states",
+   "san_marino",
+   "savoy",
+   "tuscany",
+   "vatican"
+  ],
+  "japanese": [
+   "gosichigiri",
+   "imperial_seal",
+   "oda"
+  ],
+  "khoisan": [
+   "botswana",
+   "namibia"
+  ],
+  "korean": [
+   "korea_empire_seal",
+   "korea_north_1948",
+   "korea_provisional",
+   "korea_south"
+  ],
+  "levantine": [
+   "cyprus_lusignan",
+   "hospitaller",
+   "jerusalem",
+   "tripoli"
+  ],
+  "madagascan": [
+   "madagascar",
+   "madagascar_1998",
+   "madagascar_gp",
+   "merina"
+  ],
+  "melanesian": [
+   "fiji",
+   "vanuatu"
+  ],
+  "mesoamerican": [
+   "el_salvador",
+   "guatemala",
+   "honduras",
+   "mexico",
+   "mexico_1916"
+  ],
+  "mesopotamian": [
+   "iraq",
+   "iraq_1959"
+  ],
+  "mongolic": [
+   "soyombo_head",
+   "soyombo_red",
+   "soyombo_yellow"
+  ],
+  "north_american": [
+   "canada_1921",
+   "canada_shield"
+  ],
+  "nubian": [
+   "south_sudan",
+   "sudan",
+   "sudan_1956",
+   "sudan_1970"
+  ],
+  "paleo": [
+   "yukon"
+  ],
+  "papuan": [
+   "new_guinea_dutch",
+   "papua_new_guinea"
+  ],
+  "patagonian": [
+   "argentina",
+   "paraguay",
+   "uruguay"
+  ],
+  "persian": [
+   "iran_stylized",
+   "lion_sun",
+   "lion_sun_crowned"
+  ],
+  "polynesian": [
+   "hawaii",
+   "samoa",
+   "tonga"
+  ],
+  "scandinavian": [
+   "denmark",
+   "iceland",
+   "norway",
+   "sweden"
+  ],
+  "siberian": [
+   "buryatia",
+   "tuva_1921",
+   "tuva_1930"
+  ],
+  "slavic": [
+   "belarus",
+   "croatia_shs",
+   "czech",
+   "lithuania_grand_duchy",
+   "montenegro",
+   "poland_lithuania",
+   "poland_lithuania_crown",
+   "russia_federation",
+   "russian_sfsr",
+   "serbia",
+   "serbia_1718",
+   "serbia_nemanjic",
+   "slovakia",
+   "ukraine",
+   "ukrainian_ssr",
+   "ussr"
+  ],
+  "southeast_asian": [
+   "burma_konbaung",
+   "laos",
+   "south_vietnam",
+   "vietnam"
+  ],
+  "steppe": [
+   "crimean_khanate",
+   "kazakh_ssr"
+  ],
+  "tibetan": [
+   "tibet",
+   "tibet_kingdom"
+  ],
+  "turkic": [
+   "argyns_tamga",
+   "ashina_tamga",
+   "giray_tamga",
+   "girays_golden",
+   "kazakhstan",
+   "mengu_timur_tamga",
+   "tatarstan",
+   "tuva"
+  ],
+  "uralic": [
+   "komi",
+   "mordovia",
+   "udmurtia"
+  ],
+  "west_african": [
+   "cameroon",
+   "ghana",
+   "ghana_seal",
+   "liberia",
+   "mali"
+  ]
+ },
+ "missing": []
+}

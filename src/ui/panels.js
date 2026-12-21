@@ -9,9 +9,10 @@ import {
 import { textColorFor } from '../core/colors.js';
 import { validateName, downloadJSON } from '../core/save.js';
 import { renderSettings } from './settings.js';
-import { coatOfArmsEl, nationHeraldry, HERALDRY_EMBLEM_NAMES } from './heraldry.js';
+import { coatOfArmsEl, nationHeraldry, coatOfArmsInfo, HERALDRY_EMBLEM_NAMES } from './heraldry.js';
 import { T } from '../config/strings.js';
 import { openPactDialog } from './mechanicsUi.js';
+import * as Mechanics from '../core/mechanics.js';
 
 function swatch(color) {
   return h('span', { class: 'swatch', style: { background: color } });
@@ -163,11 +164,16 @@ function renderNationInspector(game, root, n) {
   {
     const hd = nationHeraldry(n, world);
     const arm = coatOfArmsEl(n, world, { size: 46 });
-    const card = h('div', { class: 'heraldry-card' },
+    // Задача 16: у библиотечного герба показываем авторство и лицензию, у процедурного — эмблему и поле.
+    const hinfo = coatOfArmsInfo(n, world);
+    const subText = hinfo.source === 'library'
+      ? (hinfo.caption || [hinfo.title, hinfo.author, hinfo.license].filter(Boolean).join(' — '))
+      : `${HERALDRY_EMBLEM_NAMES[hd.emblem] || hd.emblem} · ${hd.division === 'plain' ? 'гладкое поле' : 'узорное поле'}`;
+    const card = h('div', { class: 'heraldry-card', 'data-heraldry-source': hinfo.source },
       arm,
       h('div', { class: 'heraldry-text' },
         h('div', { class: 'heraldry-motto', text: `«${hd.motto}»` }),
-        h('div', { class: 'heraldry-sub small muted', text: `${HERALDRY_EMBLEM_NAMES[hd.emblem] || hd.emblem} · ${hd.division === 'plain' ? 'гладкое поле' : 'узорное поле'}` })));
+        h('div', { class: 'heraldry-sub small muted', text: subText, title: hinfo.source === 'library' ? subText : '' })));
     root.appendChild(card);
   }
 
@@ -213,10 +219,26 @@ function renderNationInspector(game, root, n) {
     h('span', { class: 'val', text: n.leader.name })));
   root.appendChild(h('div', { class: 'insp-row' },
     h('label', { text: 'Черта' }), chip));
-  const years = Math.max(0, n.leader.yearsInPower || 0);
+  // Задача 14: возраст и годы правления (старые лидеры без полей — терпим, показываем что есть).
+  if (Number.isFinite(n.leader.age)) {
+    const ageRow = h('div', { class: 'insp-row insp-age', title: T.tips && T.tips.leader ? T.tips.leader : 'Один ход = один год. С возрастом растёт риск смерти; преемник вступает в том же ходу.' },
+      h('label', { text: 'Возраст' }),
+      h('span', { class: 'val', text: `${n.leader.age} ${Mechanics.yearsWord(n.leader.age)}` }));
+    root.appendChild(ageRow);
+  }
+  let years = 0;
+  if (Number.isFinite(n.leader.yearsInPower)) years = Math.max(0, n.leader.yearsInPower);
+  else if (Number.isFinite(n.leader.reignStartTurn)) years = Math.max(0, (world.turnNumber || 1) - n.leader.reignStartTurn);
   root.appendChild(h('div', { class: 'insp-row insp-years' },
     h('label', { text: 'Лет у власти' }),
-    h('span', { class: 'val', text: `${years} ${years % 10 === 1 && years % 100 !== 11 ? 'год' : (years % 10 >= 2 && years % 10 <= 4 && !(years % 100 >= 12 && years % 100 <= 14) ? 'года' : 'лет')}` })));
+    h('span', { class: 'val', text: `${years} ${Mechanics.yearsWord(years)}` })));
+  if (n.heir && typeof n.heir === 'object' && n.heir.name) {
+    const heirTxt = Number.isFinite(n.heir.age) ? (Mechanics.heirLabel(n) || n.heir.name) : n.heir.name;
+    const heirRow = h('div', { class: 'insp-row insp-heir', title: 'Наследник вступит на престол при следующей смене правителя (карта «Наследник») и сохранит династию и черту' },
+      h('label', { text: 'Наследник' }),
+      h('span', { class: 'val', text: heirTxt }));
+    root.appendChild(heirRow);
+  }
   // Компактный вид по умолчанию: имя, площадь и лидер; остальное — по кнопке «Подробнее».
   if (!game._inspExpanded && !(game.mobile && game.mobile.active)) {
     const moreBtn = h('button', { class: 'btn btn-sm insp-more', type: 'button', text: 'Подробнее ▾', title: 'Показать все параметры нации' });
@@ -523,7 +545,7 @@ export function openListsModal(game) {
       const trait = TRAIT_MAP[n.leader.traits[0]];
       const row = h('button', { class: 'vitem', title: n.name },
         coatOfArmsEl(n, world, { size: 20 }), swatch(n.color),
-        h('span', { class: 'vgrow' }, h('div', { class: 'vtitle', text: n.name + (n.isTribe ? ' ⛺' : '') }), h('div', { class: 'vsub', text: `${n.area} клеток · лидер ${n.leader.name} (${trait ? (trait.ru || trait.name) : '—'})` })));
+        h('span', { class: 'vgrow' }, h('div', { class: 'vtitle', text: n.name + (n.isTribe ? ' ⛺' : '') }), h('div', { class: 'vsub', text: `${n.area} клеток · лидер ${n.leader.name}${Number.isFinite(n.leader.age) ? `, ${n.leader.age} ${Mechanics.yearsWord(n.leader.age)}` : ''} (${trait ? (trait.ru || trait.name) : '—'})` })));
       row.addEventListener('click', () => {
         world.selectNation(n.id);
         game.inspector = { kind: 'nation', id: n.id };

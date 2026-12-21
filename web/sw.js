@@ -129,7 +129,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Статика: cache-first из своего кэша; промах — сеть (и в свой кэш).
+  // Статика (включая SVG гербов assets/heraldry/* — их нет в precache): cache-first из своего кэша;
+  // промах — сеть (и в свой кэш). index.json и credits.json гербов лежат в precache.
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
     const cached = await cache.match(req, { ignoreSearch: true });

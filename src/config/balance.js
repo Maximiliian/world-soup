@@ -28,12 +28,12 @@ export const BALANCE = {
   // Черты лидеров: множители стоимости рисования, Draw Power и веса карт.
   // traitCost: множитель стоимости (unclaimed — по пустой земле, foreign — по чужой, own — внутри своей)
   traits: {
-    conqueror:    { cost: { unclaimed: 1.0, foreign: 0.65, own: 1.0 }, dp: 1.0,  cardW: { union: 1.7, expand_medium: 1.2, expand_large: 1.25, new_leader: 0.9 } },
+    conqueror:    { cost: { unclaimed: 1.0, foreign: 0.65, own: 1.0 }, dp: 1.0,  cardW: { union: 1.7, expand_medium: 1.2, expand_large: 1.25, } },
     expansionist: { cost: { unclaimed: 0.8, foreign: 1.3,  own: 1.0 }, dp: 1.05, cardW: { expand_small: 1.35, expand_medium: 1.5, expand_large: 1.6, union: 0.85 } },
     the_great:    { cost: { unclaimed: 1.0, foreign: 1.0,  own: 1.0 }, dp: 1.25, cardW: { union: 1.15, expand_large: 1.15 } },
     divisive:     { cost: { unclaimed: 1.0, foreign: 1.0,  own: 1.0 }, dp: 1.0,  cardW: { split_regular: 2.0, split_small: 1.8 } },
     isolationist: { cost: { unclaimed: 1.1, foreign: 1.45, own: 0.8 }, dp: 1.0,  cardW: { union: 0.55, spread_religion: 0.6, expand_large: 0.85 } },
-    uniter:       { cost: { unclaimed: 1.0, foreign: 1.0,  own: 1.0 }, dp: 1.0,  cardW: { union: 1.6, new_leader: 1.15 } },
+    uniter:       { cost: { unclaimed: 1.0, foreign: 1.0,  own: 1.0 }, dp: 1.0,  cardW: { union: 1.6 } },
     peaceful:     { cost: { unclaimed: 0.95, foreign: 1.3, own: 0.85 }, dp: 1.05, cardW: { disaster: 0.5, expand_large: 0.7, union: 0.9, found_religion: 1.2 } },
     tolerant:     { cost: { unclaimed: 1.0, foreign: 1.0,  own: 1.0 }, dp: 1.0,  cardW: { adopt_religion: 1.6, spread_religion: 1.4 } },
     zealous:      { cost: { unclaimed: 1.0, foreign: 0.9,  own: 1.0 }, dp: 1.0,  cardW: { found_religion: 1.6, spread_religion: 1.7, diverge_origin: 1.2 } },
@@ -52,7 +52,7 @@ export const BALANCE = {
     expand_small: 12, expand_medium: 9, expand_large: 6,
     split_regular: 8, split_small: 6,
     union: 6, new_nation: 7, new_tribe: 4, settle_tribe: 3,
-    new_leader: 7, build_castle: 6, marker: 5,
+    build_castle: 6, marker: 5,
     found_religion: 5, adopt_religion: 5, spread_religion: 6,
     diverge_origin: 4, disaster: 4,
     age_conquest: 3, age_division: 3, age_unity: 3,
@@ -121,13 +121,21 @@ export const BALANCE = {
   // «Кривая темпа» (п. 73): после хода N веса «бурных» карт растут пропорционально «Стабильности мира» (0..100).
   tempo: {
     fromTurn: 10, rampTurns: 40, maxBoost: 0.8,
-    cards: ['disaster', 'split_regular', 'split_small', 'new_leader', 'diverge_origin'],
+    cards: ['disaster', 'split_regular', 'split_small', 'diverge_origin'],
   },
   // «Колода эпохи» (п. 71): тематические карты эпохи получают доп. вес, уже сыгранные — чуть меньший.
   epochDeck: { boost: 1.35, playedPenalty: 0.35, minMult: 0.25 },
   // «Машина времени» (п. 4): сколько снимков мира хранится для отката.
   timeTravel: { maxSnaps: 10 },
   // ---- Приоритет B (разделы 2–3): всё опционально и по умолчанию выключено в DEFAULT_SETTINGS.mechanics.
+  // Задача 13: правители стареют и умирают (1 ход = 1 год), преемник вступает сразу.
+  // Возраст при вступлении/рождении — взрослый; кривая смертности — вероятность смерти за год.
+  leader: {
+    adultAgeMin: 20, adultAgeMax: 45, heirAgeMin: 18, heirAgeMax: 32,
+    maxAge: 112,                 // жёсткий предохранитель: в этом возрасте правитель умирает гарантированно
+    deathCurve: [[0, 0.004], [15, 0.003], [35, 0.004], [50, 0.012], [55, 0.02], [60, 0.035], [65, 0.055], [70, 0.085], [75, 0.125], [80, 0.18], [85, 0.25], [90, 0.35], [95, 0.5], [100, 0.7], [105, 0.9], [110, 1]],
+    heirAgeBonus: true,          // наследник взрослеет, пока ждёт престола
+  },
   // 14. Династии: новый лидер чаще продолжает дом (с римской цифрой), иногда — новая династия.
   dynasty: { continueChance: 0.7, numerals: ['II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'] },
   // 15. Титулы лидеров: пороги дел.
@@ -267,7 +275,7 @@ export const BALANCE = {
       id: 'spicy', ru: 'Острый суп', desc: 'Много войн и расколов — мир кипит.',
       cards: {
         disaster: 9, split_regular: 12, split_small: 9, age_division: 6, age_conquest: 6,
-        union: 4, new_leader: 10, expand_large: 10, council_of_sages: 5, harvest_festival: 4,
+        union: 4, expand_large: 10, council_of_sages: 5, harvest_festival: 4,
       },
       traits: { conqueror: 22, expansionist: 18, divisive: 20, the_great: 10, uniter: 5, peaceful: 4, tolerant: 6, zealous: 12 },
       mechanics: { collapseCount: 4, destroyFortsChance: 0.5, disasterMin: 60, disasterMax: 320 },

@@ -1,5 +1,6 @@
 // Сохранения, сценарии, пользовательские карты и настройки: IndexedDB + экспорт/импорт JSON.
 import { DEFAULT_SETTINGS, BALANCE } from '../config/balance.js';
+import { ensureRegionalNames, regionForNation, resolveRegion } from './leaderNames.js';
 
 const DB_NAME = 'world-soup-web';
 const DB_VERSION = 1;
@@ -79,6 +80,68 @@ async function dbDelete(store, id) {
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
+}
+
+// ------------------------------------------------------------ миграция правителей (задача 14)
+// Старые сохранения без regionId/culture у лидера/наследника: определяем регион по столице/клеткам/
+// последнему центру (regionForNation) или по уже записанному regionId. Идемпотентно: заполняет только
+// пустые поля и не трогает записи, если реестра карты нет (regionForNation вернёт null).
+function leaderRegionHit(world, holder, leader) {
+  try {
+    if (leader && typeof leader.regionId === 'string' && leader.regionId) {
+      const r = resolveRegion(world, leader.regionId);
+      if (r) return r;
+    }
+  } catch { /* fallback ниже */ }
+  try { return regionForNation(world, holder) || null; } catch { return null; }
+}
+
+export function migrateWorldLeaders(world) {
+  if (!world || typeof world !== 'object') return 0;
+  let changed = 0;
+  const migrateHolder = (holder) => {
+    if (!holder || typeof holder !== 'object') return;
+    const l = holder.leader && typeof holder.leader === 'object' ? holder.leader : null;
+    if (l) {
+      if (!l.regionId || !l.culture) {
+        const hit = leaderRegionHit(world, holder, l);
+        if (hit) {
+          if (!l.regionId && hit.regionId) { l.regionId = hit.regionId; changed++; }
+          if (!l.culture && hit.culture) { l.culture = hit.culture; changed++; }
+        }
+      }
+      if (holder.id != null && !holder.regionId && l.regionId) { holder.regionId = l.regionId; changed++; }
+    }
+    const h = holder.heir;
+    if (h && typeof h === 'object' && h.name) {
+      if (!Number.isFinite(h.age)) {
+        const c = BALANCE.leader || {};
+        const min = Number.isFinite(c.heirAgeMin) ? c.heirAgeMin : 18;
+        const max = Number.isFinite(c.heirAgeMax) ? c.heirAgeMax : 32;
+        h.age = min + Math.floor(Math.random() * (Math.max(min, max) - min + 1));
+        changed++;
+      }
+      if (!h.regionId || !h.culture) {
+        const hit = leaderRegionHit(world, holder, h);
+        if (hit) {
+          if (!h.regionId && hit.regionId) { h.regionId = hit.regionId; changed++; }
+          if (!h.culture && hit.culture) { h.culture = hit.culture; changed++; }
+        }
+      }
+    }
+  };
+  for (const n of Object.values(world.nations || {})) migrateHolder(n);
+  for (const d of world.deadNations || []) migrateHolder(d);
+  return changed;
+}
+
+// Подготовка мира после загрузки старого сохранения: сначала ждём реестр регионов карты
+// (ensureRegionalNames), затем мигрируем регион/культуру старых правителей. Ошибки сети не ломают загрузку.
+export async function prepareWorldLeaders(world, opts = {}) {
+  if (!world) return world;
+  try { await ensureRegionalNames(world, opts); } catch { /* нет реестра/офлайн — регион не заполняем */ }
+  try { migrateWorldLeaders(world); } catch (err) { console.warn('migrateWorldLeaders:', err); }
+  return world;
 }
 
 // ------------------------------------------------------------ names

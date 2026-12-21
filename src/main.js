@@ -15,8 +15,10 @@ import {
   readJSONFile, pickFile, slugify, loadStoredSettings, persistSettings,
   makeAutosaveRecord, loadAutosave, writeAutosave,
   loadAutosaveSlots, loadAutosaveSlot, makeWsoupFile, parseWsoupFile, WSOUP_FORMAT,
+  prepareWorldLeaders,
 } from './core/save.js';
 import { loadRegionRegistry } from './core/regions.js';
+import { loadHeraldryIndex } from './ui/heraldryLibrary.js';
 import { recommendRegions, suggestRegionNames } from './core/recommend.js';
 import { CanvasRenderer } from './render/canvasRenderer.js';
 import { AudioSystem } from './audio/audio.js';
@@ -128,6 +130,14 @@ class Game {
     };
 
     await loadMapIndex();
+    // Задача 16: предзагрузка библиотеки гербов (assets/heraldry/index.json) один раз при старте.
+    // Не ждём: старт не блокируется; в Node/офлайн вернёт null — гербы остаются процедурными.
+    this._heraldryReady = loadHeraldryIndex().then((arr) => {
+      if (arr && arr.length && this.world) {
+        try { this.renderer?.invalidateAll?.(); this.refreshUI?.(); } catch { /* ignore */ }
+      }
+      return arr;
+    }).catch(() => null);
     this._autosaveInfo = await loadAutosave();
     this.menuUi = await setupMenu(this);
 
@@ -257,6 +267,7 @@ class Game {
         this.applySettings();
       }
       const world = World.fromJSON(parsed.data, this.settings);
+      await prepareWorldLeaders(world);
       this.startWorld(world, { skipFirstDialog: true });
       this.audio?.play?.('turn');
       toast(`Партия по ссылке открыта: ${world.mapTitle || world.mapId}, ход ${world.turnNumber}.`, 'ok', 3600);
@@ -390,6 +401,7 @@ class Game {
         showLoading('Восстановление мира...', rec.mapTitle || '', 65);
         await new Promise(r => setTimeout(r, 20));
         const world = World.fromJSON(v.data, this.settings);
+        await prepareWorldLeaders(world);
         this.startWorld(world, { skipFirstDialog: true });
         this.audio.play('turn');
         if (ci > 0) toast('Последнее автосохранение повреждено — восстановлено предыдущее.', 'warn', 4200);
@@ -468,6 +480,9 @@ class Game {
       await new Promise(r => setTimeout(r, 20));
       const seedNum = seedToUint(opts.seed);
       const world = new World(mapData, this.settings, seedNum == null ? undefined : seedNum);
+      // Задача 14: дожидаемся реестра регионов карты до создания первых правителей,
+      // чтобы имена и династии сразу брались из своего региона (офлайн — не блокирует).
+      await prepareWorldLeaders(world);
       if (opts.seed != null && opts.seed !== '') world.seedInput = String(opts.seed);
       // Стартовые кластеры (п. 132): N наций сразу с территориями, столицами и религиями.
       if (opts.startClusters && !(Array.isArray(opts.startNations) && opts.startNations.length)) {
@@ -512,6 +527,7 @@ class Game {
       showLoading('Загрузка сценария...', String(id), 15);
       await new Promise(r => setTimeout(r, 20));
       const res = await buildScenarioWorld(id, this.settings);
+      await prepareWorldLeaders(res.world);
       this.startWorld(res.world, { skipFirstDialog: true });
       hideLoading(150);
       toast(`Сценарий «${res.scenario.title}»: ${res.scenario.subtitle || ''}`, 'ok', 3600);
@@ -685,6 +701,9 @@ class Game {
       title: m.leaderTitles ? (w.leaderTitle(n) || '') : '',
       nickname: n.nickname || '',
       leader: n.leader ? n.leader.name : '',
+      leaderAge: n.leader && Number.isFinite(n.leader.age) ? n.leader.age : null,
+      leaderYears: n.leader ? (Number.isFinite(n.leader.yearsInPower) ? n.leader.yearsInPower : 0) : 0,
+      heir: n.heir ? (n.heir.name || '') : '',
       area: n.area,
       capital: (m.capitals && n.capital) ? { ...n.capital, lost: !!n.capitalLost } : null,
       capitalLost: !!n.capitalLost,
@@ -2233,6 +2252,14 @@ class Game {
     }
     w.finishTurn();
     this.audio.play('turn');
+    // Задача 14: смена правителя по итогам года (смерть/наследник) — звук и весть в летопись уже записаны.
+    if (Array.isArray(w.lastLeaderChanges) && w.lastLeaderChanges.length) {
+      this.audio.play('leader');
+      for (const ch of w.lastLeaderChanges) {
+        const n = w.nations[ch.nationId];
+        if (n && ch.fromHeir) this._fx('found', { nation: n });
+      }
+    }
     this.pendingSplitRevive = null;
     this.renderer.invalidateAll({ borders: true, labels: true });
     this.refreshUI();
@@ -2898,6 +2925,7 @@ class Game {
       if (kind === 'scenario') {
         world.deadNations = JSON.parse(JSON.stringify(world.deadNations || []));
       }
+      await prepareWorldLeaders(world);
       this.startWorld(world, { skipFirstDialog: true });
       this.audio.play('turn');
       toast(`${kind === 'scenario' ? 'Сценарий' : 'Сохранение'} «${rec.name}» загружено.`, 'ok');
@@ -2930,6 +2958,7 @@ class Game {
       showLoading('Загрузка партии из файла...', file.name || '', 30);
       await new Promise(r => setTimeout(r, 20));
       const world = World.fromJSON(parsed.data, this.settings);
+      await prepareWorldLeaders(world);
       this.startWorld(world, { skipFirstDialog: true });
       this.audio.play('turn');
       toast(`Партия загружена из файла ${file.name || ''}: ${world.mapTitle || world.mapId}, ход ${world.turnNumber}.`, 'ok', 3600);

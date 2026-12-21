@@ -3,6 +3,7 @@ import { BALANCE, DEFAULT_SETTINGS } from '../config/balance.js';
 import { CARDS, TRAITS } from '../config/content.js';
 import { h, setTooltipsEnabled, toast } from './dom.js';
 import { downloadJSON, readJSONFile, pickFile } from '../core/save.js';
+import { T } from '../config/strings.js';
 
 function sliderRow(labelText, value, { min = 0, max = 100, step = 1, fmt = (v) => String(v), onInput, title = '' } = {}) {
   const range = h('input', { type: 'range', min, max, step, value: String(value), title });
@@ -555,7 +556,9 @@ export function renderSettings(game, onChange, { onReset } = {}) {
       rb.addEventListener('click', () => import('./rules.js').then(m => m.openRulesModal()));
       const wn = h('button', { class: 'btn btn-sm', type: 'button', text: '✨ Что нового', title: 'Что изменилось в этой версии (п. 150)' });
       wn.addEventListener('click', () => import('./rules.js').then(m => m.openWhatsNewModal(game)));
-      links.append(hk, rb, wn);
+      const cr = h('button', { class: 'btn btn-sm', type: 'button', text: T.tips.creditsBtn, title: T.tips.creditsHint });
+      cr.addEventListener('click', () => import('./credits.js').then(m => m.openCreditsModal()));
+      links.append(hk, rb, wn, cr);
       p.appendChild(links);
       wrap.appendChild(p);
     }

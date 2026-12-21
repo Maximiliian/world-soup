@@ -1704,11 +1704,12 @@ section('wave3 P2: heresies, shrines, vassals, trade routes, techs, naval, world
     w.turn.phase = 'offer'; w.turn.cardId = 'tolerance_edict'; w.turn.action = null;
     ok(w.playCard(), 'play tolerance_edict');
     ok(w.nations[1].toleranceUntil > w.turnNumber, 'tolerance set');
-    // heir
+    // heir (задача 13): назначает наследника, живого правителя не меняет
     w.turn.phase = 'offer'; w.turn.cardId = 'heir'; w.turn.action = null;
     const oldLeader = w.nations[1].leader;
     ok(w.playCard(), 'play heir');
-    ok(w.nations[1].leader !== oldLeader, 'leader changed');
+    ok(w.nations[1].leader === oldLeader, 'heir designates without replacing living leader');
+    ok(!!(w.nations[1].heir && w.nations[1].heir.name), 'heir designated');
     // unrest
     w.turn.phase = 'offer'; w.turn.cardId = 'unrest'; w.turn.action = null;
     const aBefore = w.nations[1].area;

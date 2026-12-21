@@ -136,7 +136,7 @@ try {
   // камера перелетела к области
   const camBefore = await page.eval(`(() => { const r = window.__game.renderer; return { x: r.cam.x, y: r.cam.y }; })()`).catch(() => null);
   await page.sleep(900);
-  const camMoved = await page.eval(`(() => { const r = window.__game.renderer, rec = r._recommend; if (!rec || !rec.cells.length) return null; const idx = rec.cells[0]; const c = window.__game.world.cellCenter(idx); return { dx: Math.abs(r.cam.x - c.x), dy: Math.abs(r.cam.y - c.y), x: r.cam.x, y: r.cam.y }; })()`);
+  const camMoved = await page.eval(`(() => { const r = window.__game.renderer, rec = r._recommend; if (!rec || !rec.cells.length) return null; const idx = rec.cells[0]; const c = window.__game.world.cellCenter(idx); let cx = 0, cy = 0; for (let i = 0; i < rec.cells.length; i++) { const cc = window.__game.world.cellCenter(rec.cells[i]); cx += cc.x; cy += cc.y; } cx /= rec.cells.length; cy /= rec.cells.length; return { dx: Math.abs(r.cam.x - cx), dy: Math.abs(r.cam.y - cy), x: r.cam.x, y: r.cam.y }; })()`);
   ok(camMoved && camMoved.dx < 120 && camMoved.dy < 120, `камера наведена на область (отклонение ${camMoved ? Math.round(camMoved.dx) + ',' + Math.round(camMoved.dy) : '—'})`);
   // пиксельная проверка подсветки: кадр с подсветкой и без неё различается в центре области
   const diff = await page.eval(`(() => {

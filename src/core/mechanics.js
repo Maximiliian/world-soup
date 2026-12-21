@@ -6,6 +6,7 @@ import {
   CARDS, LEADER_NAMES, LANGUAGES_FOR_NAMES, CARD_MAP, TRAIT_MAP,
   LEADER_NAMES_BY_LANG, DYNASTY_NAMES_BY_LANG, FAITH_PARTS_BY_LANG, MARKER_NAMES_BY_LANG,
 } from '../config/content.js';
+import { pickLeaderIdentity, pickHeirIdentity } from './leaderNames.js';
 
 const mech = (w) => (w && w.settings && w.settings.mechanics) || {};
 function langKey(w, key) {
@@ -87,6 +88,7 @@ export function assignDynasty(w, nation) {
 export function onNationCreated(w, nation) {
   if (mech(w).dynasties && !nation.dynasty) assignDynasty(w, nation);
   if (mech(w).leaderTitles && !nation.stats) nation.stats = {};
+  if (nation.leader && !Number.isFinite(nation.leader.age)) nation.leader.age = rollAdultAge(w);
 }
 export function dynastyLabel(w, nation) {
   if (!nation || !nation.dynasty) return '';
@@ -97,37 +99,213 @@ export function romanFor(n) {
   const list = BALANCE.dynasty.numerals || [];
   return list[n - 2] || String(n);
 }
-// «Новый лидер»: с включёнными династиями чаще продолжает дом (имя с римской цифрой),
-// иногда сменяет династию. С выключенными — прежнее поведение и прежний текст.
-export function onNewLeader(w, nation) {
-  if (!mech(w).dynasties) {
-    nation.leader = w.generateLeader();
-    const tt = TRAIT_MAP[nation.leader.traits[0]];
-    w.notify(`Новый лидер ${nation.name}: ${nation.leader.name} (${tt ? tt.name : '—'}).`, 'info');
-    return nation.leader;
+// ---------------------------------------------------------------- 14б. правители: возраст, смерть, преемник (задача 13)
+// Один ход = один год. Правитель взрослеет, раз в год проверяется вероятность смерти (кривая
+// BALANCE.leader.deathCurve + жёсткий предохранитель maxAge), преемник вступает сразу в том же
+// завершении хода. Карта «Наследник» назначает наследника (nation.heir), который ждёт следующей смены.
+const LEADER_CFG = () => BALANCE.leader || {};
+function traitRu(id) { return (id && TRAIT_MAP[id] && TRAIT_MAP[id].name) || '—'; }
+export function yearsWord(n) {
+  const a = Math.abs(n) % 100, b = a % 10;
+  if (a > 10 && a < 20) return 'лет';
+  if (b === 1) return 'год';
+  if (b >= 2 && b <= 4) return 'года';
+  return 'лет';
+}
+export function rollAdultAge(w, min = null, max = null) {
+  const c = LEADER_CFG();
+  const lo = min != null ? min : (c.adultAgeMin ?? 20);
+  const hi = Math.max(lo, max != null ? max : (c.adultAgeMax ?? 45));
+  return w.rng.int(lo, hi);
+}
+// Возраст для старого сохранения без age: взрослый возраст + уже прожитые годы правления.
+export function initialLeaderAge(w, yearsInPower = 0) {
+  const c = LEADER_CFG();
+  const base = rollAdultAge(w);
+  const cap = Math.max(base, (c.maxAge ?? 112) - 10);
+  return Math.min(cap, base + Math.max(0, yearsInPower | 0));
+}
+// Вероятность смерти за год по возрасту (линейная интерполяция точек кривой).
+export function deathChanceAt(age) {
+  const c = LEADER_CFG();
+  const a = Number(age);
+  if (!Number.isFinite(a)) return 0;
+  if (a >= (c.maxAge ?? 112)) return 1;
+  const curve = c.deathCurve || [];
+  if (!curve.length) return 0;
+  if (a <= curve[0][0]) return curve[0][1];
+  for (let i = 1; i < curve.length; i++) {
+    const a0 = curve[i - 1][0], p0 = curve[i - 1][1], a1 = curve[i][0], p1 = curve[i][1];
+    if (a <= a1) {
+      const t = (a - a0) / Math.max(1e-9, a1 - a0);
+      return p0 + (p1 - p0) * t;
+    }
   }
-  if (!nation.dynasty) assignDynasty(w, nation);
-  const base = pickLeaderName(w);
-  const cont = w.rng.next() < (BALANCE.dynasty.continueChance ?? 0.7);
-  let leader;
-  let switchedFrom = null;
-  if (cont) {
-    nation.dynasty.rulers = (nation.dynasty.rulers || 1) + 1;
+  return 1;
+}
+
+// Региональные имена (задача 12): при создании нации территории ещё нет, поэтому регион лидера
+// уточняется один раз, когда у нации появляется первая клетка (вызывается из World.paintAt).
+// Без реестра/региона ничего не меняет (regional:false) и ставит метку, чтобы не крутить ГПСЧ повторно.
+export function refreshRegionalIdentity(w, nation) {
+  if (!nation || !nation.leader || nation._regionalTried) return false;
+  if (nation.leader.regionId) { nation._regionalTried = true; return false; }
+  let id = null;
+  try { id = pickLeaderIdentity(w, nation, {}); } catch { id = null; }
+  nation._regionalTried = true;
+  if (!id || !id.regional || !id.name) return false;
+  const cnt = nation.dynasty ? (nation.dynasty.rulers || 1) : 1;
+  nation.leader.name = cnt > 1 ? `${id.name} ${romanFor(cnt)}` : id.name;
+  if (id.regionId) { nation.leader.regionId = id.regionId; nation.regionId = id.regionId; }
+  if (id.culture) nation.leader.culture = id.culture;
+  // Первый правитель только что основанной нации: и дом подбираем из пула региона.
+  if (id.dynastyName && cnt <= 1) {
+    if (nation.dynasty) nation.dynasty.name = id.dynastyName;
+    else if (mech(w).dynasties) nation.dynasty = { name: id.dynastyName, rulers: 1 };
+  }
+  return true;
+}
+
+// «Наследник» (задача 13): назначает наследника, живого правителя НЕ меняет.
+// Повторное назначение заменяет прежнего наследника. Наследник расходуется при следующей смене правителя.
+export function designateHeir(w, nation) {
+  if (!nation) return null;
+  if (mech(w).dynasties && !nation.dynasty) assignDynasty(w, nation);
+  const c = LEADER_CFG();
+  const ruler = nation.leader || {};
+  const rulerAge = Number.isFinite(ruler.age) ? ruler.age : rollAdultAge(w);
+  const oldTrait = (ruler.traits && ruler.traits[0]) || null;
+  // Региональные имена (задача 12): pickHeirIdentity вернёт null без реестра/региона — тогда старый путь.
+  let base = null, hRegion = null, hCulture = null, hDyn = null;
+  try {
+    const hid = pickHeirIdentity(w, nation);
+    if (hid && hid.name) { base = hid.name; hRegion = hid.regionId || null; hCulture = hid.culture || null; hDyn = hid.dynastyName || null; }
+  } catch { /* fallback */ }
+  if (!base) base = pickLeaderName(w);
+  const lo = Math.max(16, Math.min(c.heirAgeMin ?? 18, rulerAge - 16));
+  const hi = Math.max(lo, Math.min(c.heirAgeMax ?? 32, rulerAge - 16));
+  const age = w.rng.int(lo, hi);
+  const replaced = !!nation.heir;
+  nation.heir = {
+    name: base,
+    trait: oldTrait,
+    age,
+    dynastyName: nation.dynasty ? (hDyn || nation.dynasty.name) : null,
+    designatedTurn: w.turnNumber || 1,
+  };
+  if (hRegion) nation.heir.regionId = hRegion;
+  if (hCulture) nation.heir.culture = hCulture;
+  const tt = oldTrait && TRAIT_MAP[oldTrait] ? `, черта «${TRAIT_MAP[oldTrait].name}»` : '';
+  w.notify(`${nation.name}: ${ruler.name || 'правитель'} назначает наследника — ${base} (${age} ${yearsWord(age)}${tt})${replaced ? ' вместо прежнего' : ''}.`, 'ok');
+  return nation.heir;
+}
+export function heirLabel(nation) {
+  const h = nation && nation.heir;
+  if (!h || typeof h !== 'object' || !h.name) return '';
+  const tt = h.trait && TRAIT_MAP[h.trait] ? `, черта «${TRAIT_MAP[h.trait].name}»` : '';
+  return `${h.name} (${h.age} ${yearsWord(h.age)}${tt})`;
+}
+// Новый правитель (без уведомлений — их шлют обёртки ниже). opts: { reason, oldLeader, nextTurn }
+export function onLeaderSuccession(w, nation, opts = {}) {
+  const c = LEADER_CFG();
+  const dynOn = !!mech(w).dynasties;
+  const heir = (nation.heir && typeof nation.heir === 'object' && nation.heir.name) ? nation.heir : null;
+  if (!nation.dynasty && (dynOn || (heir && heir.dynastyName))) {
+    if (heir && heir.dynastyName) nation.dynasty = { name: heir.dynastyName, rulers: Math.max(1, (nation.dynasty && nation.dynasty.rulers) || 1) };
+    else assignDynasty(w, nation);
+  }
+  const makeName = (base) => {
+    const n = nation.dynasty ? (nation.dynasty.rulers || 1) : 1;
+    return n > 1 ? `${base} ${romanFor(n)}` : base;
+  };
+  let leader, switchedFrom = null, fromHeir = false;
+  if (heir) {
+    // Наследник: сохраняем династию и одну черту, вступает по заявке.
+    fromHeir = true;
+    if (nation.dynasty) nation.dynasty.rulers = (nation.dynasty.rulers || 1) + 1;
     leader = w.generateLeader();
-    leader.name = `${base} ${romanFor(nation.dynasty.rulers)}`;
+    if (heir.trait) leader.traits = [heir.trait];
+    if (heir.regionId) leader.regionId = heir.regionId;
+    if (heir.culture) leader.culture = heir.culture;
+    const waited = Math.max(0, (w.turnNumber || 1) - (heir.designatedTurn || w.turnNumber || 1));
+    let age = (Number.isFinite(Number(heir.age)) ? Number(heir.age) : (c.heirAgeMin ?? 18)) + (c.heirAgeBonus !== false ? waited : 0);
+    age = Math.max(16, Math.min(age, (c.maxAge ?? 112) - 1));
+    leader.age = age;
+    leader.name = makeName(heir.name);
+    nation.heir = null;
+  } else if (nation.dynasty) {
+    // Естественная смена: при включённых династиях дом чаще продолжается, иногда сменяется.
+    // Региональные имена (задача 12): pickLeaderIdentity учитывает регион нации; без реестра — старый пул.
+    const cont = !dynOn || w.rng.next() < (BALANCE.dynasty.continueChance ?? 0.7);
+    if (cont) {
+      nation.dynasty.rulers = (nation.dynasty.rulers || 1) + 1;
+      let id = null;
+      try { id = pickLeaderIdentity(w, nation, { dynasty: nation.dynasty.name }); } catch { id = null; }
+      leader = w.generateLeader(nation, { identity: id, dynasty: nation.dynasty.name });
+      leader.name = makeName((id && id.name) || leader.name);
+    } else {
+      switchedFrom = nation.dynasty.name;
+      let sid = null;
+      try { sid = pickLeaderIdentity(w, nation, { switchedFrom }); } catch { sid = null; }
+      const newDyn = (sid && sid.dynastyName) || pickDynasty(w, switchedFrom);
+      nation.dynasty = { name: newDyn, rulers: 1 };
+      leader = w.generateLeader(nation, { identity: sid, dynasty: newDyn });
+      if (sid && sid.name) leader.name = sid.name;
+    }
   } else {
-    switchedFrom = nation.dynasty.name;
-    nation.dynasty = { name: pickDynasty(w, switchedFrom), rulers: 1 };
-    leader = w.generateLeader();
+    leader = w.generateLeader(nation);
   }
+  if (!Number.isFinite(leader.age)) leader.age = rollAdultAge(w);
+  if (leader.regionId) nation.regionId = leader.regionId;
+  delete leader.dynastyName;
   leader.title = null;
   leader.yearsInPower = 0;
   leader.areaGained = 0;
+  leader.reignStartTurn = opts.nextTurn != null ? opts.nextTurn : (w.turnNumber || 1);
   nation.leader = leader;
-  const tt = TRAIT_MAP[leader.traits[0]];
-  w.notify(`Новый лидер ${nation.name}: ${leader.name} (${tt ? tt.name : '—'}), ${dynastyLabel(w, nation)}.`, 'info');
-  if (switchedFrom) w.notify(`${nation.name}: династия сменилась — Дом ${switchedFrom} уступил место Дому ${nation.dynasty.name}.`, 'info');
-  return leader;
+  // Титул пересчитывается по статистике нации (если механика титулов включена).
+  if (mech(w).leaderTitles && typeof updateTitle === 'function') {
+    try { updateTitle(w, nation); } catch (e) { /* ignore */ }
+  }
+  return { leader, switchedFrom, fromHeir };
+}
+// Смена правителя не по возрасту (устаревшая карта «Новый лидер» из старых сохранений, инстант-эффекты).
+export function onNewLeader(w, nation) {
+  if (!nation) return null;
+  const res = onLeaderSuccession(w, nation, { reason: 'card', nextTurn: (w.turnNumber || 1) + 1 });
+  const nl = res.leader;
+  const dyn = dynastyLabel(w, nation);
+  w.notify(`Новый лидер ${nation.name}: ${nl.name} (${traitRu(nl.traits && nl.traits[0])})${res.fromHeir ? ' — наследник' : ''}${dyn ? ', ' + dyn : ''}.`, 'info');
+  if (res.switchedFrom) w.notify(`${nation.name}: династия сменилась — Дом ${res.switchedFrom} уступил место Дому ${nation.dynasty.name}.`, 'info');
+  return nl;
+}
+// Ежегодная проверка (вызывается из World.finishTurn для каждого действующего правителя):
+// +1 год правления и возраста, бросок смерти; при смерти преемник вступает сразу.
+export function ageLeadersForTurn(w) {
+  const c = LEADER_CFG();
+  const maxAge = c.maxAge ?? 112;
+  const out = [];
+  for (const n of Object.values(w.nations)) {
+    const l = n.leader;
+    if (!l) continue;
+    if (l.yearsInPower == null) l.yearsInPower = 0;
+    l.yearsInPower += 1;
+    if (!Number.isFinite(l.age)) l.age = initialLeaderAge(w, l.yearsInPower - 1);
+    l.age += 1;
+    const p = l.age >= maxAge ? 1 : deathChanceAt(l.age);
+    if (p < 1 && w.rng.next() >= p) continue;
+    const dead = l;
+    const deadAge = dead.age;
+    const deadYears = dead.yearsInPower;
+    const deadName = dead.name;
+    const res = onLeaderSuccession(w, n, { reason: 'death', oldLeader: dead, nextTurn: (w.turnNumber || 1) + 1 });
+    const nl = res.leader;
+    const dyn = dynastyLabel(w, n);
+    w.notify(`${n.name}: правитель ${deadName} умер в возрасте ${deadAge} ${yearsWord(deadAge)} (правил ${deadYears} ${yearsWord(deadYears)}). Новый правитель ${n.name}: ${nl.name} (${traitRu(nl.traits && nl.traits[0])})${res.fromHeir ? ' — наследник' : ''}${dyn ? ', ' + dyn : ''}.`, 'warn');
+    if (res.switchedFrom) w.notify(`${n.name}: династия сменилась — Дом ${res.switchedFrom} уступил место Дому ${n.dynasty.name}.`, 'info');
+    out.push({ nationId: n.id, name: n.name, oldName: deadName, age: deadAge, successor: nl.name, fromHeir: res.fromHeir });
+  }
+  return out;
 }
 const TRAIT_NAMES = {
   conqueror: 'Завоеватель', expansionist: 'Экспансионист', the_great: 'Великий', divisive: 'Раскольник',
@@ -1515,7 +1693,7 @@ export function drawWeightMult(w, cardId) {
       if (cardId === 'naval_expedition' && !hasTech(nation, 'seafaring') && !hasWonder(w, nation, 'lighthouse')) m *= 0.75;
     }
     if (cardId === 'union' && nation.marriage && (nation.marriage.untilTurn || 0) >= w.turnNumber) m *= BALANCE.marriage.unionMult || 2;
-    if (cardId === 'heir' && (mech(w).dynasties || (nation.dynasty && nation.dynasty.rulers > 1))) m *= 1.2;
+    if (cardId === 'heir' && !nation.heir && (mech(w).dynasties || (nation.dynasty && nation.dynasty.rulers > 1))) m *= 1.2;
   }
   if (w.worldEvent) {
     const def = worldEventDef(w.worldEvent.id);
@@ -1689,18 +1867,9 @@ export function applyCard(w, nation, def) {
       return true;
     }
     case 'heir': {
+      // Задача 13: «Наследник» назначает преемника (nation.heir), не убивая и не меняя живого правителя.
       if (!needNation()) return false;
-      const prev = nation.leader || {};
-      const oldTrait = (prev.traits && prev.traits[0]) || null;
-      const nl = w.generateLeader();
-      if (oldTrait) nl.traits = [oldTrait];
-      if (nation.dynasty) {
-        nation.dynasty.rulers = (nation.dynasty.rulers || 1) + 1;
-        nl.name = `${w.randomLeaderName()} ${romanFor(nation.dynasty.rulers)}`;
-      }
-      nl.yearsInPower = 0; nl.areaGained = 0; nl.title = null;
-      nation.leader = nl;
-      w.notify(`${nation.name}: новый лидер ${nl.name} — наследник${oldTrait && TRAIT_MAP[oldTrait] ? ' с чертой «' + TRAIT_MAP[oldTrait].name + '»' : ''}${nation.dynasty ? ', ' + dynastyLabel(w, nation) : ''}.`, 'info');
+      designateHeir(w, nation);
       w.turn.phase = 'done';
       return true;
     }
@@ -1789,7 +1958,7 @@ export function rollJokerOptions(w) {
     if (wt > 0) entries.push({ key: c.id, weight: wt });
   }
   if (!entries.length) {
-    for (const id of ['expand_small', 'expand_medium', 'expand_large', 'new_nation', 'new_tribe', 'marker', 'new_leader', 'disaster']) {
+    for (const id of ['expand_small', 'expand_medium', 'expand_large', 'new_nation', 'new_tribe', 'marker', 'disaster']) {
       if (w.cardAvailable(id)) entries.push({ key: id, weight: 1 });
     }
   }

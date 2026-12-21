@@ -1,7 +1,10 @@
 // Процедурные гербы наций (п. 12): щит цвета нации с эмблемой по черте лидера,
 // происхождению и вере. Детерминированы по нации: одна нация — один герб.
+// Задача 16: если в локальной библиотеке (heraldryLibrary.js) для культуры/года нации есть герб,
+// используется он (тот же бокс и размер, что у процедурного); нет данных/ошибка загрузки → процедурный.
 // Чистые функции (работают и в Node для тестов) + DOM-хелперы для интерфейса и карты.
 import { hexToRgb, rgbToHsl, hslToRgb, rgbToHex, darken, lighten } from '../core/colors.js';
+import { pickHeraldryForNation, heraldryFileUrl, heraldryRecordCaption } from './heraldryLibrary.js';
 
 function hashStr(s) {
   let h = 2166136261 >>> 0;
@@ -51,8 +54,18 @@ function monogramOf(name) {
 }
 
 // Все параметры герба: цвета, деление поля, эмблема, девиз.
-export function nationHeraldry(nation, world) {
+export function nationHeraldry(nation, world, opts = {}) {
   const n = nation || { name: 'Нация', color: '#888888' };
+  // Герб из локальной библиотеки (задача 16): только для настоящих наций и если индекс уже загружен.
+  let library = null, coatUrl = null, caption = '';
+  if (!opts.procedural && nation && !n.isTribe) {
+    try {
+      library = pickHeraldryForNation(world, n, {});
+      coatUrl = library ? heraldryFileUrl(library) : null;
+      caption = library ? heraldryRecordCaption(library) : '';
+      if (!coatUrl) library = null;
+    } catch { library = null; coatUrl = null; caption = ''; }
+  }
   const orig = world && world.origins && n.originId != null ? world.origins[n.originId] : null;
   const faith = world && world.faiths && n.faithId != null ? world.faiths[n.faithId] : null;
   const traitId = (n.leader && n.leader.traits && n.leader.traits[0]) || '';
@@ -97,6 +110,30 @@ export function nationHeraldry(nation, world) {
     motto: nationMotto(n, world),
     monogram: monogramOf(n.name),
     shieldPath: SHIELD_PATH,
+    library, coatUrl, caption,
+  };
+}
+
+/** Подпись герба для инспектора: авторство библиотечного герба или процедурное описание. */
+export function coatOfArmsInfo(nation, world) {
+  const hd = nationHeraldry(nation, world);
+  if (hd.library) {
+    return {
+      source: 'library',
+      library: hd.library,
+      caption: hd.caption,
+      title: hd.library.titleRu || '',
+      author: hd.library.author || '',
+      license: hd.library.license || '',
+      licenseGroup: hd.library.licenseGroup || '',
+      from: hd.library.from, to: hd.library.to,
+      emblem: null, division: null,
+    };
+  }
+  return {
+    source: 'procedural', library: null, caption: '',
+    title: '', author: '', license: '', licenseGroup: '', from: null, to: null,
+    emblem: hd.emblem, division: hd.division,
   };
 }
 
@@ -184,11 +221,28 @@ function divisionSvg(kind, color, ink) {
 // SVG-строка герба. opts: { size, shape: 'shield'|'flag', title, motto (bool), className }.
 export function coatOfArmsSVG(nation, world, opts = {}) {
   const { size = 40, shape = 'shield', title = true, motto = false } = opts;
-  const hd = nationHeraldry(nation, world);
+  const hd = nationHeraldry(nation, world, { procedural: !!opts.procedural });
   const clipId = hd.uid + 'c';
   const W = 32, H = 36;
   const height = Math.round(size * (motto ? 1.42 : 1.12));
-  const t = title ? `<title>${escXml(hd.motto)}</title>` : '';
+  const t = title ? `<title>${escXml(hd.library ? (hd.caption || hd.motto) : hd.motto)}</title>` : '';
+  // Библиотечный герб (задача 16): тот же щит/рамка/бокс, внутри — <image> с SVG из assets/heraldry.
+  if (hd.library && hd.coatUrl) {
+    const extra = (opts.className ? ' ' + opts.className : '');
+    const label = escXml(nation && nation.name ? nation.name : '');
+    if (shape === 'flag') {
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${motto ? H + 3 : H}" width="${size}" height="${height}" role="img" aria-label="Герб: ${label}" class="heraldry-svg${extra}" data-heraldry="library">${t}`
+        + `<defs><clipPath id="${clipId}"><rect x="2" y="5" width="28" height="20" rx="2"/></clipPath></defs>`
+        + `<rect x="2" y="5" width="28" height="20" rx="2" fill="${hd.base}"/>`
+        + `<g clip-path="url(#${clipId})"><image href="${escXml(hd.coatUrl)}" x="2" y="5" width="28" height="20" preserveAspectRatio="xMidYMid meet"/></g>`
+        + `<rect x="2" y="5" width="28" height="20" rx="2" fill="none" stroke="${hd.ink}" stroke-width="1.5"/></svg>`;
+    }
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${motto ? H + 3 : H}" width="${size}" height="${height}" role="img" aria-label="Герб: ${label}" class="heraldry-svg${extra}" data-heraldry="library">${t}`
+      + `<defs><clipPath id="${clipId}"><path d="${SHIELD_PATH}"/></clipPath></defs>`
+      + `<g clip-path="url(#${clipId})"><rect x="0" y="0" width="32" height="36" fill="${hd.base}"/>`
+      + `<image href="${escXml(hd.coatUrl)}" x="2" y="1.5" width="28" height="32" preserveAspectRatio="xMidYMid meet"/></g>`
+      + `<path d="${SHIELD_PATH}" fill="none" stroke="${hd.ink}" stroke-width="1.7" stroke-linejoin="round"/></svg>`;
+  }
   let body;
   if (shape === 'flag') {
     body = `<rect x="2" y="5" width="28" height="20" rx="2" fill="${hd.base}"/>`
@@ -219,19 +273,42 @@ function escXml(s) {
 }
 
 // DOM-хелпер: <span class="heraldry">SVG</span> с подсказкой-девизом. Безопасно при отсутствии document.
+// Библиотечный герб (задача 16): <img> в том же боксе size×size*1.12; при ошибке загрузки — процедурный.
 export function coatOfArmsEl(nation, world, opts = {}) {
   if (typeof document === 'undefined') return null;
-  const hd = nationHeraldry(nation, world);
   const span = document.createElement('span');
   span.className = 'heraldry' + (opts.className ? ' ' + opts.className : '');
+  const hd = nationHeraldry(nation, world, { procedural: !!opts.procedural });
+  if (hd.library && hd.coatUrl) {
+    const size = opts.size || 40;
+    const img = document.createElement('img');
+    img.className = 'heraldry-img';
+    img.src = hd.coatUrl;
+    img.width = size;
+    img.height = Math.round(size * 1.12);
+    img.alt = 'Герб: ' + (nation && nation.name ? nation.name : '');
+    img.draggable = false;
+    img.decoding = 'async';
+    img.loading = 'lazy'; // тяжёлые SVG (есть файлы >300 КБ) грузятся только когда видны
+    img.setAttribute('data-heraldry', 'library');
+    span.title = `${nation && nation.name ? nation.name + ' — ' : ''}${hd.caption || hd.motto}`;
+    img.addEventListener('error', () => {
+      span.classList.add('heraldry-fallback');
+      span.title = `${nation && nation.name ? nation.name + ' — ' : ''}${hd.motto}`;
+      span.innerHTML = coatOfArmsSVG(nation, world, { ...opts, procedural: true });
+    }, { once: true });
+    span.appendChild(img);
+    return span;
+  }
   span.title = `${nation && nation.name ? nation.name + ' — ' : ''}${hd.motto}`;
-  span.innerHTML = coatOfArmsSVG(nation, world, opts);
+  span.innerHTML = coatOfArmsSVG(nation, world, { ...opts, procedural: true });
   return span;
 }
 
-// data-URL для canvas (флажки у подписей на карте, экспорт PNG).
+// data-URL для canvas (флажки у подписей на карте, экспорт PNG): всегда процедурный —
+// внешние SVG внутри data:-URL не загружаются браузером.
 export function coatOfArmsDataURL(nation, world, opts = {}) {
-  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(coatOfArmsSVG(nation, world, { title: false, ...opts }));
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(coatOfArmsSVG(nation, world, { title: false, ...opts, procedural: true }));
 }
 
 // Русские названия эмблем и делений — для подписей в интерфейсе.

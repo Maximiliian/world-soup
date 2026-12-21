@@ -995,6 +995,28 @@ html.m-layout #maker-canvas { max-height: 42dvh; }
 /* ===== Гербы наций (src/ui/heraldry.js, п. 12) ===== */
 .heraldry { display: inline-flex; align-items: center; justify-content: center; flex: none; vertical-align: middle; line-height: 0; filter: drop-shadow(0 1px 0 rgba(8, 33, 38, 0.35)); }
 .heraldry-svg { display: block; }
+/* Задача 16: герб из локальной библиотеки — тот же бокс/тень, что у процедурного щита. */
+.heraldry-img { display: block; object-fit: contain; max-width: none; user-select: none; -webkit-user-drag: none; }
+.heraldry-fallback > .heraldry-svg { display: block; }
+/* Задача 16: экран благодарностей и атрибуции библиотеки гербов (src/ui/credits.js). */
+.credits-box { display: flex; flex-direction: column; gap: 0.55em; }
+.credits-about { display: flex; flex-direction: column; gap: 0.15em; }
+.credits-title { font-family: var(--font-display); font-weight: 700; font-size: 1.08em; color: var(--ink); }
+.credits-section-title { font-weight: 700; color: var(--ink); margin-top: 0.2em; }
+.credits-intro { margin: 0; line-height: 1.45; }
+.credits-search { width: 100%; }
+.credits-results { display: flex; flex-direction: column; gap: 0.35em; max-height: 48vh; overflow: auto; }
+.credits-group { border: 1.5px solid var(--line); border-radius: 10px; padding: 0.35em 0.6em; background: var(--panel-2); }
+.credits-group summary { cursor: pointer; font-weight: 700; list-style: none; display: flex; align-items: baseline; gap: 0.2em; }
+.credits-group summary::-webkit-details-marker { display: none; }
+.credits-group summary::after { content: '▸'; margin-left: auto; color: var(--muted); }
+.credits-group[open] summary::after { content: '▾'; }
+.credits-note { margin: 0.3em 0 0.2em; line-height: 1.4; text-transform: none; }
+.credits-list { list-style: none; margin: 0.35em 0 0.15em; padding: 0; display: flex; flex-direction: column; gap: 0.2em; }
+.credits-row { line-height: 1.4; overflow-wrap: anywhere; }
+.credits-link { color: var(--accent-2); text-decoration: underline; text-underline-offset: 2px; }
+.credits-meta { text-transform: none; }
+.credits-foot { margin: 0.1em 0 0; }
 .heraldry-card { display: flex; align-items: center; gap: 0.6em; padding: 0.4em 0.55em; margin: 0.3em 0 0.4em; border: 1.5px solid var(--line); border-radius: 10px; background: var(--panel-2); }
 .heraldry-text { min-width: 0; display: flex; flex-direction: column; gap: 0.1em; }
 .heraldry-motto { font-family: var(--font-display); font-weight: 700; font-size: 0.98em; color: var(--ink); overflow-wrap: anywhere; }

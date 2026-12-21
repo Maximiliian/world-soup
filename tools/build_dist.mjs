@@ -18,6 +18,8 @@ const COPY_DIRS = [
   ['icons', 'icons'],
   ['maps/processed', 'maps/processed'],
   ['maps/regions', 'maps/regions'],
+  // Задача 15/16: библиотека гербов (SVG + index.json + credits.json + CREDITS.md).
+  ['assets/heraldry', 'assets/heraldry'],
 ];
 
 function rmrf(p) { fs.rmSync(p, { recursive: true, force: true }); }
@@ -49,6 +51,7 @@ function fail(msg) { console.error('build_dist: ' + msg); process.exit(1); }
 if (!fs.existsSync(path.join(ROOT, 'index.html'))) fail('index.html не найден');
 if (!fs.existsSync(path.join(ROOT, 'web', 'sw.js'))) fail('web/sw.js не найден');
 if (!fs.existsSync(path.join(ROOT, 'maps', 'processed', 'index.json'))) fail('maps/processed/index.json не найден');
+if (!fs.existsSync(path.join(ROOT, 'assets', 'heraldry', 'index.json'))) fail('assets/heraldry/index.json не найден');
 
 // ---------------------------------------------------------------- copy
 rmrf(OUT);
@@ -97,6 +100,9 @@ for (const rel of allFiles) {
   if (rel.startsWith('maps/processed/') && rel !== 'maps/processed/index.json') continue;
   // Реестры регионов (маски) — как и карты: в precache только index.json, остальное кэшируется по мере скачивания.
   if (rel.startsWith('maps/regions/') && rel !== 'maps/regions/index.json' && rel !== 'maps/regions/cultures.json') continue;
+  // Гербы (SVG ~30 МБ) не precache-им целиком: в precache только индекс и список атрибуции,
+  // сами SVG кэшируются по мере скачивания (cache-first в sw.js).
+  if (rel.startsWith('assets/heraldry/') && rel !== 'assets/heraldry/index.json' && rel !== 'assets/heraldry/credits.json') continue;
   precache.push(rel);
 }
 

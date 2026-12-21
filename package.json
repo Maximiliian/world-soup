@@ -5,7 +5,7 @@
   "type": "module",
   "description": "World Soup — веб-стратегия о рисовании границ империй (HTML + CSS + JS, ES-модули, без зависимостей). Мобильное управление, PWA и деплой на Vercel.",
   "scripts": {
-    "test": "node tools/test_world.mjs && node tools/test_chronicle.mjs && node tools/test_regions.mjs && node tools/test_recommend.mjs",
+    "test": "node tools/test_world.mjs && node tools/test_chronicle.mjs && node tools/test_regions.mjs && node tools/test_recommend.mjs && node tools/test_leader_names.mjs && node tools/test_leaders.mjs && node tools/test_sim_long.mjs --quiet && node tools/test_heraldry.mjs && node tools/validate_heraldry.mjs",
     "serve": "python -m http.server 8123",
     "serve:dist": "python -m http.server 8124 --directory dist",
     "build": "node tools/build_dist.mjs",
